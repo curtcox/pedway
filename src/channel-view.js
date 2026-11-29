@@ -34,7 +34,7 @@ const at = handle => `@${handle}`;
  * null where posting is unavailable. onSave(item) adds a post to the map; onSuggest(handles)
  * puts a community list into it.
  */
-export function createChannelView({ createFrame = null, store = Promise.resolve(null), files, onSave, onSuggest = null, onOutbox = () => {} }) {
+export function createChannelView({ createFrame = null, store = Promise.resolve(null), files, onSave, onSuggest = null, onOutbox = () => {}, onKept = () => {}, onSettings = () => {} }) {
   // The close event comes a moment after closing; a channel opened again by then keeps going.
   const ui = createDialog('Channel', { id: 'channel-dialog', onClose: () => { if (!ui.dialog.open) stop(); } });
   const heading = ui.dialog.querySelector('h2');
@@ -106,7 +106,9 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
     return [...new Set([...getFollows(), ...(mine ? [mine] : [])])].filter(handle => !mutes.has(handle));
   };
 
+  // Follows and mutes change what the map shows too: renderPeople follows every change.
   function renderPeople() {
+    onSettings();
     const follows = getFollows(), mutes = getMutes();
     peopleSummary.textContent = `People you follow (${follows.length})`;
     suggest.hidden = !follows.length; suggestNote.textContent = '';
@@ -160,7 +162,7 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
     const save = element('button', 'Save to map', { type: 'button', className: 'channel-save' });
     save.onclick = () => { save.disabled = true; save.textContent = onSave(post.item) ? 'Saved to map' : 'Already on the map'; };
     const hide = element('button', 'Hide', { type: 'button', className: 'channel-hide', 'aria-label': `Hide this post by ${at(post.handle)}` });
-    hide.onclick = () => { setHidden([...getHidden(), post.id]); posts.delete(post.id); render(); state.textContent = 'Hidden on this device.'; };
+    hide.onclick = () => { setHidden([...getHidden(), post.id]); posts.delete(post.id); render(); onSettings(); state.textContent = 'Hidden on this device.'; };
     actions.append(...(frame && getHandle() ? [reply] : []), save, hide);
     if (post.handle !== getHandle()) {
       const mute = element('button', `Mute ${at(post.handle)}`, { type: 'button', className: 'channel-mute' });
@@ -193,7 +195,8 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
     empty.textContent = readers().length ? 'No posts here yet from the people you follow.' : 'Follow someone to see their posts here.';
   }
   // Keeps what arrived from SubEtha on this device, so the channel reads offline (C4).
-  const keep = envelopes => { void store.then(kept => kept?.keep(envelopes)).catch(() => {}); };
+  // onKept passes them on to the map's channel posts (src/post-layer.js).
+  const keep = envelopes => { void store.then(kept => kept?.keep(envelopes)).catch(() => {}); onKept(envelopes); };
   function add(envelope) {
     const post = decodePost(envelope);
     if (!post || post.topic !== topicOf(post.handle) || posts.has(post.id)) return false;
@@ -282,6 +285,7 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
         return;
       }
       setHandle(handle);
+      onSettings();
       sendState.textContent = `Connected as ${at(handle)}.`;
       renderCompose(); load();
       text.focus();

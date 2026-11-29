@@ -363,9 +363,9 @@ storage, never in links unless the viewer shares a community list on purpose.
 Built (`src/channel-view.js`, `src/subetha.js`, `src/dba-frame.js`): a **Channel**
 button in the popup of every place, station and entrance opens that place's
 channel; reading, live updates, posting text, replies, **Save to map** (which
-keeps `from`), and the console step below. Not yet: posting photos, sound and
-video (they wait for HashBin publishing, M3), area and topic channels outside a
-place's popup, and posts on the map and in the M5 filters.
+keeps `from`), the console step below, and posts on the map and in the M5
+filters (below). Not yet: posting photos, sound and video (they wait for HashBin
+publishing, M3), and area and topic channels outside a place's popup.
 
 * **Connect** (from a click) opens the DBA frame asking for `subetha:publish`
   and `subetha:subscribe` on `@me/pedway_*`, with a monthly spend cap. Until the
@@ -403,8 +403,21 @@ place's popup, and posts on the map and in the M5 filters.
   viewer's own) with a compose box, replies (`re` = message id) and media. Each
   post shows its handle "on SubEtha", which the relay vouches for, and offers
   Reply, Save to map, Hide and Mute. Topics nobody has posted to, and ones not
-  yet public, are listed by handle. Posts are also meant to appear on the map
-  and in the M5 filters, with publisher filters by verified handle (not yet).
+  yet public, are listed by handle.
+* **Posts on the map** (`src/post-layer.js`), as built: the layer **Channel posts
+  from people you follow**, under *On this map* (on by default; its switch is in
+  the link, the posts never are), shows the posts this browser holds from
+  followed and own handles, not muted or hidden: those kept from channels read
+  in the last 30 days (C4) and new ones as a channel brings them. Their markers
+  are round with a gold ring. A post's popup says "By Alice (@alice), on
+  SubEtha" and offers View, **Channel** (its thread), Save to map, Hide and
+  Mute. They join the Media panel's list ("channel post"), its filters (a
+  handle's key is `@alice`, as for map items) and the viewer's Previous and
+  Next, under their message ids so they never clash with the map's items.
+  Channels with a kept post in view are asked for newer posts once per page,
+  a second after the map settles (at most 10 at a time, each costing its owner
+  one request). A channel this browser has never read is not found this way:
+  that needs profiles (C2).
 * **Hosted rooms** (later, C6): a user can open one of their topics to other
   publishers, so a group shares one thread instead of a merge.
 

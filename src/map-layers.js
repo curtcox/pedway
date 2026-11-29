@@ -33,7 +33,8 @@ const title = key => DATA_LAYERS.find(layer => layer.key === key).title;
 
 // source.kind: 'snapshot' is a file in the data snapshot (source.file names its
 // layer key; source.category picks one place category out of poi); 'document' is
-// drawn from the map document itself (source.field), by its own module.
+// drawn from the map document itself (source.field), by its own module; 'channels' is
+// drawn from SubEtha channel posts this browser holds.
 // default: whether the layer is on in a new map. streetHides: the "Streets only"
 // view hides it without switching it off.
 export const MAP_LAYERS = Object.freeze([
@@ -48,6 +49,9 @@ export const MAP_LAYERS = Object.freeze([
     source: { kind: 'snapshot', file: 'poi', category: category.key }, default: category.key === 'restroom', minZoom: POI_MIN_ZOOM })),
   // Photos, sounds, videos and notes the map holds (src/media-layer.js, docs/media-and-chat.md).
   { key: 'media', group: 'map', title: 'Photos, sound, video and notes', source: { kind: 'document', field: 'media' }, default: true },
+  // Channel posts from the people this viewer follows (src/post-layer.js, docs/media-and-chat.md C3):
+  // not part of the map, so a self-contained copy, which has no channels, leaves it out.
+  { key: 'posts', group: 'map', title: 'Channel posts from people you follow', source: { kind: 'channels' }, default: true, channels: true },
 ].map(Object.freeze));
 
 /** The layer keys a map document holds, with each one's default. */

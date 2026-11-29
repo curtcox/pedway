@@ -36,7 +36,9 @@ snapshot store described in [data-history.md](data-history.md).
   *Places*, *On this map*, *Coordinates*.
 * `MAP_LAYERS`, each with `key`, `group`, `title`, `source` (`snapshot`, naming a
   data file and, for places, a category; or `document`, naming a field of the map
-  document that its own module draws, as `src/media-layer.js` draws `media`),
+  document that its own module draws, as `src/media-layer.js` draws `media`; or
+  `channels`, the channel posts `src/post-layer.js` draws, which carries
+  `channels: true` so the self-contained build leaves it out),
   `default`, and optionally `pane`,
   `minZoom` (places appear from zoom 15) and `streetHides` (hidden by the
   *Streets only* view without being switched off).

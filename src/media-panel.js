@@ -44,7 +44,7 @@ function field(id, label, attributes) {
  * item on the map. mapCentre() → [lat, lon] for "Near a point".
  */
 export function createMediaPanel(L, map, { container, placeName, onFilter, onPick, mapCentre, now = () => Date.now() }) {
-  let items = [], filter = {}, rangeMode = false;
+  let items = [], filter = {}, rangeMode = false, isPost = () => false;
   const names = new Map();   // place id → name, once the data snapshot has answered
   const nameOf = id => names.get(id) ?? null;
 
@@ -236,6 +236,8 @@ export function createMediaPanel(L, map, { container, placeName, onFilter, onPic
     text.append(element('time', formatTime(item.time), { datetime: item.time }));
     const by = publisherName(item.by);
     if (by) text.append(` · ${by}`);
+    // Channel posts sit in the list beside the map's own items; their handles are SubEtha's.
+    if (isPost(item.id)) { button.classList.add('media-list-post'); text.append(' · channel post'); }
     button.append(iconBox, title, text);
     if (item.kind !== 'photo' || item.text) button.append(element('span', (item.text ?? '').replace(/[*_`#>[\]]/g, '').slice(0, 100), { className: 'media-list-caption' }));
     button.onclick = () => { onPick(item.id); if (phone()) setOpen(false); };
@@ -335,8 +337,8 @@ export function createMediaPanel(L, map, { container, placeName, onFilter, onPic
 
   return {
     /** The map's items and filter changed (or were loaded). */
-    update(nextItems, nextFilter = {}) {
-      items = nextItems; filter = nextFilter;
+    update(nextItems, nextFilter = {}, { isPost: postCheck = () => false } = {}) {
+      items = nextItems; filter = nextFilter; isPost = postCheck;
       toggle.textContent = items.length ? `Media (${items.length})` : 'Media';
       toggle.classList.toggle('filtered', Object.keys(filter).length > 0);
       // Names come from the data snapshot, which may still be loading.

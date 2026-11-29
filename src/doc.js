@@ -6,7 +6,7 @@ import { isCID } from '../vendor/fragment-kit-v0.5.0/src/core/cid.js';
 
 export const LAYERS = Object.freeze({
   pedway: true, access: true, cta: true, metra: true, restroom: true,
-  food: false, store: false, museum: false, park: false, media: true,
+  food: false, store: false, museum: false, park: false, media: true, posts: true,
   green: true, water: true, streets: true, rail: true, buildings: true, labels: true,
 });
 // Where the base map comes from (BASE_MODES in map-layers.js).

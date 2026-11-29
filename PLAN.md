@@ -45,7 +45,7 @@ Fragment Kit's `createUrlState` and is written as `#v1.<lz-string>`.
     "level": "both",                             // "both" | "pedway" (Pedway focus) | "street" (Streets only)
     "base": "both",                              // "both" | "local" | "osm" | "none"; see docs/map-layers.md
     "layers": { "pedway": true, "access": true, "cta": true, "metra": true, "restroom": true,
-                "food": false, "store": false, "museum": false, "park": false,
+                "food": false, "store": false, "museum": false, "park": false, "media": true, "posts": true,
                 "green": true, "water": true, "streets": true, "rail": true, "buildings": true, "labels": true },
     "overlays": { "latlon": false, "geohash": false, "usng": false, "grid": false },
     "pins": [
@@ -101,6 +101,7 @@ src/
   channels.js, subetha.js           channel topic names and posts, and reading them from SubEtha
   channel-view.js, dba-frame.js     a place's channel, and the devicebasedauth.org frame for posting
   channel-store.js                  the outbox, kept posts and opened files (IndexedDB)
+  post-layer.js                     channel posts on the map
   media-editor.js            the Add media dialog
   media-input.js             EXIF, video location check, kinds of files and links, nearby places
   media-capture.js           photo re-saving and sound/video recording
@@ -185,6 +186,7 @@ travels in the link. **View** in a popup opens an item larger, with Previous and
 Next through what the filter shows. **Channel**, in the popup of a place,
 station or entrance, shows the posts about it from the people the viewer follows
 on SubEtha, live, and lets them post once they connect through devicebasedauth.org.
+Posts read there also show on the map, in the Media panel and in the viewer.
 The rest of channels and scheduling is planned: [docs/media-and-chat.md](docs/media-and-chat.md).
 
 ### Locations

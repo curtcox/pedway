@@ -96,6 +96,10 @@ export async function openChannelStore({ indexedDB = globalThis.indexedDB, now =
       const lists = await Promise.all(topics.map(topic => run('posts', 'readonly', store => store.index('topic').getAll(topic))));
       return lists.flat().filter(record => now() - record.kept <= LIMITS.postAge).map(record => record.envelope);
     },
+    /** Every kept envelope within the last 30 days, for the map's channel posts. */
+    async allPosts() {
+      return (await all('posts')).filter(record => now() - record.kept <= LIMITS.postAge).map(record => record.envelope);
+    },
     forget(ids) { return run('posts', 'readwrite', store => { for (const id of ids) store.delete(id); }); },
 
     /** A file the viewer opened before, or null; using it keeps it longest. */

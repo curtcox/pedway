@@ -188,7 +188,7 @@ export function createDataLayers(L, map, { tiles, overlays, readout, onChange, o
       const baseNote = element('p', 'This data snapshot has no downtown map; OpenStreetMap tiles are used instead.', { className: 'layers-note', id: 'base-note', hidden: '' });
       const placesNote = element('p', 'Zoom in to see places.', { className: 'layers-note', id: 'layers-zoom-note' });
       for (const group of LAYER_GROUPS) {
-        const members = MAP_LAYERS.filter(layer => layer.group === group.key);
+        const members = MAP_LAYERS.filter(layer => layer.group === group.key && !(layer.channels && SELF_CONTAINED));
         if (!members.length && group.key !== 'coords') continue;
         sheet.append(element('h3', group.title, { id: `layers-${group.key}` }));
         if (group.key === 'places') sheet.append(placesNote);

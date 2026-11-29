@@ -335,3 +335,104 @@ test.describe('offline', () => {
     await expect.poll(() => log.polls.length).toBeGreaterThan(before);
   });
 });
+
+test.describe('posts on the map', () => {
+  const ALICE_POST = postEnvelope(ULID(1), 'alice', 'p-w114824291', item('a1', 'Windows are up', { by: { name: 'Alice' } }));
+  const marker = (page, id) => page.locator(`.post-marker[data-media="${id}"]`);
+  async function readChannel(page) {
+    await openChannel(page);
+    await expect.poll(() => shown(page)).toContain(ULID(1));
+    await page.keyboard.press('Escape');
+  }
+  async function openPost(page, id) {
+    await page.evaluate(id => pedway.posts.open(id), id);
+    await expect(popup(page).locator(`.post-popup[data-media="${id}"]`)).toBeVisible();
+    await page.waitForFunction(() => !pedway.map._panAnim?._inProgress && !pedway.map._animatingZoom);
+  }
+
+  test('posts read in a channel show on the map with their own popup, and in the Media panel', async ({ page, context }) => {
+    await fakeSubEtha(context, { topics: { '@alice/pedway_p-w114824291': { posts: [ALICE_POST] } } });
+    await setViewer(page, { follows: ['alice'] });
+    await open(page);
+    await readChannel(page);
+    await expect(marker(page, ULID(1))).toHaveCount(1);
+    await openPost(page, ULID(1));
+    const body = popup(page).locator('.post-popup');
+    await expect(body.locator('h3')).toHaveText("Note at Macy's");
+    await expect(body.locator('.media-by')).toHaveText('By Alice (@alice), on SubEtha');
+    await expect(body.locator('.media-remove')).toHaveCount(0);
+    await expect(body.getByRole('button', { name: 'Mute @alice' })).toBeVisible();
+
+    // View shows it with the map's own items, and says where its handle comes from.
+    await body.locator('.media-view').click();
+    await expect(page.locator('#media-viewer .media-by')).toHaveText('By Alice (@alice), on SubEtha');
+    await page.keyboard.press('Escape');
+
+    // Channel opens the thread it came from.
+    await openPost(page, ULID(1));
+    await popup(page).locator('.post-channel').click();
+    await expect(page.locator('#channel-dialog h2')).toHaveText("Macy's: channel");
+    await page.keyboard.press('Escape');
+
+    // The Media panel lists it, marked, and its filters apply to it.
+    await page.locator('#media-panel-open').click();
+    await page.locator('#media-filters summary').click();
+    await page.locator('#filter-where').selectOption('all');
+    await expect(page.locator(`#media-list [data-media="${ULID(1)}"]`)).toContainText('Alice (@alice) · channel post');
+    await page.locator('#filter-kind-text').uncheck();
+    await expect(marker(page, ULID(1))).toHaveCount(0);
+    // None of it is in the map's link.
+    expect(JSON.stringify((await snapshot(page)).map)).not.toContain(ULID(1));
+  });
+
+  test('kept posts show after a reload, and their channels in view are asked for newer ones', async ({ page, context }) => {
+    const topics = { '@alice/pedway_p-w114824291': { posts: [ALICE_POST] } };
+    const log = await fakeSubEtha(context, { topics });
+    await setViewer(page, { follows: ['alice'] });
+    await open(page);
+    await readChannel(page);
+    topics['@alice/pedway_p-w114824291'].posts.push(postEnvelope(ULID(2), 'alice', 'p-w114824291', item('a2', 'Now a line')));
+    log.polls.length = 0;
+
+    await page.reload();
+    await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+    await expect(marker(page, ULID(1))).toHaveCount(1);
+    await page.evaluate(() => { pedway.map.setView([41.88386, -87.62693], 16, { animate: false }); });
+    await expect(marker(page, ULID(2))).toHaveCount(1);
+    expect(log.polls).toEqual(['@alice/pedway_p-w114824291']);
+    // Once per channel per page: moving again asks nobody.
+    await page.evaluate(() => { pedway.map.setView([41.884, -87.627], 17, { animate: false }); });
+    await page.waitForTimeout(1500);
+    expect(log.polls).toHaveLength(1);
+  });
+
+  test('Hide and Mute from a post’s popup take it off the map; Save to map copies it into the link', async ({ page, context }) => {
+    await fakeSubEtha(context, { topics: {
+      '@alice/pedway_p-w114824291': { posts: [ALICE_POST] },
+      '@bob/pedway_p-w114824291': { posts: [postEnvelope(ULID(2), 'bob', 'p-w114824291', item('b1', 'Spam'))] } } });
+    await setViewer(page, { follows: ['alice', 'bob'] });
+    await open(page);
+    await readChannel(page);
+    await expect(page.locator('.post-marker')).toHaveCount(2);
+
+    await openPost(page, ULID(1));
+    await popup(page).locator('.post-save').click();
+    await expect(popup(page).locator('.post-save')).toHaveText('Saved to map');
+    expect((await snapshot(page)).map.media.map(value => value.id)).toEqual(['a1']);
+    await popup(page).locator('.post-hide').click();
+    await expect(marker(page, ULID(1))).toHaveCount(0);
+    await openPost(page, ULID(2));
+    await popup(page).getByRole('button', { name: 'Mute @bob' }).click();
+    await expect(page.locator('.post-marker')).toHaveCount(0);
+
+    // The layer switch hides them all, and stays this map's choice.
+    await page.evaluate(key => { const value = JSON.parse(localStorage.getItem(key)); localStorage.setItem(key, JSON.stringify({ ...value, hidden: [], mutes: [] })); }, VIEWER_KEY);
+    await page.evaluate(() => pedway.posts.refilter());
+    await expect(page.locator('.post-marker')).toHaveCount(2);
+    await page.locator('#layers-open').click();
+    await page.locator('#layer-posts').uncheck();
+    await expect(page.locator('.post-marker')).toHaveCount(0);
+    expect((await snapshot(page)).map.layers.posts).toBe(false);
+  });
+});
+

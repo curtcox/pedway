@@ -287,3 +287,6 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .channel-failed .channel-pending-state { color: inherit; }
 #outbox-status[hidden] { display: none; }
 #outbox-status button { min-height: 32px; padding: 4px 10px; }
+/* Channel posts on the map (src/post-layer.js): round, with a gold ring, apart from the map's own media. */
+.post-marker .media-icon { border-radius: 50%; border-color: #facc15; }
+.media-list-post .media-icon { border-radius: 50%; }

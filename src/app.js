@@ -11,6 +11,7 @@ import { createChannelView } from './channel-view.js';
 import { createDbaFrame } from './dba-frame.js';
 import { placeChannel } from './channels.js';
 import { openChannelStore } from './channel-store.js';
+import { createPostLayer } from './post-layer.js';
 import { filterMedia, isFiltering, matches } from './media-filter.js';
 import { openMediaStore } from './media-store.js';
 import { createMediaPublisher, fetchMediaFile, autoLoadable } from './hashbin-media.js';
@@ -133,8 +134,9 @@ const mediaPanel = createMediaPanel(L, map, { container: document.getElementById
   mapCentre: () => { const { lat, lng } = map.getCenter(); return [lat, lng]; },
   onFilter: filter => setFilter(filter),
   onPick: id => showMediaOnMap(id) });
-// The viewer steps through the items the map shows, in the filter's order (oldest first).
-const viewable = () => filterMedia(current.map.media, current.map.filter ?? {}, { inView: null });
+// The viewer steps through the items the map shows, channel posts with them, in the filter's order (oldest first).
+const viewable = () => filterMedia([...current.map.media, ...(posts?.items() ?? [])], current.map.filter ?? {}, { inView: null });
+const isPost = id => Boolean(posts?.post(id));
 // Place channels on SubEtha (C): reading needs nothing; posting goes through devicebasedauth.org's frame.
 // The status bar says when posts wait to be sent (C4).
 const outboxStatus = element('span', '', { id: 'outbox-status', hidden: '' });
@@ -149,16 +151,23 @@ function showOutbox({ waiting, failed }) {
 const channels = SELF_CONTAINED ? null : createChannelView({ createFrame: createDbaFrame, store: channelStore, onOutbox: showOutbox, files: mediaFiles,
   // Puts the people this viewer follows into the map, for whoever opens its link.
   onSuggest: handles => { current = type.normalize({ ...current, src: title.value, map: { ...current.map, follow: handles } }); changed(); },
-  onSave: item => {
-    if (current.map.media.some(value => value.id === item.id)) return false;
-    if (current.map.media.length >= LIMITS.media) { setStatus(`A map can have at most ${LIMITS.media} media items.`); return false; }
-    setMedia([...current.map.media, item]);
-    return true;
-  } });
-const viewer = createMediaViewer({ placeName: mediaPlaceName, files: mediaFiles, onShowOnMap: id => showMediaOnMap(id) });
+  onSave: item => savePost(item),
+  onKept: envelopes => posts.add(envelopes), onSettings: () => posts?.refilter() });
+function savePost(item) {
+  if (current.map.media.some(value => value.id === item.id)) return false;
+  if (current.map.media.length >= LIMITS.media) { setStatus(`A map can have at most ${LIMITS.media} media items.`); return false; }
+  setMedia([...current.map.media, item]);
+  return true;
+}
+// Channel posts from the people this viewer follows, on the map beside its own media (C3).
+const posts = SELF_CONTAINED ? null : createPostLayer(L, map, data.groups.get('posts'), {
+  store: channelStore, placeName: mediaPlaceName, files: mediaFiles, onSave: item => savePost(item),
+  onView: id => viewer.open(viewable(), id), onChannel: place => channels.open(place), onChange: () => showMedia() });
+const viewer = createMediaViewer({ placeName: mediaPlaceName, files: mediaFiles, isPost, onShowOnMap: id => showMediaOnMap(id) });
 function showMediaOnMap(id) {
-  if (!current.map.layers.media) setLayers({ ...current.map.layers, media: true }, current.map.level);
-  whenSettled(() => { map.setView(media.location(id), Math.max(map.getZoom(), 17), motion); media.open(id); });
+  const key = isPost(id) ? 'posts' : 'media', layer = key === 'posts' ? posts : media;
+  if (!current.map.layers[key]) setLayers({ ...current.map.layers, [key]: true }, current.map.level);
+  whenSettled(() => { map.setView(layer.location(id), Math.max(map.getZoom(), 17), motion); layer.open(id); });
 }
 const gps = createGps(L, map, { setStatus: (...args) => setStatus(...args), onDropPin: (lat, lon) => { gps.stop(); addPin(lat, lon); },
   accessPoints: () => data.features.get('access') });
@@ -241,9 +250,11 @@ function setFilter(filter) {
   changed();
 }
 function showMedia() {
-  const { media: items, filter = {} } = current.map;
-  media.render(isFiltering(filter) ? filterMedia(items, filter, { inView: null }) : items);
-  mediaPanel.update(items, filter);
+  const { media: items, filter = {} } = current.map, postItems = posts?.items() ?? [];
+  const shown = list => isFiltering(filter) ? filterMedia(list, filter, { inView: null }) : list;
+  media.render(shown(items));
+  posts?.render(shown(postItems));
+  mediaPanel.update([...items, ...postItems], filter, { isPost });
 }
 // Layer, overlay and view choices go into the link and become this viewer's default for new maps.
 function setLayers(layers, level, offer = current.map.gps, on = current.map.overlays, base = current.map.base) {
@@ -450,7 +461,20 @@ void data.loaded.then(() => {
 menuButton('About', 'about-open', () => about.open());
 await navigate();
 
+// Channel posts this browser kept show at once; channels with posts in view are then asked
+// for newer ones, after each move (once per channel per page), while the layer is on.
+if (posts) {
+  let refreshing = 0;
+  const refresh = () => {
+    clearTimeout(refreshing);
+    refreshing = setTimeout(() => { if (current.map.layers.posts) void posts.refreshInView(); }, 1000);
+  };
+  void posts.load().then(refresh);
+  map.on('moveend', refresh);
+  addEventListener('online', refresh);
+}
+
 // Exposed for browser tests and debugging.
-globalThis.pedway = { map, shell, urlState, snapshot, examples, pins, media, mediaPanel, viewer, channels, mediaStore, mediaEditor, publisher, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
+globalThis.pedway = { map, shell, urlState, snapshot, examples, pins, media, posts, mediaPanel, viewer, channels, mediaStore, mediaEditor, publisher, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
 document.body.dataset.ready = 'true';
 document.documentElement.dataset.ready = 'true';

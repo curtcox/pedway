@@ -8,12 +8,13 @@ import { renderMarkdown } from './markdown.js';
 import { locationView } from './location-view.js';
 import { externalLinks } from './external.js';
 import { fileCard, showFile } from './media-view.js';
+import { byLine } from './media-layer.js';
 
 // Keys that belong to the control that has focus, not to the viewer.
 const OWN_KEYS = 'input, select, textarea, audio, video, summary, [contenteditable="true"]';
 
 /** files: as for the map layer (showFile in src/media-view.js). onShowOnMap(id) closes nothing itself. */
-export function createMediaViewer({ placeName, files, onShowOnMap }) {
+export function createMediaViewer({ placeName, files, onShowOnMap, isPost = () => false }) {
   const urls = new Set(), controllers = new Set();
   const release = () => {
     for (const url of urls) URL.revokeObjectURL(url);
@@ -53,13 +54,14 @@ export function createMediaViewer({ placeName, files, onShowOnMap }) {
     }
     const card = mediaUrl(item) ? fileCard(item) : null;
     if (card) stage.append(card);
-    showFile(item, slot, card, files, { urls, controllers, relayout: () => {} });
+    // A channel post's file was never added in this browser.
+    showFile(item, slot, card, isPost(item.id) ? { ...files, localFile: null } : files, { urls, controllers, relayout: () => {} });
 
     const details = [element('p', null, { className: 'media-when' })];
     details[0].append(element('time', formatTime(item.time), { datetime: item.time }));
     if (item.level) details.push(element('p', item.level === 'pedway' ? 'In the Pedway' : 'At street level', { className: 'media-level' }));
     const by = publisherName(item.by);
-    if (by) details.push(element('p', `By ${by}, as named in this map`, { className: 'media-by' }));
+    if (by) details.push(element('p', byLine(item, isPost(item.id)), { className: 'media-by' }));
     if (item.text && item.kind !== 'text') {
       const caption = element('div', null, { className: 'media-text' });
       caption.append(renderMarkdown(item.text));

@@ -9,13 +9,16 @@ import { externalLinks } from './external.js';
 import { MEDIA_ICONS, fileCard, showFile } from './media-view.js';
 export { MEDIA_ICONS, autoLoadControl } from './media-view.js';
 
-function icon(L, item) {
+function icon(L, item, markerClass = '') {
   return L.divIcon({ html: `<span class="media-icon" data-kind="${item.kind}">${MEDIA_ICONS[item.kind]}</span>`,
-    className: 'media-marker', iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -14] });
+    className: `media-marker${markerClass ? ' ' + markerClass : ''}`, iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -14] });
 }
 
-function popup(item, { placeName, onRemove, onView, files, view }) {
-  const body = element('div', null, { className: 'media-popup', 'data-media': item.id });
+// A channel post's publisher is the account SubEtha published it in; a map item's is a claim.
+export const byLine = (item, verified) => verified ? `By ${publisherName(item.by)}, on SubEtha` : `By ${publisherName(item.by)}, as named in this map`;
+
+function popup(item, { placeName, onRemove, onView, files, view, verified, actions: extra }) {
+  const body = element('div', null, { className: verified ? 'media-popup post-popup' : 'media-popup', 'data-media': item.id });
   const heading = element('h3', KIND_NAMES[item.kind]);
   // This browser's own copy of the file shows here, under the heading.
   const slot = element('div', null, { className: 'media-slot' });
@@ -26,7 +29,7 @@ function popup(item, { placeName, onRemove, onView, files, view }) {
   body.lastChild.append(element('time', formatTime(item.time), { datetime: item.time }));
   if (item.level) body.append(element('p', item.level === 'pedway' ? 'In the Pedway' : 'At street level', { className: 'media-level' }));
   const by = publisherName(item.by);
-  if (by) body.append(element('p', `By ${by}, as named in this map`, { className: 'media-by' }));
+  if (by) body.append(element('p', byLine(item, verified), { className: 'media-by' }));
   if (item.text) {
     const note = element('div', null, { className: 'media-text' });
     note.append(renderMarkdown(item.text));
@@ -43,9 +46,12 @@ function popup(item, { placeName, onRemove, onView, files, view }) {
     open.onclick = () => onView(item.id);
     actions.append(open);
   }
-  const remove = element('button', 'Remove from map', { type: 'button', className: 'media-remove' });
-  remove.onclick = () => onRemove(item.id);
-  actions.append(remove);
+  if (extra) actions.append(...extra(item));
+  if (onRemove) {
+    const remove = element('button', 'Remove from map', { type: 'button', className: 'media-remove' });
+    remove.onclick = () => onRemove(item.id);
+    actions.append(remove);
+  }
   body.append(actions);
   return body;
 }
@@ -53,9 +59,11 @@ function popup(item, { placeName, onRemove, onView, files, view }) {
 /**
  * group: the layer group the Layers panel shows and hides (data.groups.get('media')).
  * files: how files are found, loaded and published (showFile in src/media-view.js).
- * onView(id) opens the media viewer at an item (M6).
+ * onView(id) opens the media viewer at an item (M6). For channel posts (src/post-layer.js):
+ * verified says the publisher is SubEtha's, actions(item) adds the post's own buttons, and
+ * markerClass styles their markers apart; onRemove is then null.
  */
-export function createMediaLayer(L, map, group, { placeName, onRemove, onView = null, files = {} }) {
+export function createMediaLayer(L, map, group, { placeName, onRemove = null, onView = null, files = {}, verified = false, actions = null, markerClass = '' }) {
   const markers = new Map(), urls = new Set(), controllers = new Set();
   let open = null;
   map.on('popupopen', event => { open = event.popup; });
@@ -65,7 +73,7 @@ export function createMediaLayer(L, map, group, { placeName, onRemove, onView = 
     if (!open?.isOpen() || !open._contentNode?.querySelector('.media-popup')) return;
     open._updateLayout(); open._updatePosition(); open._adjustPan();
   };
-  const options = { placeName, onRemove, onView, files, view: { urls, controllers, relayout } };
+  const options = { placeName, onRemove, onView, files, view: { urls, controllers, relayout }, verified, actions };
   // Object URLs for previews live as long as their popup, and so do downloads.
   map.on('popupclose', () => {
     for (const url of urls) URL.revokeObjectURL(url);
@@ -80,7 +88,7 @@ export function createMediaLayer(L, map, group, { placeName, onRemove, onView = 
       const maxHeight = Math.max(240, map.getSize().y - 150);
       for (const item of items) {
         const name = mediaTitle(item);
-        const marker = L.marker(mediaLocation(item), { icon: icon(L, item), title: name, alt: name, keyboard: true })
+        const marker = L.marker(mediaLocation(item), { icon: icon(L, item, markerClass), title: name, alt: name, keyboard: true })
           .bindPopup(() => popup(item, options), { minWidth: 200, maxWidth: 300, maxHeight }).addTo(group);
         // The element exists only while the layer is on the map, so mark it each time it is added.
         marker.on('add', () => marker.getElement()?.setAttribute('data-media', item.id));
