@@ -3,7 +3,8 @@
 // HashBin file in place, checked against its CID (docs/media-and-chat.md, M3 and M4).
 import { element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
 import { mediaLocation } from './doc.js';
-import { KIND_NAMES, mediaUrl, mediaHost, mediaDetails, mediaTitle, publisherName, formatTime } from './media.js';
+import { KIND_NAMES, mediaUrl, mediaHost, mediaDetails, mediaTitle, publisherName, formatTime, linkCard, cardLabel } from './media.js';
+import { AUTOLOAD, getAutoLoad, setAutoLoad } from './viewer-settings.js';
 import { renderMarkdown } from './markdown.js';
 import { locationView } from './location-view.js';
 import { externalLinks } from './external.js';
@@ -23,14 +24,17 @@ function icon(L, item) {
     className: 'media-marker', iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -14] });
 }
 
-function mediaElement(item, url) {
-  return item.kind === 'photo' ? element('img', null, { src: url, alt: item.text ? `Photo: ${item.text.slice(0, 120)}` : 'Photo' })
+// relayout() fits the open popup to content that arrived after it opened.
+function mediaElement(item, url, relayout) {
+  const media = item.kind === 'photo' ? element('img', null, { src: url, alt: item.text ? `Photo: ${item.text.slice(0, 120)}` : 'Photo' })
     : element(item.kind === 'video' ? 'video' : 'audio', null, { src: url, controls: '', preload: 'metadata', playsinline: '' });
+  media.addEventListener(item.kind === 'photo' ? 'load' : 'loadedmetadata', relayout, { once: true });
+  return media;
 }
 
 // A file this browser holds (it was added here) is shown from its own copy. Until it is
 // published only this browser has it, and its author can publish it from here.
-function localPreview(item, body, { localFile, publisher, onPublish, urls }, otherwise) {
+function localPreview(item, body, { localFile, publisher, onPublish, urls, relayout }, otherwise) {
   void localFile(item.src.cid).catch(() => null).then(file => {
     if (!body.isConnected) return;
     if (!file) return otherwise();
@@ -39,15 +43,18 @@ function localPreview(item, body, { localFile, publisher, onPublish, urls }, oth
     const box = element('div', null, { className: 'media-local' });
     const note = element('p', file.published ? 'Published to HashBin. This browser keeps its own copy too.'
       : 'Kept only in this browser. People you share this map with cannot open it until it is published to HashBin.', { className: 'media-details' });
-    box.append(mediaElement(item, url), note);
+    box.append(mediaElement(item, url, relayout), note);
     body.querySelector('h3').after(box);
-    const open = body.querySelector('.media-open');
+    relayout();
+    const open = body.querySelector('.media-card');
     if (file.published || !open) return;
     open.hidden = true;
     if (publisher?.enabled) box.append(publishControls(item, file.blob, { publisher, onPublish, done: () => {
       note.textContent = 'Published to HashBin. Anyone with this map can now open it.';
       open.hidden = false;
+      relayout();
     } }));
+    relayout();
   }).catch(() => {});
 }
 
@@ -73,16 +80,17 @@ function publishControls(item, blob, { publisher, onPublish, done }) {
   return box;
 }
 
-// A published file is fetched only when the viewer asks, then checked against its CID.
-function showHere(item, body, { fetchFile, urls, controllers }) {
-  const open = body.querySelector('.media-open');
-  if (!open) return;
+// A published file is fetched only when the viewer asks, or their setting says to (M4),
+// then checked against its CID.
+function showHere(item, body, { fetchFile, autoLoad, asked, urls, controllers, relayout }) {
+  const card = body.querySelector('.media-card');
+  if (!card) return;
   const box = element('div', null, { className: 'media-remote' });
   const button = element('button', `Show ${KIND_NAMES[item.kind].toLowerCase()} here`, { type: 'button', className: 'media-show' });
   const status = element('p', '', { className: 'media-show-status', role: 'status' });
   box.append(button, status);
-  open.before(box);
-  button.onclick = () => {
+  card.querySelector('.media-open').before(box);
+  const load = () => {
     const controller = new AbortController();
     controllers.add(controller);
     button.disabled = true;
@@ -91,7 +99,8 @@ function showHere(item, body, { fetchFile, urls, controllers }) {
       if (!body.isConnected) return;
       const url = URL.createObjectURL(blob);
       urls.add(url);
-      box.replaceChildren(mediaElement(item, url), element('p', 'Checked: this is the file the map names.', { className: 'media-details' }));
+      box.replaceChildren(mediaElement(item, url, relayout), element('p', 'Checked: this is the file the map names.', { className: 'media-details' }));
+      relayout();
     }, error => {
       if (error?.name === 'AbortError') return;
       status.textContent = error.message;
@@ -99,6 +108,52 @@ function showHere(item, body, { fetchFile, urls, controllers }) {
       button.textContent = 'Try again';
     }).finally(() => controllers.delete(controller));
   };
+  button.onclick = load;
+  queueMicrotask(relayout);
+  const mode = autoLoad?.(item) ?? 'never';
+  if (mode === 'hashbin' || (mode === 'ask' && asked.answer === true)) load();
+  else if (mode === 'ask' && asked.answer === null) {
+    // Asked once per page: the answer covers every HashBin file opened until the page closes.
+    button.hidden = true;
+    const question = element('div', null, { className: 'media-ask', role: 'group', 'aria-label': 'Load media from HashBin' });
+    const yes = element('button', 'Show them', { type: 'button', className: 'media-ask-yes' });
+    const no = element('button', 'Not now', { type: 'button', className: 'media-ask-no' });
+    question.append(element('p', `Show photos, sound and video from HashBin (${mediaHost(item)}) while this page is open? Each file is checked against this map.`), yes, ' ', no);
+    box.prepend(question);
+    // Hidden, not removed: Leaflet takes a click on a detached element for a click on the map,
+    // which would close the popup.
+    yes.onclick = () => { asked.answer = true; question.hidden = true; button.hidden = false; load(); };
+    no.onclick = () => { asked.answer = false; question.hidden = true; button.hidden = false; button.focus(); };
+  }
+}
+
+// The card for an item's file says what and where it is before anything is loaded (M4).
+function fileCard(item) {
+  const url = mediaUrl(item), card = linkCard(item);
+  const box = element('div', null, { className: 'media-card', 'data-card': card.kind });
+  box.append(element('p', cardLabel(card), { className: 'media-card-label' }));
+  const details = mediaDetails(item);
+  if (details) box.append(element('p', details, { className: 'media-details' }));
+  const open = element('p', null, { className: 'media-open' });
+  open.append(element('a', item.kind === 'link' ? 'Open link' : `Open ${KIND_NAMES[item.kind].toLowerCase()}`,
+    { href: url, target: '_blank', rel: 'noopener noreferrer', className: 'media-link' }), ` on ${card.host}`);
+  box.append(open);
+  if (card.kind !== 'hashbin') box.append(element('p', `Opens in a new tab. Nothing is loaded from ${card.host} until you open it.`, { className: 'media-hint' }));
+  return box;
+}
+
+/** The viewer's choice of when HashBin media loads, for the Layers panel. It stays in this browser. */
+export function autoLoadControl() {
+  const names = { never: 'Never', hashbin: 'From HashBin', ask: 'Ask each time' };
+  const select = element('select', null, { id: 'media-autoload' });
+  for (const value of AUTOLOAD) select.append(element('option', names[value], { value }));
+  select.value = getAutoLoad();
+  select.onchange = () => setAutoLoad(select.value);
+  const label = element('label', null, { className: 'layer-level', for: 'media-autoload' });
+  label.append(element('span', 'Load media automatically'), select);
+  const box = element('div', null, { className: 'media-autoload' });
+  box.append(label, element('p', 'HashBin files are checked against the map. Files on other sites always wait for a tap. This choice stays in this browser.', { className: 'layers-note' }));
+  return box;
 }
 
 function popup(item, options) {
@@ -118,15 +173,7 @@ function popup(item, options) {
     note.append(renderMarkdown(item.text));
     body.append(note);
   }
-  const url = mediaUrl(item);
-  if (url) {
-    const details = mediaDetails(item);
-    if (details) body.append(element('p', details, { className: 'media-details' }));
-    const open = element('p', null, { className: 'media-open' });
-    open.append(element('a', item.kind === 'link' ? 'Open link' : `Open ${KIND_NAMES[item.kind].toLowerCase()}`,
-      { href: url, target: '_blank', rel: 'noopener noreferrer', className: 'media-link' }), ` on ${mediaHost(item)}`);
-    body.append(open);
-  }
+  if (mediaUrl(item)) body.append(fileCard(item));
   if (item.src?.cid) {
     const remote = () => { if (fetchFile) showHere(item, body, options); };
     if (localFile) localPreview(item, body, options, remote);
@@ -144,11 +191,20 @@ function popup(item, options) {
  * group: the layer group the Layers panel shows and hides (data.groups.get('media')).
  * localFile(cid) → { blob, published } | null for files this browser holds;
  * fetchFile(item, { signal }) → a checked Blob from HashBin (null where the app contacts
- * no other server); publisher and onPublish(item, blob) publish a file held here.
+ * no other server); autoLoad(item) → 'never' | 'hashbin' | 'ask', whether to fetch it
+ * without a tap; publisher and onPublish(item, blob) publish a file held here.
  */
-export function createMediaLayer(L, map, group, { placeName, onRemove, localFile = null, fetchFile = null, publisher = null, onPublish = null }) {
+export function createMediaLayer(L, map, group, { placeName, onRemove, localFile = null, fetchFile = null, autoLoad = null, publisher = null, onPublish = null }) {
   const markers = new Map(), urls = new Set(), controllers = new Set();
-  const options = { placeName, onRemove, localFile, fetchFile, publisher, onPublish, urls, controllers };
+  let open = null;
+  map.on('popupopen', event => { open = event.popup; });
+  // Leaflet sizes and pans a popup when it opens; content that arrives later (a file from
+  // IndexedDB or HashBin) is fitted with the same steps. Popup.update() would rebuild it.
+  const relayout = () => {
+    if (!open?.isOpen() || !open._contentNode?.querySelector('.media-popup')) return;
+    open._updateLayout(); open._updatePosition(); open._adjustPan();
+  };
+  const options = { placeName, onRemove, localFile, fetchFile, autoLoad, asked: { answer: null }, publisher, onPublish, urls, controllers, relayout };
   // Object URLs for previews live as long as their popup, and so do downloads.
   map.on('popupclose', () => {
     for (const url of urls) URL.revokeObjectURL(url);
@@ -158,10 +214,13 @@ export function createMediaLayer(L, map, group, { placeName, onRemove, localFile
   return {
     render(items) {
       group.clearLayers(); markers.clear();
+      // A popup taller than the map leaves room for it would slide under the controls on a
+      // phone, so its content scrolls instead (the panning padding is set in src/app.js).
+      const maxHeight = Math.max(240, map.getSize().y - 150);
       for (const item of items) {
         const name = mediaTitle(item);
         const marker = L.marker(mediaLocation(item), { icon: icon(L, item), title: name, alt: name, keyboard: true })
-          .bindPopup(() => popup(item, options), { minWidth: 200, maxWidth: 300 }).addTo(group);
+          .bindPopup(() => popup(item, options), { minWidth: 200, maxWidth: 300, maxHeight }).addTo(group);
         // The element exists only while the layer is on the map, so mark it each time it is added.
         marker.on('add', () => marker.getElement()?.setAttribute('data-media', item.id));
         marker.getElement()?.setAttribute('data-media', item.id);

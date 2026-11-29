@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { type, defaultMap, normalizeMediaItem, mediaLocation, LIMITS } from '../src/doc.js';
-import { mediaUrl, mediaHost, mediaDetails, formatDuration, formatSize, formatTime, publisherName, mediaTitle } from '../src/media.js';
+import { mediaUrl, mediaHost, mediaDetails, formatDuration, formatSize, formatTime, publisherName, mediaTitle, linkCard, cardLabel } from '../src/media.js';
 import { toGeoJSON, fromGeoJSON, geoJSONMap, mergeMedia, skippedNote } from '../src/files.js';
 import { config } from '../src/config.js';
 import { createUrlState } from '../vendor/fragment-kit-v0.5.0/src/index.js';
@@ -83,6 +83,27 @@ test('a CID item points at HashBin’s content host; links point at themselves',
   assert.equal(mediaUrl(clip), 'https://www.youtube.com/watch?v=abc');
   assert.equal(mediaHost(clip), 'www.youtube.com');
   assert.equal(mediaUrl(note), null);
+});
+
+test('each link gets a card that says what it is and where it is, before anything loads', () => {
+  const link = (url, extra = {}) => linkCard({ kind: 'link', src: { url, ...extra } });
+  assert.deepEqual(linkCard(photo), { kind: 'hashbin', host: '256t.us', file: 'photo' });
+  assert.equal(cardLabel(linkCard(photo)), 'Photo file on HashBin (256t.us)');
+  assert.deepEqual(link('https://subetha.us/file/abc123.mp3'), { kind: 'attachment', host: 'subetha.us', file: 'audio' });
+  assert.equal(link('https://subetha.us/alice/pedway_t-events').kind, 'link', 'only /file/ is an attachment');
+  assert.deepEqual(link('https://example.com/a/b/clip.MP4?x=1'), { kind: 'file', host: 'example.com', file: 'video' });
+  assert.deepEqual(link('https://example.com/get?id=7', { type: 'image/png' }), { kind: 'file', host: 'example.com', file: 'photo' });
+  assert.equal(cardLabel(link('https://example.com/song.ogg')), 'Sound file on example.com');
+  for (const [url, site] of [['https://www.youtube.com/watch?v=abc', 'YouTube'], ['https://youtu.be/abc', 'YouTube'], ['https://vimeo.com/1', 'Vimeo'],
+    ['https://flic.kr/p/x', 'Flickr'], ['https://photos.app.goo.gl/x', 'Google Photos'], ['https://www.icloud.com/sharedalbum/#x', 'iCloud'],
+    ['https://www.dropbox.com/s/x/a.jpg', 'Dropbox'], ['https://on.soundcloud.com/x', 'SoundCloud'], ['https://archive.org/details/x', 'Internet Archive']]) {
+    assert.equal(link(url).site, site, url);
+    assert.equal(link(url).kind, 'site', 'a site is a site even when the address ends like a file');
+  }
+  assert.equal(cardLabel(link('https://youtu.be/abc')), 'YouTube (youtu.be)');
+  assert.equal(link('https://notyoutube.com/x').kind, 'link', 'a look-alike host is not the site');
+  assert.equal(cardLabel(link('https://example.org/page')), 'Link to example.org');
+  assert.equal(linkCard(note), null);
 });
 
 test('times show as Chicago clock time, whatever offset the item was written with', () => {

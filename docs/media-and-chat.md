@@ -4,8 +4,9 @@ A plan for photos, audio, video and text chat tied to times and places on the
 map, published through HashBin and other shared links, carried live by SubEtha,
 and scheduled with cronly. Part of [PLAN.md](../PLAN.md).
 
-Status: M1 (media in the map document) and M2 (adding media) are built. The
-rest is a plan. Milestones
+Status: M1 (media in the map document), M2 (adding media), M3 (publishing to
+HashBin, switched off until Pedway has its client ID) and M4 (other shared
+links) are built. The rest is a plan. Milestones
 are M (media in links), C (channels) and S (scheduling).
 
 ## Goals
@@ -200,21 +201,39 @@ then the app looks as it did after M2, and About does not list hashbin.org.
     for any JPEG, so a thumbnail would have to be its own published file or a
     field of its own. Popups show the file itself on request instead.
 
-### M4. Other shared links
+### M4. Other shared links (built)
 
-| Link | How it shows |
-| --- | --- |
-| HashBin CID (`256t.us/<cid>`) | Loads inline when the viewer's setting allows (below), verified by hash. |
-| SubEtha attachment (`subetha.us/file/…`) | Same as any direct file link. |
-| Direct file URL (`.jpg`, `.mp3`, `.mp4`, …) | A card; loads only when tapped. |
-| YouTube, Vimeo, Flickr, Google Photos, iCloud shared albums, Dropbox, SoundCloud, Internet Archive | A card with the site's name; opens in a new tab. No embeds. |
-| Anything else over https | A plain link card. |
+Every item with a file gets a **card** in its popup (`linkCard` and `cardLabel`
+in `src/media.js`) that says what the link is and names its host before
+anything is loaded:
 
-* **Viewers are never tracked by opening a link.** The current rule ("images
-  become links") stays the default. A viewer setting, **Load media
-  automatically**, offers *Never* (default), *HashBin only* and *Ask each time*.
-  Other hosts are always tap-to-load.
-* Only http(s) URLs are accepted; the card shows the host before loading.
+| Link | Card | How it shows |
+| --- | --- | --- |
+| HashBin CID (`256t.us/<cid>`) | "Photo file on HashBin (256t.us)" | **Show here**, or by itself when the viewer's setting allows (below), checked against its CID (M3). |
+| SubEtha attachment (`subetha.us/file/…`) | "Sound file attached on SubEtha (subetha.us)" | Opens in a new tab, like any direct file. |
+| Direct file URL (`.jpg`, `.mp3`, `.mp4`, … or a `type` that says so) | "Video file on example.com" | Opens in a new tab. |
+| YouTube, Vimeo, Flickr, Google Photos, iCloud, Dropbox, SoundCloud, Internet Archive | "YouTube (youtu.be)" | Opens in a new tab. No embeds. A site's address is a site even when it ends like a file. |
+| Anything else over https | "Link to example.org" | Opens in a new tab. |
+
+* **Viewers are never tracked by opening a link.** Every card but HashBin's says
+  "Nothing is loaded from *host* until you open it."
+* **Direct files open in a new tab, not in the popup.** Showing them in place
+  would need the page's content policy to allow images and media from every
+  host, which would also let any address in a map's text load unasked. It stays
+  closed: only HashBin files, which the app can check, show in place. SubEtha
+  attachments may join them once C puts `subetha.us` in the policy.
+* **Load media automatically**, a viewer setting under the media layer in the
+  Layers panel (`getAutoLoad` in `src/viewer-settings.js`, never in links):
+  * *Never* (default): a HashBin file loads only on **Show here**.
+  * *From HashBin*: it loads as its popup opens.
+  * *Ask each time*: the first popup with a HashBin file asks "Show photos,
+    sound and video from HashBin while this page is open?"; the answer holds
+    until the page closes, and **Not now** leaves the **Show here** button.
+  Files over 5 MiB (larger than the app publishes) always wait for a tap.
+  Files on other hosts always do. The self-contained build has no setting.
+* Popups whose content grows after they open (a file from this browser or
+  HashBin) are fitted and panned again, and scroll when taller than the map
+  leaves room for, so on a phone they never slide under the map's controls.
 
 ### M5. Filtering
 

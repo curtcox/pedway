@@ -30,3 +30,10 @@ export function setLayerDefaults({ layers, level, overlays, base }) { write({ la
 // The name this viewer last put on media they added (docs/media-and-chat.md, M2).
 export function getPublisher() { const { publisher } = read(); return typeof publisher === 'string' ? publisher.slice(0, 80) : ''; }
 export function setPublisher(name) { write({ publisher: String(name ?? '').slice(0, 80) }); }
+
+// Whether HashBin media loads without a tap (docs/media-and-chat.md, M4): 'never' (the
+// default), 'hashbin' (as soon as a popup opens) or 'ask' (once per page). Other hosts
+// always wait for a tap.
+export const AUTOLOAD = Object.freeze(['never', 'hashbin', 'ask']);
+export function getAutoLoad() { const { autoload } = read(); return AUTOLOAD.includes(autoload) ? autoload : 'never'; }
+export function setAutoLoad(value) { if (AUTOLOAD.includes(value)) write({ autoload: value }); }

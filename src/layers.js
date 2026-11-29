@@ -81,7 +81,8 @@ export function createPanes(map) {
 }
 
 // overlays and readout draw the coordinate overlays (src/overlays/); the panel switches them.
-export function createDataLayers(L, map, { tiles, overlays, readout, onChange, onError, baseUrl = new URL('../data/', import.meta.url), snapshotId = null }) {
+// panelExtras: { layerKey: element } puts an element under that layer's checkbox in the panel.
+export function createDataLayers(L, map, { tiles, overlays, readout, onChange, onError, panelExtras = {}, baseUrl = new URL('../data/', import.meta.url), snapshotId = null }) {
   createPanes(map);
   const groups = new Map(MAP_LAYERS.map(layer => [layer.key, L.layerGroup()]));
   const features = new Map(DATA_LAYERS.map(layer => [layer.key, []]));
@@ -206,6 +207,7 @@ export function createDataLayers(L, map, { tiles, overlays, readout, onChange, o
           input.onchange = () => onChange({ ...state, layers: { ...state.layers, [layer.key]: input.checked } });
           boxes.set(layer.key, input);
           sheet.append(label);
+          if (panelExtras[layer.key]) sheet.append(panelExtras[layer.key]);
         }
       }
       const level = element('select', null, { id: 'layer-level', 'aria-label': 'View' });

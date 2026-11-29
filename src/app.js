@@ -3,10 +3,10 @@ import { config, type, urlState } from './state.js';
 import { CHICAGO_BOUNDS, MIN_ZOOM, MAX_ZOOM, TILE_URL, TILE_ATTRIBUTION, LOOP_CENTER, DEFAULT_ZOOM } from './map-defaults.js';
 import { examples } from './examples.js';
 import { createPinLayer } from './pins.js';
-import { createMediaLayer } from './media-layer.js';
+import { createMediaLayer, autoLoadControl } from './media-layer.js';
 import { createMediaEditor } from './media-editor.js';
 import { openMediaStore } from './media-store.js';
-import { createMediaPublisher, fetchMediaFile } from './hashbin-media.js';
+import { createMediaPublisher, fetchMediaFile, autoLoadable } from './hashbin-media.js';
 import { createPinEditor } from './pin-editor.js';
 import { createShare } from './share.js';
 import { pinAt, pinLocation, inChicago, LIMITS, LAYERS, OVERLAYS, LEVELS, BASES } from './doc.js';
@@ -20,7 +20,7 @@ import { createGps } from './gps.js';
 import { createSearch } from './search.js';
 import { locationView } from './location-view.js';
 import { externalLinks } from './external.js';
-import { getLayerDefaults, setLayerDefaults, getFormat } from './viewer-settings.js';
+import { getLayerDefaults, setLayerDefaults, getFormat, getAutoLoad } from './viewer-settings.js';
 import { createFileActions } from './file-actions.js';
 import { startOffline } from './offline.js';
 import { createAbout } from './about.js';
@@ -86,7 +86,9 @@ const overlays = createOverlays(L, map, { latlonFormat, extras: { grid: group =>
 const readout = createReadout(L, map, { latlonFormat, corner: (lat, lon) => corners.describe(lat, lon) });
 const data = createDataLayers(L, map, { tiles, overlays, readout,
   onChange: ({ layers, level, gps: offer, overlays: on, base }) => setLayers(layers, level, offer, on, base),
-  onError: () => setStatus('Some map data could not be loaded. Pins still work.') });
+  onError: () => setStatus('Some map data could not be loaded. Pins still work.'),
+  // A self-contained copy contacts no other server, so it has nothing to load automatically.
+  panelExtras: SELF_CONTAINED ? {} : { media: autoLoadControl() } });
 // Files added here are kept in this browser. It opens in the background, so the map
 // never waits for it; it resolves null where it cannot open.
 const mediaStore = openMediaStore().catch(() => null);
@@ -97,7 +99,7 @@ const media = createMediaLayer(L, map, data.groups.get('media'), {
   placeName: async id => (await data.feature(id).catch(() => null))?.properties?.name ?? null,
   onRemove: id => { map.closePopup(); setMedia(current.map.media.filter(item => item.id !== id)); },
   localFile: async cid => (await mediaStore)?.file(cid) ?? null,
-  fetchFile: SELF_CONTAINED ? null : fetchMediaFile,
+  fetchFile: SELF_CONTAINED ? null : fetchMediaFile, autoLoad: item => autoLoadable(item) ? getAutoLoad() : 'never',
   publisher, onPublish: (item, blob) => publisher.publish(item, blob, snapshot()),
 });
 const gps = createGps(L, map, { setStatus: (...args) => setStatus(...args), onDropPin: (lat, lon) => { gps.stop(); addPin(lat, lon); },

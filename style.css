@@ -180,3 +180,9 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .media-publish-button, .media-show { justify-self: start; min-height: 32px; }
 .media-publish-status:empty, .media-show-status:empty { display: none; }
 .media-publish-status, .media-show-status { margin: 0; font-size: .85rem; color: var(--fk-muted, #555); }
+.media-card { margin: 6px 0; padding: 6px 8px; border: 1px solid var(--fk-border, #d0d5dd); border-radius: 6px; }
+.media-card-label { font-weight: 600; font-size: .9rem; overflow-wrap: anywhere; }
+.media-card .media-hint { margin-top: 2px; }
+.media-ask { margin-bottom: 4px; }
+.media-ask button { min-height: 32px; }
+.media-autoload { margin: 0 0 6px 26px; }

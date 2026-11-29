@@ -8,6 +8,10 @@ import { mediaUrl, formatSize } from './media.js';
 /** The largest file a popup fetches to show in place; larger ones open on their host. */
 export const MAX_SHOW_BYTES = 50 * 1024 * 1024;
 
+/** The largest file that loads without a tap, when the viewer's setting allows (M4): the upload limit. */
+export const AUTO_LOAD_BYTES = 5 * 1024 * 1024;
+export const autoLoadable = item => Boolean(item.src?.cid) && cidLength(item.src.cid) <= AUTO_LOAD_BYTES;
+
 /** A published file's bytes as a Blob, checked against its CID. Throws a message for the viewer. */
 export async function fetchMediaFile(item, { fetch = globalThis.fetch, signal } = {}) {
   const { cid, type } = item.src;

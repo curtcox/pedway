@@ -171,7 +171,9 @@ video, takes a sound or video file or a link, or writes a note, with its time,
 location, nearby place and name. Files are kept in this browser; once Pedway has
 its HashBin client ID, the author publishes each from its popup, approving and
 paying in HashBin's own window. Anyone can then press **Show here** to load a
-published file into the popup, checked against the CID the map names. Filters and
+published file into the popup, checked against the CID the map names, or set
+**Load media automatically** in the Layers panel. Other links show as cards that
+name the site or host and open in a new tab. Filters and
 live channels are planned: [docs/media-and-chat.md](docs/media-and-chat.md).
 
 ### Locations
@@ -384,5 +386,5 @@ used. Snapshots, schemas and refreshes are described in
    places in shared links, place and topic channels on SubEtha, scheduled posts
    and reminders on cronly. M1 (media in the map document), M2 (adding media) and
    M3 (publishing to HashBin) are built; M3 switches on with the client ID
-   (item 1). Other shared links (M4) are next. See
+   (item 1). Other shared links (M4) are built too. Filtering (M5) is next. See
    [docs/media-and-chat.md](docs/media-and-chat.md).
