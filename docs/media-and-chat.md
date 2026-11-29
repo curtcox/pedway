@@ -1,0 +1,373 @@
+# Media, channels and scheduling
+
+A plan for photos, audio, video and text chat tied to times and places on the
+map, published through HashBin and other shared links, carried live by SubEtha,
+and scheduled with cronly. Part of [PLAN.md](../PLAN.md).
+
+Status: plan only. Nothing here is built. Milestones are M (media in links),
+C (channels) and S (scheduling).
+
+## Goals
+
+* A photo, sound or video belongs to a **time** and a **place**: when it was
+  taken, where (a point, a level, and the place it is at, such as Macy's) and who
+  published it.
+* Anyone opening a map can **filter** what it holds by time, location and
+  publisher, and see the result on the map and as a list.
+* Media is **published through shared links**: HashBin (content-addressed,
+  verifiable), plus links the app does not host (SubEtha attachments, direct
+  file URLs, video and photo sites).
+* **Place channels** (Macy's, Clark/Lake, an entrance) and **topic channels**
+  (lost and found, events) carry live text and media posts through SubEtha, and
+  people subscribe to the places and topics they care about.
+* **Scheduled posts and reminders** go through cronly.
+* The rest of the app keeps its promises: a shared map stays one link, opening a
+  link never tracks the viewer, the app works offline (posts queue until there
+  is a connection), and the self-contained build still contacts no other server.
+
+## Decisions
+
+| Concern | Decision |
+| --- | --- |
+| Accounts and costs | **Each user brings their own accounts.** Publishing media uses the poster's HashBin account; their posts live in topics in their own SubEtha account, which pays for its readers; their schedules run in their own cronly account. There is no `@pedway` operator account and no server of the app's own. Reading public posts needs no account. |
+| Publisher identity | **Linked accounts only.** Posting needs a devicebasedauth.org (DBA) device linked to a SubEtha account. A post's publisher is the SubEtha handle whose namespace it was published in: only Alice's account can publish under `@alice/`, so the handle cannot be forged on the relay. |
+| Moderation | **Viewer-side only.** Viewers follow, mute and hide on their own device. There is no operator role and no report queue. Because a viewer only ever reads the handles they follow (or a list they chose to open), strangers cannot push posts at them. HashBin's own dispute process covers unlawful media stored there. |
+| Order | **M (media in links) first**, then C (live channels), then S (cronly). |
+| How the app reaches the services | Through the **DBA frame** (an iframe on `devicebasedauth.org`) for every credentialed call to SubEtha and cronly, and HashBin's own browser SDK (hosted approval, optionally an allowance) for uploads. The app's page never holds a token. |
+| One post format | A **media item** in a map link and a **post** on a channel share one shape (below), so a channel post can be saved into a map and a map item can be posted to a channel. |
+
+## The media item
+
+One object, used in the map document (M) and as the body of a channel post (C):
+
+```jsonc
+{
+  "id": "m01JD5Z8W3V6X",            // ULID; also the dedupe key
+  "kind": "photo",                  // "photo" | "audio" | "video" | "text" | "link"
+  "src": { "cid": "…", "ext": "jpg", "type": "image/jpeg", "size": 812345 },
+                                    // or { "url": "https://…", "type": "…" } for any other link
+  "thumb": "…",                     // optional 256t inline CID (a small JPEG carried in the CID itself)
+  "w": 1600, "h": 1200, "dur": 42,  // optional pixel size and duration in seconds
+  "at": "dp3wmbxyz",                // 9-character geohash, like pins
+  "level": "pedway",                // optional: "pedway" | "street"
+  "place": "w114824291",            // optional: the OSM id of a place, station, entrance or building
+  "time": "2026-11-28T17:05:00-06:00",  // when it was taken or recorded
+  "by": { "name": "Alice", "handle": "alice" },  // see "Publisher" below
+  "text": "Holiday windows are up."  // caption or message, ≤ 1,000 characters, markdown
+}
+```
+
+* `normalize()` treats it like a pin: unknown fields, places outside the Chicago
+  box, bad types and oversized values are rejected. Limits: 200 items per map,
+  `text` 1,000 characters, `by.name` 80, URLs 2,000, an inline thumbnail 1.5 KiB.
+* `place` uses the ids already in the data snapshot (Macy's is the building
+  `w114824291`). If a snapshot loses the place, the item keeps its `at` and
+  shows without a place name.
+* **Publisher.** In a map link `by` is whatever the map's author wrote, so the
+  app shows it as "named in this map". On a channel `by.handle` comes from the
+  topic the post arrived on, never from the post body, and is shown as verified.
+  A map item saved from a channel keeps a `from` field (`@alice/pedway_p-w114824291`
+  and the message id) so it can be checked again while the message is retained.
+
+## M: media in shared links
+
+### M1. Media in the map document
+
+* `map.media` (the array above) is added to the document in `src/doc.js`, with
+  defaults so older links stay valid, and `normalize()` rules and tests in
+  `tests/doc.test.js`. An older app opening a newer link already says "reload to
+  update".
+* Each item is a marker (camera, microphone, film or speech-bubble icon) with
+  clustering at low zooms, in a new **Media** layer in the layer registry
+  (`src/map-layers.js`) shown from zoom 15 like places, and drawn above pins.
+* Export: the map file carries `media` as is. GeoJSON writes each item as a
+  point with `kind`, `time`, `place`, `by`, `text` and the media URL, so other
+  tools can read it; import reads those back.
+* Link length: an item without an inline thumbnail is about 250 characters once
+  compressed, so a map with dozens of items still fits in a link. Larger maps
+  fall back to HashBin (the existing CID link) or a file, as maps with many pins
+  do today.
+
+### M2. Adding media
+
+**Add media** (beside Add pin) offers: take a photo, record audio, record video,
+choose a file, or paste a link.
+
+* **Time** comes from the photo's EXIF `DateTimeOriginal`, or the recording's
+  start, or now; the viewer can change it.
+* **Place** comes, in order, from a place the viewer picks (the default inside
+  the Pedway, where GPS is poor), the current GPS fix if it is better than ±60 m,
+  the photo's EXIF position (only if the viewer allows it), or a tap on the map.
+  A point near a place offers to attach it ("At Macy's?").
+* **Privacy of the poster.** Photos are re-encoded in the browser through a
+  canvas (at most 2,048 px, JPEG or WebP), which drops EXIF, including position,
+  before upload. The dialog says plainly that the time and place shown will be
+  public. A coarse option rounds `at` to a 7-character geohash (about 150 m) and
+  keeps only the place.
+* **Recording** uses `MediaRecorder`. Audio is Opus (WebM) or AAC (MP4, Safari)
+  at 32–64 kbit/s; video is MP4 where the browser can record it, WebM otherwise,
+  with a bitrate chosen to fit the upload limit. Video files chosen from the
+  device are checked for location atoms (`©xyz`, `loci`) and refused with an
+  explanation if they have them; the in-app recorder never writes them.
+
+### M3. Publishing to HashBin
+
+* Needs the HashBin client ID that PLAN §8.1 already waits for, and a registered
+  callback page (`hashbin-callback.html`), handled by the existing SDK calls
+  (`publish`, `handlePublishCallback`). The SDK is vendored and pinned like the
+  other dependencies.
+* **One save at a time** by default: HashBin's popup shows each file, its
+  retention and its exact price, and needs the viewer's click. The poster pays
+  from their own HashBin balance.
+* **Allowance** (opt-in, in a settings section): `authorize()` with a monthly
+  cap and a per-file limit lets several photos upload without a popup each.
+* Limit: **5 MiB per file** in the browser. That is a full photo, 10–20 minutes
+  of audio, or about 30–60 seconds of phone video. Longer video goes through a
+  link (M4).
+* Every file is checked against its CID when downloaded, so a viewer knows the
+  bytes are the ones the map named. 256t.us does not answer `Range` requests, so
+  audio and video are fetched whole, verified, and played from a `blob:` URL;
+  this also works on Safari, which otherwise wants 206 responses for video.
+
+### M4. Other shared links
+
+| Link | How it shows |
+| --- | --- |
+| HashBin CID (`256t.us/<cid>`) | Loads inline when the viewer's setting allows (below), verified by hash. |
+| SubEtha attachment (`subetha.us/file/…`) | Same as any direct file link. |
+| Direct file URL (`.jpg`, `.mp3`, `.mp4`, …) | A card; loads only when tapped. |
+| YouTube, Vimeo, Flickr, Google Photos, iCloud shared albums, Dropbox, SoundCloud, Internet Archive | A card with the site's name; opens in a new tab. No embeds. |
+| Anything else over https | A plain link card. |
+
+* **Viewers are never tracked by opening a link.** The current rule ("images
+  become links") stays the default. A viewer setting, **Load media
+  automatically**, offers *Never* (default), *HashBin only* and *Ask each time*.
+  Other hosts are always tap-to-load.
+* Only http(s) URLs are accepted; the card shows the host before loading.
+
+### M5. Filtering
+
+A **Media** panel (list beside the map, a sheet on phones):
+
+* **Time:** presets (last hour, today, this week), a date range, and a timeline
+  strip of the items' times that can be dragged. "At this time of day" matches
+  items across days.
+* **Location:** within the current view (default), at a chosen place, within a
+  radius of a point, and by level (Pedway, street).
+* **Publisher:** checkboxes built from the `by` names and handles in the loaded
+  items, plus "only people I follow" once C exists.
+* **Kind:** photo, audio, video, text, link.
+* Filters live in the link (`map.filter`), so "photos at Macy's last Saturday"
+  is shareable. Muting (C5) is the viewer's and never travels.
+* The map shows only the matching markers; the list is sorted by time, keyboard
+  navigable, with a live count, and tapping an item flies the map to it.
+
+### M6. Viewing
+
+A viewer dialog with the photo, an audio or video player with captions where
+the file has them, the time in Chicago time, the place, the publisher, the
+caption (rendered by the existing sanitised markdown), **Open in…** and
+**Previous / Next** in filter order. Swipe on phones. Keyboard and screen
+reader support are covered by the axe suite.
+
+## C: place and topic channels on SubEtha
+
+### C1. Channels are topics in each publisher's own namespace
+
+With no shared account, a channel is a **naming convention**: every publisher
+posts about Macy's to a topic of the same name in their own account, and "the
+Macy's channel" a viewer sees is the merge of that topic across the handles they
+follow.
+
+| Channel | Topic | Example |
+| --- | --- | --- |
+| A place in the data | `@<handle>/pedway_p-<osm id>` | `@alice/pedway_p-w114824291` (Macy's) |
+| An area with no place | `@<handle>/pedway_g-<7-char geohash>` | `@alice/pedway_g-dp3wmbx` |
+| A topic | `@<handle>/pedway_t-<slug>` | `@alice/pedway_t-lost-and-found` |
+| Profile | `@<handle>/pedway_profile` | display name, avatar CID, the channels they post to, their latest archive CID |
+| Reminders (private) | `@<handle>/pedway_reminders` | only the owner reads it (S3) |
+
+* The namespace is `pedway`, so the app's DBA grant is `@me/pedway_*` and can
+  never touch the user's other topics. The frame learns the handle once from
+  `GET /v1/whoami`.
+* Public channels use the topic policy `public_read`, so anyone can read them
+  without an account, and a `retention_s` of 30 days (SubEtha's maximum) so
+  people who open the app later can catch up with `since=`.
+* The publisher's account pays for its readers' reads and stream connections.
+  The app sets a daily and monthly cap on every public topic it creates and says
+  so in setup.
+
+### C2. Following and discovery
+
+There is no global directory, by design. A viewer finds publishers by:
+
+* **Community lists:** a shared map link (or HashBin CID) can carry a list of
+  handles and channels, "Pedway regulars" or "Block 37 tenants". Opening one
+  offers **Follow these**.
+* **Following from a post:** any post or map item with a verified handle has
+  **Follow**.
+* **Profiles:** a handle's `pedway_profile` topic lists the channels it posts to.
+
+Follows, mutes and the last message id per topic are viewer settings in local
+storage, never in links unless the viewer shares a community list on purpose.
+
+### C3. Posting and reading
+
+* **Connect** (from a click) opens the DBA frame asking for `subetha:publish`
+  and `subetha:subscribe` on `@me/pedway_*`, with a monthly spend cap. Until the
+  user has linked DBA to SubEtha the app explains the one-time step and links to
+  the SubEtha console.
+* A post is a SubEtha message with `content_type: application/json`, the media
+  item as its `message` (under SubEtha's 4,096-byte limit), and a plain `title`
+  ("Alice at Macy's") and `tags` (kind, place, geohash) so ordinary ntfy clients
+  show something readable. Media inside a post is a HashBin CID or a link,
+  exactly as in M; a single small file may also be a SubEtha attachment.
+* Reading: one NDJSON stream for all followed topics of the channels in view
+  (SubEtha accepts several topics per subscription), resumed with `since=`.
+  Public topics are read directly, without the frame or any credential.
+* **Chat view:** a place's popup (Macy's, a station, an entrance) gets
+  **Channel**, a time-ordered thread of posts from followed handles with a
+  compose box, replies (`reply_to` = message id) and media. Posts also appear on
+  the map and in the M5 filters, with publisher filters by verified handle.
+* **Hosted rooms** (later, C6): a user can open one of their topics to other
+  publishers, so a group shares one thread instead of a merge.
+
+### C4. Offline and the Pedway
+
+* Composed posts and their files go into an **outbox** in IndexedDB (SubEtha's
+  TypeScript SDK has one) and are sent, with an idempotency key, when the
+  connection comes back. The status bar shows what is waiting.
+* The last 30 days of followed channels and the media the viewer opened are kept
+  in IndexedDB within a size cap, so channels read offline underground.
+* Later: SubEtha's edge transports (Bluetooth, LAN gossip) could hop posts
+  between phones in the Pedway until one reaches the surface. Not in C.
+
+### C5. Viewer-side moderation
+
+* **Mute** a handle (hides all its posts everywhere), **Hide** one post or item,
+  **Unfollow**, and a setting to hide a kind (for example all video).
+* Mute and hide lists can be exported and imported as a file, so a viewer can
+  share theirs, but nothing applies them automatically.
+* Text in posts is untrusted: rendered through the existing markdown sanitiser,
+  with the same link rules as pin notes.
+
+### C6. Hosted rooms
+
+A room owner adds publishers to one topic with `allowed_publishers`, so one
+thread is shared and the owner pays fan-out. SubEtha's topic policies need an
+admin credential today, so this needs either the SubEtha console or a SubEtha
+change (below).
+
+### C7. Archives beyond 30 days
+
+**Archive my posts** builds a map document (or GeoJSON) of the user's posts and
+publishes it to their HashBin account; the CID goes into their profile topic.
+**Save to map** turns any filtered set of posts into M items in the current map.
+
+## S: scheduling with cronly
+
+### S1. Setup
+
+* The user links DBA to their cronly account once, on cronly. The app asks the
+  frame for `cronly:read`, `cronly:run`, `cronly:change` on `job:pedway--*` and
+  `action:pedway--*` with a monthly cap.
+* Actions an app saves may not use cronly secrets, and SubEtha needs a
+  credential to publish. So setup has one guided manual step: the user creates a
+  SubEtha token scoped `publish:@<handle>/pedway_*` with a cap, and in the cronly
+  console an HTTP action `pedway--publish` that POSTs `{{input.body}}` to
+  `https://subetha.us/{{input.topic}}` with that token as a secret. The app
+  shows the exact action to paste and tests it with `POST /api/actions/…/test`.
+  (A direct cronly–SubEtha link would remove this step; see below.)
+
+### S2. Scheduled posts
+
+* **Post later** in the compose box picks a time (Chicago time; cronly handles
+  DST). Media uploads to HashBin happen when scheduling, so the post itself is a
+  small message.
+* The app saves a job `pedway--s-<id>` on the `pedway--publish` action with the
+  topic and post as input, quoted first with `?dry_run=1` so the price shows
+  before saving.
+* **Repeat** (every Thursday at noon) is a cron expression on the same job.
+* **Scheduled** in More lists the user's jobs (`GET /api/jobs?prefix=pedway--`),
+  their last runs and failures, with edit, pause, run now and cancel.
+* A scheduled post's HashBin file is public from the moment it is uploaded,
+  though nobody knows its CID until the post goes out. The dialog says so.
+
+### S3. Reminders
+
+* **Remind me** on any place, post or map item, or on its own ("pick up order at
+  Macy's, 5:30 pm"), saves a cronly job that publishes to the private
+  `@<handle>/pedway_reminders` topic.
+* With `subetha:notify`, the app registers this browser for Web Push on that
+  topic, so the reminder arrives with the app closed. Tapping it opens the map
+  at the place. iOS delivers Web Push only to the app added to the home screen;
+  the setup says so.
+* Location-triggered reminders ("when I am near Macy's") cannot run in cronly
+  and are not planned.
+
+## Changes in other repositories
+
+All four services are ours; these make the plan simpler or possible:
+
+| Repository | Change | Needed by |
+| --- | --- | --- |
+| hashbin.org | Register the Pedway client ID and callback URL. | M3 |
+| hashbin.org | `Range` support on 256t.us (optional: the app works around it). | M3 |
+| subetha | Let a DBA app device set `public_read`, `retention_s` and caps on topics in its own namespace (today policies need an admin credential). Without it, setup sends the user to the console once per channel. | C1 |
+| subetha | The same for `allowed_publishers` on its own topics. | C6 |
+| subetha | Confirm `content_type: application/json` messages pass through to ntfy clients unchanged. | C3 |
+| cronly | One-shot schedules (run once at a time, then finish). Today a one-time post is a cron expression that would fire again a year later. | S2, S3 |
+| cronly | A first-class "publish to SubEtha" action that uses the user's linked DBA account, removing the manual token step. | S1 |
+| devicebasedauth.org | `subetha:notify` in the subetha.us catalog (already on SubEtha's list). | S3 |
+
+## Hosts, About and the self-contained build
+
+* New hosts in `src/deployment.js` and About: `hashbin.org` (uploads),
+  `256t.us` (now also media), `subetha.us` (channels),
+  `devicebasedauth.org` (the sign-in frame), `cronly.org` (scheduling), and any
+  other host only when the viewer taps a link to it.
+* About's privacy section says what each one sees: HashBin sees uploads and who
+  downloads them, SubEtha sees what a viewer subscribes to, the poster's
+  accounts are billed for their readers.
+* The self-contained build hides Add media upload, channels and scheduling; media
+  items already in a link show as cards with their text, time and place.
+* Offline precache: the new code and the vendored HashBin and SubEtha SDKs. The
+  DBA frame cannot be precached; connecting needs a connection.
+
+## Tests
+
+* Unit: media item `normalize()`, channel and topic naming, filter logic
+  (time zones, DST, "time of day"), GeoJSON round trip, post encoding under
+  4,096 bytes, EXIF stripping, the location-atom check.
+* Browser (Playwright, as today with network mocked): add, filter and view media;
+  HashBin publish and callback; channel read, post, outbox replay after offline;
+  mute and hide; scheduling list and dry-run quotes; axe on every new dialog and
+  panel; the self-contained build.
+* Integration, by hand or nightly: HashBin, SubEtha and cronly each have a local
+  mode (`npm run dev:local`, `wrangler dev`), so a run can go end to end without
+  real money.
+
+## Risks
+
+* **Friction.** Posting needs DBA, SubEtha and HashBin accounts with balances,
+  and scheduling a cronly account too. Reading needs nothing. If too few people
+  set this up, channels stay quiet; a shared operator account remains the
+  fallback and fits the same topic names.
+* **Readers cost the publisher.** A popular public topic bills its owner for
+  reads. Caps bound it; when a cap is hit, the channel stops serving until the
+  next day or month.
+* **No global view.** Without a directory, "everyone at Macy's" is only the
+  people a viewer follows. Community lists are the answer the plan offers.
+* **Photos of people** in a public place. The dialog asks posters to respect
+  people in frame; there is no review.
+* **Video size.** 5 MiB per browser upload keeps HashBin video to short clips.
+
+## Still open
+
+1. HashBin client ID (shared with PLAN §8.1).
+2. Whether SubEtha's namespace-policy change (C1) lands before C, or C ships
+   with a console step.
+3. Whether cronly gets one-shot schedules before S, or S deletes jobs after
+   their run when the app next opens.
+4. Default retention for media on HashBin (1, 3 or 12 months), and whether the
+   app offers to renew it.

@@ -11,6 +11,8 @@ own documents:
   app version with any data.
 * [docs/map-layers.md](docs/map-layers.md): the layer model, the self-hosted
   downtown base map, coordinate overlays and the self-contained build.
+* [docs/media-and-chat.md](docs/media-and-chat.md): the plan for photos, audio,
+  video and place channels, through HashBin, SubEtha and cronly (not built yet).
 
 ---
 
@@ -347,3 +349,6 @@ used. Snapshots, schemas and refreshes are described in
    as a second site. See [docs/map-layers.md](docs/map-layers.md#still-open).
 6. **Real-phone check** of drawing time and GPS behaviour.
 7. **Entrance data quality:** hours and building names for access points.
+8. **Media, channels and scheduling:** photos, audio and video with times and
+   places in shared links, place and topic channels on SubEtha, scheduled posts
+   and reminders on cronly. See [docs/media-and-chat.md](docs/media-and-chat.md).
