@@ -7,7 +7,8 @@ and scheduled with cronly. Part of [PLAN.md](../PLAN.md).
 Status: M1 (media in the map document), M2 (adding media), M3 (publishing to
 HashBin, switched off until Pedway has its client ID), M4 (other shared
 links), M5 (filtering) and M6 (viewing) are built: M is done. Channels (C)
-and scheduling (S) are a plan. Milestones
+and scheduling (S) are a plan, except C1's naming and post format, which are
+built. Milestones
 are M (media in links), C (channels) and S (scheduling).
 
 ## Goals
@@ -59,10 +60,10 @@ One object, used in the map document (M) and as the body of a channel post (C):
 }
 ```
 
-As built in M1, an item holds `id`, `kind`, `src`, `w`, `h`, `dur`, `at`,
-`level`, `place`, `time`, `by` and `text`. `from` (C) arrives with channels;
-until then a link that has it is refused with "made with a newer version", like
-any unknown field. A thumbnail field was planned for M3 and left out (see M3).
+An item holds `id`, `kind`, `src`, `w`, `h`, `dur`, `at`, `level`, `place`,
+`time`, `by` and `text`, and `from` (`{ "topic": "@alice/pedway_p-w114824291",
+"id": "<message id>" }`) once it came from a channel post (C1). A thumbnail
+field was planned for M3 and left out (see M3).
 
 * `normalize()` treats it like a pin: unknown fields, places outside the Chicago
   box, bad types and oversized values are rejected. Limits: 200 items per map,
@@ -304,7 +305,12 @@ and **Show on map**, which closes it and opens the item's popup.
 
 ## C: place and topic channels on SubEtha
 
-### C1. Channels are topics in each publisher's own namespace
+### C1. Channels are topics in each publisher's own namespace (naming and posts built)
+
+The names and the post format are built and tested (`src/channels.js`):
+`topicName`, `parseTopic`, `channelOf` (an item's place, else its 7-character
+area), `encodePost` and `decodePost`. Setting up topics and reading them come
+with C3.
 
 With no shared account, a channel is a **naming convention**: every publisher
 posts about Macy's to a topic of the same name in their own account, and "the
@@ -350,12 +356,21 @@ storage, never in links unless the viewer shares a community list on purpose.
   user has linked DBA to SubEtha the app explains the one-time step and links to
   the SubEtha console.
 * A post is a SubEtha message with `content_type: application/json`, the media
-  item as its `message` (under SubEtha's 4,096-byte limit), and a plain `title`
-  ("Alice at Macy's") and `tags` (kind, place, geohash) so ordinary ntfy clients
-  show something readable. Media inside a post is a HashBin CID or a link,
-  exactly as in M; a single small file may also be a SubEtha attachment.
-* Reading: one NDJSON stream for all followed topics of the channels in view
-  (SubEtha accepts several topics per subscription), resumed with `since=`.
+  item as its `message` (under SubEtha's 4,096-byte limit, which a long link and
+  caption can pass before the item's own limits do), and a plain `title`
+  ("Alice: Photo at Macy's") and `tags` (kind, channel, 7-character geohash) so
+  ordinary ntfy clients
+  show something readable. The body leaves out `by.handle` and `from`: a reader
+  takes the handle from the topic and records `from` itself, so a post can name
+  only the account it was published in. A reply adds `re`, the id of the message
+  it answers, to the body (SubEtha's envelope has no reply field). Anything that
+  is not a valid Pedway post is skipped. Media inside a post is a HashBin CID or
+  a link, exactly as in M; a single small file may also be a SubEtha attachment.
+* Reading: SubEtha accepts several topics per subscription, but answers 404 for
+  the whole request when any one does not exist yet, and most followed handles
+  will not have posted to most places. So each followed handle's topic is first
+  polled on its own (`?poll=1&since=`), and one NDJSON stream then carries those
+  that answered, resumed with `since=`.
   Public topics are read directly, without the frame or any credential.
 * **Chat view:** a place's popup (Macy's, a station, an entrance) gets
   **Channel**, a time-ordered thread of posts from followed handles with a

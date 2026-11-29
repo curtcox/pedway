@@ -27,6 +27,9 @@ const ID = /^[A-Za-z0-9_-]+$/, COLOR = /^#[0-9a-f]{6}$/;
 const MIME = /^[a-z]+\/[a-z0-9.+-]{1,60}$/, EXT = /^[a-z0-9]{1,8}$/, HANDLE = /^[A-Za-z0-9_-]{1,64}$/;
 // An OpenStreetMap node, way or relation id, as the data snapshot writes them (w114824291 is Macy's).
 const OSM_ID = /^[nwr][1-9][0-9]{0,12}$/;
+// A SubEtha channel topic in Pedway's namespace (src/channels.js), and a message id (a ULID).
+const POST_TOPIC = /^@[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/pedway_[pgt]-[A-Za-z0-9-]{1,54}$/;
+const MESSAGE_ID = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
 // A date and time with its offset from UTC, to the minute or the second.
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/;
 
@@ -119,7 +122,7 @@ function normalizeSource(src, kind, id) {
 
 export function normalizeMediaItem(item) {
   if (!plain(item)) fail('Each media item must be an object.');
-  only(item, ['id', 'kind', 'src', 'w', 'h', 'dur', 'at', 'level', 'place', 'time', 'by', 'text'], 'media');
+  only(item, ['id', 'kind', 'src', 'w', 'h', 'dur', 'at', 'level', 'place', 'time', 'by', 'text', 'from'], 'media');
   if (typeof item.id !== 'string' || !ID.test(item.id) || item.id.length > LIMITS.mediaId) fail(`Media id must be 1 to ${LIMITS.mediaId} letters, digits, - or _.`);
   const id = item.id;
   if (!MEDIA_KINDS.includes(item.kind)) fail(`Media ${id} kind must be ${MEDIA_KINDS.join(', ')}.`);
@@ -160,6 +163,15 @@ export function normalizeMediaItem(item) {
   const caption = text(item.text, LIMITS.mediaText, 'Media text');
   if (caption) result.text = caption;
   else if (item.kind === 'text') fail(`Media ${id} is text, so it needs some.`);
+  // The channel post an item was saved from (docs/media-and-chat.md, C1): in a map this is
+  // the map author's claim, which the app can check against SubEtha while it keeps the post.
+  if (item.from !== undefined) {
+    if (!plain(item.from)) fail(`Media ${id} from must be an object.`);
+    only(item.from, ['topic', 'id'], 'media from');
+    if (typeof item.from.topic !== 'string' || !POST_TOPIC.test(item.from.topic)) fail(`Media ${id} from needs a Pedway channel such as @alice/pedway_p-w114824291.`);
+    if (typeof item.from.id !== 'string' || !MESSAGE_ID.test(item.from.id)) fail(`Media ${id} from needs a SubEtha message id.`);
+    result.from = { topic: item.from.topic, id: item.from.id };
+  }
   return result;
 }
 

@@ -68,7 +68,11 @@ test('media normalization rejects bad or hostile input', () => {
     [{ ...photo, by: { email: 'a@b.c' } }, /Unknown media publisher field/],
     [{ ...photo, text: 'x'.repeat(LIMITS.mediaText + 1) }, /longer than/],
     [{ ...note, text: '' }, /needs some/],
-    [{ ...photo, from: '@alice/pedway_p-w114824291' }, /Unknown media field: from\. If this map was made with a newer version/],
+    [{ ...photo, from: '@alice/pedway_p-w114824291' }, /from must be an object/],
+    [{ ...photo, from: { topic: '@alice/other', id: '01JD5Z8W3V6X0M3K9Q2T4R7B1C' } }, /from needs a Pedway channel/],
+    [{ ...photo, from: { topic: '@alice/pedway_p-w114824291', id: 'x' } }, /from needs a SubEtha message id/],
+    [{ ...photo, from: { topic: '@alice/pedway_p-w114824291', id: '01JD5Z8W3V6X0M3K9Q2T4R7B1C', by: 'x' } }, /Unknown media from field: by/],
+    [{ ...photo, shared: true }, /Unknown media field: shared\. If this map was made with a newer version/],
   ];
   for (const [input, message, why] of bad) assert.throws(() => normalizeMediaItem(input), message, why ?? JSON.stringify(input).slice(0, 80));
   assert.throws(() => type.normalize({ src: '', map: { media: [photo, photo] } }), /Media ids must be unique/);
