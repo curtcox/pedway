@@ -7,6 +7,9 @@ import { createMediaLayer, autoLoadControl } from './media-layer.js';
 import { createMediaEditor } from './media-editor.js';
 import { createMediaPanel } from './media-panel.js';
 import { createMediaViewer } from './media-viewer.js';
+import { createChannelView } from './channel-view.js';
+import { createDbaFrame } from './dba-frame.js';
+import { placeChannel } from './channels.js';
 import { filterMedia, isFiltering, matches } from './media-filter.js';
 import { openMediaStore } from './media-store.js';
 import { createMediaPublisher, fetchMediaFile, autoLoadable } from './hashbin-media.js';
@@ -23,7 +26,7 @@ import { createGps } from './gps.js';
 import { createSearch } from './search.js';
 import { locationView } from './location-view.js';
 import { externalLinks } from './external.js';
-import { getLayerDefaults, setLayerDefaults, getFormat, getAutoLoad } from './viewer-settings.js';
+import { getLayerDefaults, setLayerDefaults, getFormat, getAutoLoad, getFollows, setFollows } from './viewer-settings.js';
 import { createFileActions } from './file-actions.js';
 import { startOffline } from './offline.js';
 import { createAbout } from './about.js';
@@ -91,7 +94,9 @@ const data = createDataLayers(L, map, { tiles, overlays, readout,
   onChange: ({ layers, level, gps: offer, overlays: on, base }) => setLayers(layers, level, offer, on, base),
   onError: () => setStatus('Some map data could not be loaded. Pins still work.'),
   // A self-contained copy contacts no other server, so it has nothing to load automatically.
-  panelExtras: SELF_CONTAINED ? {} : { media: autoLoadControl() } });
+  panelExtras: SELF_CONTAINED ? {} : { media: autoLoadControl() },
+  // Channels need SubEtha, so a self-contained copy has none.
+  onChannel: SELF_CONTAINED ? null : place => { map.closePopup(); channels.open({ ...place, channel: placeChannel(place.place) }); } });
 // Files added here are kept in this browser. It opens in the background, so the map
 // never waits for it; it resolves null where it cannot open.
 const mediaStore = openMediaStore().catch(() => null);
@@ -118,6 +123,16 @@ const mediaPanel = createMediaPanel(L, map, { container: document.getElementById
   onPick: id => showMediaOnMap(id) });
 // The viewer steps through the items the map shows, in the filter's order (oldest first).
 const viewable = () => filterMedia(current.map.media, current.map.filter ?? {}, { inView: null });
+// Place channels on SubEtha (C): reading needs nothing; posting goes through devicebasedauth.org's frame.
+const channels = SELF_CONTAINED ? null : createChannelView({ createFrame: createDbaFrame, files: mediaFiles,
+  // Puts the people this viewer follows into the map, for whoever opens its link.
+  onSuggest: handles => { current = type.normalize({ ...current, src: title.value, map: { ...current.map, follow: handles } }); changed(); },
+  onSave: item => {
+    if (current.map.media.some(value => value.id === item.id)) return false;
+    if (current.map.media.length >= LIMITS.media) { setStatus(`A map can have at most ${LIMITS.media} media items.`); return false; }
+    setMedia([...current.map.media, item]);
+    return true;
+  } });
 const viewer = createMediaViewer({ placeName: mediaPlaceName, files: mediaFiles, onShowOnMap: id => showMediaOnMap(id) });
 function showMediaOnMap(id) {
   if (!current.map.layers.media) setLayers({ ...current.map.layers, media: true }, current.map.level);
@@ -320,6 +335,14 @@ async function navigate(href = location.href) {
       show.onclick = () => gps.start();
       setStatus('This map suggests showing where you are. ', show);
     }
+    // A community list (C2): the map suggests people to follow on its channels.
+    const suggested = channels ? (current.map.follow ?? []).filter(handle => !getFollows().includes(handle)) : [];
+    if (suggested.length && !published) {
+      const follow = element('button', 'Follow them', { type: 'button', id: 'follow-offer' });
+      follow.onclick = () => { setFollows([...getFollows(), ...suggested]); setStatus(`Following ${suggested.length === 1 ? '@' + suggested[0] : suggested.length + ' people'}. Their posts show in place channels.`); };
+      const names = suggested.slice(0, 3).map(handle => '@' + handle).join(', ') + (suggested.length > 3 ? ` and ${suggested.length - 3} more` : '');
+      setStatus(`This map suggests following ${names} on its place channels. `, follow);
+    }
     if (published) {
       setStatus(published.error ?? 'Published to HashBin. Anyone with this map can now open the file.');
       const item = current.map.media.find(value => value.src?.cid && value.src.cid === published.cid);
@@ -406,6 +429,6 @@ menuButton('About', 'about-open', () => about.open());
 await navigate();
 
 // Exposed for browser tests and debugging.
-globalThis.pedway = { map, shell, urlState, snapshot, examples, pins, media, mediaPanel, viewer, mediaStore, mediaEditor, publisher, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
+globalThis.pedway = { map, shell, urlState, snapshot, examples, pins, media, mediaPanel, viewer, channels, mediaStore, mediaEditor, publisher, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
 document.body.dataset.ready = 'true';
 document.documentElement.dataset.ready = 'true';

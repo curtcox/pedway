@@ -27,12 +27,21 @@ const WHEELCHAIR = { yes: 'Step-free access', limited: 'Limited step-free access
 function osmLink(id) {
   return element('a', 'OpenStreetMap', { href: `https://www.openstreetmap.org/${id}`, target: '_blank', rel: 'noopener noreferrer' });
 }
+// A place's channel (docs/media-and-chat.md, C3), set by createDataLayers when the app has channels.
+let openChannel = null;
 function card(title, lines, osm, at) {
   const body = element('div', null, { className: 'data-popup' });
   body.append(element('h3', title));
   for (const line of lines.filter(Boolean)) body.append(typeof line === 'string' ? element('p', line) : line);
   const source = element('p', 'Data: ', { className: 'data-source' });
   source.append(osmLink(osm));
+  // The link names the object as node/123; places are named n123, as feature ids are.
+  const [, type, number] = /^(node|way|relation)\/([1-9]\d*)$/.exec(osm ?? '') ?? [];
+  if (at && openChannel && type) {
+    const channel = element('button', 'Channel', { type: 'button', className: 'data-channel', 'aria-label': `Channel: posts about ${title}` });
+    channel.onclick = () => openChannel({ place: type[0] + number, title, lat: at[1], lon: at[0] });
+    body.append(channel);
+  }
   if (at) body.append(externalLinks(at[1], at[0], title));
   body.append(source);
   return body;
@@ -82,8 +91,10 @@ export function createPanes(map) {
 
 // overlays and readout draw the coordinate overlays (src/overlays/); the panel switches them.
 // panelExtras: { layerKey: element } puts an element under that layer's checkbox in the panel.
-export function createDataLayers(L, map, { tiles, overlays, readout, onChange, onError, panelExtras = {}, baseUrl = new URL('../data/', import.meta.url), snapshotId = null }) {
+// onChannel({ place, title, lat, lon }) opens a place's channel from its popup.
+export function createDataLayers(L, map, { tiles, overlays, readout, onChange, onError, panelExtras = {}, onChannel = null, baseUrl = new URL('../data/', import.meta.url), snapshotId = null }) {
   createPanes(map);
+  openChannel = onChannel;
   const groups = new Map(MAP_LAYERS.map(layer => [layer.key, L.layerGroup()]));
   const features = new Map(DATA_LAYERS.map(layer => [layer.key, []]));
   const built = new Map();   // map layer key → promise that its shapes are in its group

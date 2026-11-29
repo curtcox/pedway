@@ -246,3 +246,38 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .media-viewer-info p { margin: 0 0 4px; }
 .media-viewer-info .media-text { max-height: none; max-width: none; }
 #media-viewer-map { margin-top: 8px; }
+
+/* Place channels (src/channel-view.js) and the devicebasedauth.org frame (src/dba-frame.js). */
+#channel-dialog { width: min(640px, calc(100% - 24px)); }
+.channel-body { display: grid; gap: 8px; }
+.channel-body > p { margin: 0; }
+.channel-about, .channel-state:empty, .channel-empty[hidden] { color: var(--fk-muted, #555); }
+.channel-state:empty { display: none; }
+.channel-people { border: 1px solid var(--fk-border, #ccc); border-radius: 6px; padding: 4px 8px; }
+.channel-people summary { cursor: pointer; font-weight: 600; }
+.channel-handles { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 4px; }
+.channel-handles li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.channel-subhead { margin: 8px 0 0; font-weight: 600; }
+.channel-subhead[hidden], .channel-handles[hidden] { display: none; }
+.channel-follow-form { display: flex; flex-wrap: wrap; align-items: end; gap: 6px; margin: 6px 0; }
+.channel-follow-form label { flex-basis: 100%; font-size: .9rem; }
+.channel-follow-form input { flex: 1 1 10em; font: inherit; }
+.channel-notes { margin: 0; padding-left: 1.2em; font-size: .85rem; color: var(--fk-muted, #555); }
+.channel-notes:empty { display: none; }
+.channel-posts { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.channel-post { border: 1px solid var(--fk-border, #ccc); border-radius: 6px; padding: 8px; display: grid; gap: 4px; }
+.channel-post p { margin: 0; }
+.channel-post-head { font-size: .9rem; }
+.channel-verified, .channel-re, .channel-kind { color: var(--fk-muted, #555); font-size: .85rem; }
+.channel-post-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.channel-compose { display: grid; gap: 6px; border-top: 1px solid var(--fk-border, #ccc); padding-top: 8px; }
+.channel-compose p { margin: 0; }
+.channel-writing { display: grid; gap: 6px; }
+.channel-writing[hidden], .channel-replying[hidden], .channel-setup[hidden], #channel-connect[hidden] { display: none; }
+.channel-writing textarea { font: inherit; width: 100%; box-sizing: border-box; }
+.channel-writing button, #channel-connect { justify-self: start; }
+.channel-setup { border: 1px solid #b45309; border-radius: 6px; padding: 8px; display: grid; gap: 6px; }
+.channel-policy { margin: 0; padding: 6px; overflow: auto; font: 12px/1.4 ui-monospace, monospace; background: rgb(0 0 0 / .05); }
+.data-channel { margin: 4px 0; }
+.dba-frame { width: 100%; border: 1px solid var(--fk-border, #ccc); border-radius: 8px; background: #fff; }
+.dba-frame[hidden] { display: none; }

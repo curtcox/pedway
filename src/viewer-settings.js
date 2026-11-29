@@ -37,3 +37,17 @@ export function setPublisher(name) { write({ publisher: String(name ?? '').slice
 export const AUTOLOAD = Object.freeze(['never', 'hashbin', 'ask']);
 export function getAutoLoad() { const { autoload } = read(); return AUTOLOAD.includes(autoload) ? autoload : 'never'; }
 export function setAutoLoad(value) { if (AUTOLOAD.includes(value)) write({ autoload: value }); }
+
+// Channels (docs/media-and-chat.md, C2 and C5): whom this viewer follows and mutes, posts
+// they hid, and the SubEtha handle they post as. None of it travels in links.
+const HANDLE = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/, MESSAGE_ID = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
+const list = (value, pattern, max) => Array.isArray(value) ? [...new Set(value.filter(entry => typeof entry === 'string' && pattern.test(entry)))].slice(-max) : [];
+export const getFollows = () => list(read().follows, HANDLE, 500);
+export const setFollows = handles => write({ follows: list(handles, HANDLE, 500) });
+export const getMutes = () => list(read().mutes, HANDLE, 500);
+export const setMutes = handles => write({ mutes: list(handles, HANDLE, 500) });
+// The most recent 1,000 hidden posts; SubEtha keeps posts 30 days at most, so older ones go.
+export const getHidden = () => list(read().hidden, MESSAGE_ID, 1000);
+export const setHidden = ids => write({ hidden: list(ids, MESSAGE_ID, 1000) });
+export function getHandle() { const { handle } = read(); return typeof handle === 'string' && HANDLE.test(handle) ? handle : null; }
+export function setHandle(handle) { write({ handle: HANDLE.test(handle ?? '') ? handle : null }); }

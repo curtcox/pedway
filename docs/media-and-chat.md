@@ -7,8 +7,10 @@ and scheduled with cronly. Part of [PLAN.md](../PLAN.md).
 Status: M1 (media in the map document), M2 (adding media), M3 (publishing to
 HashBin, switched off until Pedway has its client ID), M4 (other shared
 links), M5 (filtering) and M6 (viewing) are built: M is done. Channels (C)
-and scheduling (S) are a plan, except C1's naming and post format, which are
-built. Milestones
+and scheduling (S) are a plan, except what the C sections mark as built:
+C1's naming and post format, and place channels with following, reading and
+posting (C2, C3), tested against stand-ins for SubEtha and the devicebasedauth.org
+frame. Milestones
 are M (media in links), C (channels) and S (scheduling).
 
 ## Goals
@@ -335,7 +337,14 @@ follow.
   The app sets a daily and monthly cap on every public topic it creates and says
   so in setup.
 
-### C2. Following and discovery
+### C2. Following and discovery (partly built)
+
+Built: following by handle and unfollowing in a channel's **People you follow**
+(`getFollows` in `src/viewer-settings.js`), and community lists. A map holds one
+as `map.follow` (up to 50 handles, left out when empty); **Suggest these people
+in this map** puts the viewer's follows there, and opening such a link says
+"This map suggests following @alice on its place channels" with **Follow them**.
+Not yet: **Follow** on posts and items, and profiles.
 
 There is no global directory, by design. A viewer finds publishers by:
 
@@ -349,12 +358,29 @@ There is no global directory, by design. A viewer finds publishers by:
 Follows, mutes and the last message id per topic are viewer settings in local
 storage, never in links unless the viewer shares a community list on purpose.
 
-### C3. Posting and reading
+### C3. Posting and reading (built for places)
+
+Built (`src/channel-view.js`, `src/subetha.js`, `src/dba-frame.js`): a **Channel**
+button in the popup of every place, station and entrance opens that place's
+channel; reading, live updates, posting text, replies, **Save to map** (which
+keeps `from`), and the console step below. Not yet: posting photos, sound and
+video (they wait for HashBin publishing, M3), area and topic channels outside a
+place's popup, and posts on the map and in the M5 filters.
 
 * **Connect** (from a click) opens the DBA frame asking for `subetha:publish`
   and `subetha:subscribe` on `@me/pedway_*`, with a monthly spend cap. Until the
   user has linked DBA to SubEtha the app explains the one-time step and links to
-  the SubEtha console.
+  the SubEtha console. As built: `$1` a month, asked from **Connect to post**;
+  the handle comes from `GET /v1/whoami` and is kept as a viewer setting. The
+  frame's own approval panel shows inside the channel dialog (a modal dialog
+  makes the rest of the page inert), and nothing loads from devicebasedauth.org
+  before **Connect**.
+* **The console step.** SubEtha still lets only an admin credential set a
+  topic's policy, and a topic a device creates by posting is private. After a
+  post the app polls the topic publicly; when SubEtha refuses, the channel says
+  "Only you can read @alice/pedway_p-… so far", links to the console and shows
+  the policy to set once per place (`public_read`, 30 days' retention, a daily
+  10¢ and monthly $1 cap) with **Copy**.
 * A post is a SubEtha message with `content_type: application/json`, the media
   item as its `message` (under SubEtha's 4,096-byte limit, which a long link and
   caption can pass before the item's own limits do), and a plain `title`
@@ -373,9 +399,12 @@ storage, never in links unless the viewer shares a community list on purpose.
   that answered, resumed with `since=`.
   Public topics are read directly, without the frame or any credential.
 * **Chat view:** a place's popup (Macy's, a station, an entrance) gets
-  **Channel**, a time-ordered thread of posts from followed handles with a
-  compose box, replies (`reply_to` = message id) and media. Posts also appear on
-  the map and in the M5 filters, with publisher filters by verified handle.
+  **Channel**, a time-ordered thread of posts from followed handles (and the
+  viewer's own) with a compose box, replies (`re` = message id) and media. Each
+  post shows its handle "on SubEtha", which the relay vouches for, and offers
+  Reply, Save to map, Hide and Mute. Topics nobody has posted to, and ones not
+  yet public, are listed by handle. Posts are also meant to appear on the map
+  and in the M5 filters, with publisher filters by verified handle (not yet).
 * **Hosted rooms** (later, C6): a user can open one of their topics to other
   publishers, so a group shares one thread instead of a merge.
 
@@ -389,7 +418,11 @@ storage, never in links unless the viewer shares a community list on purpose.
 * Later: SubEtha's edge transports (Bluetooth, LAN gossip) could hop posts
   between phones in the Pedway until one reaches the surface. Not in C.
 
-### C5. Viewer-side moderation
+### C5. Viewer-side moderation (partly built)
+
+Built: **Mute** a handle and **Hide** a post from the channel, kept on this
+device (up to 1,000 hidden posts), and **Unmute** under People. Not yet: hiding
+a kind, and exporting or importing the lists.
 
 * **Mute** a handle (hides all its posts everywhere), **Hide** one post or item,
   **Unfollow**, and a setting to hide a kind (for example all video).
@@ -469,7 +502,10 @@ All four services are ours; these make the plan simpler or possible:
 
 ## Hosts, About and the self-contained build
 
-* New hosts in `src/deployment.js` and About: `hashbin.org` (uploads),
+* New hosts in `src/deployment.js` and About (as built: `subetha.us`,
+  `devicebasedauth.org` and, with the client ID, `hashbin.org`; the page's
+  policy gains `connect-src https://subetha.us` and `frame-src
+  https://devicebasedauth.org`): `hashbin.org` (uploads),
   `256t.us` (now also media), `subetha.us` (channels),
   `devicebasedauth.org` (the sign-in frame), `cronly.org` (scheduling), and any
   other host only when the viewer taps a link to it.

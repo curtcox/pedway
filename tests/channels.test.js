@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { slugify, placeChannel, areaChannel, topicChannel, topicName, parseTopic, channelOf, encodePost, decodePost, MAX_MESSAGE_BYTES } from '../src/channels.js';
-import { normalizeMediaItem } from '../src/doc.js';
+import { normalizeMediaItem, type } from '../src/doc.js';
 
 const ID = '01JD5Z8W3V6X0M3K9Q2T4R7B1C', OTHER = '01JD5Z8W3V6X0M3K9Q2T4R7B1D';
 const photo = { id: 'm1', kind: 'photo', src: { url: 'https://example.com/a.jpg', type: 'image/jpeg' }, at: 'dp3wq08p0', level: 'street',
@@ -70,4 +70,11 @@ test('a post read back takes its publisher’s handle from the topic and records
     envelope({ message: JSON.stringify({ kind: 'photo' }) }), envelope({ message: JSON.stringify({ ...photo, re: 'x' }) }),
     envelope({ message: JSON.stringify({ ...photo, script: '<x>' }) })])
     assert.equal(decodePost(bad), null, JSON.stringify(bad)?.slice(0, 120));
+});
+
+test('a map can carry a community list of handles to follow, left out when empty', () => {
+  assert.deepEqual(type.normalize({ src: '', map: { follow: ['alice', 'block-37', 'alice'] } }).map.follow, ['alice', 'block-37']);
+  assert.equal('follow' in type.normalize({ src: '', map: { follow: [] } }).map, false);
+  for (const follow of [['@alice'], ['Alice'], 'alice', Array.from({ length: 51 }, (_, i) => 'h' + i)])
+    assert.throws(() => type.normalize({ src: '', map: { follow } }), /follow must be a list/, JSON.stringify(follow).slice(0, 40));
 });

@@ -75,6 +75,20 @@ test('the media viewer has no WCAG A/AA problems', async ({ page }) => {
   await audit(page, '#media-viewer');
 });
 
+test('a place channel has no WCAG A/AA problems', async ({ page, context }) => {
+  const cors = { 'Access-Control-Allow-Origin': '*' };
+  const post = { id: '01JD5Z8W3V6X0M3K9Q2T4R7B1C', time: 1764371100, event: 'message', topic: '@alice/pedway_p-w114824291', content_type: 'application/json',
+    message: JSON.stringify({ id: 'a1', kind: 'text', at: 'dp3wq08p0', place: 'w114824291', time: '2026-11-28T17:05:00-06:00', by: { name: 'Alice' }, text: 'Windows are up' }) };
+  await context.route('https://subetha.us/**', route => route.request().url().includes('/@bob/') ? route.fulfill({ status: 404, headers: cors, body: '{}' })
+    : route.fulfill({ headers: cors, contentType: 'application/x-ndjson', body: route.request().url().includes('poll=1') ? JSON.stringify(post) + '\n' : '' }));
+  await page.addInitScript(key => localStorage.setItem(key, JSON.stringify({ follows: ['alice', 'bob'], mutes: ['carol'] })), 'pedway.viewer.v1');
+  await open(page);
+  await page.evaluate(() => pedway.channels.open({ channel: 'p-w114824291', place: 'w114824291', title: "Macy's", lat: 41.88386, lon: -87.62693 }));
+  await expect(page.locator('#channel-posts .channel-post')).toHaveCount(1);
+  await page.locator('#channel-people summary').click();
+  await audit(page, '#channel-dialog');
+});
+
 test('the Add media dialog has no WCAG A/AA problems at either step', async ({ page }) => {
   await open(page);
   await page.evaluate(() => pedway.data.loaded);

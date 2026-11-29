@@ -98,6 +98,8 @@ src/
   media.js, media-layer.js   media items in words (times, sizes, links) and their markers
   media-filter.js, media-panel.js   which items a filter matches, and the Media panel
   media-view.js, media-viewer.js    what shows of an item's file (popup and viewer), and the viewer
+  channels.js, subetha.js           channel topic names and posts, and reading them from SubEtha
+  channel-view.js, dba-frame.js     a place's channel, and the devicebasedauth.org frame for posting
   media-editor.js            the Add media dialog
   media-input.js             EXIF, video location check, kinds of files and links, nearby places
   media-capture.js           photo re-saving and sound/video recording
@@ -179,7 +181,10 @@ published file into the popup, checked against the CID the map names, or set
 name the site or host and open in a new tab. The **Media** panel lists a map's
 items and filters them by kind, time, place, level and publisher; the filter
 travels in the link. **View** in a popup opens an item larger, with Previous and
-Next through what the filter shows. Live channels are planned: [docs/media-and-chat.md](docs/media-and-chat.md).
+Next through what the filter shows. **Channel**, in the popup of a place,
+station or entrance, shows the posts about it from the people the viewer follows
+on SubEtha, live, and lets them post once they connect through devicebasedauth.org.
+The rest of channels and scheduling is planned: [docs/media-and-chat.md](docs/media-and-chat.md).
 
 ### Locations
 
@@ -392,5 +397,6 @@ used. Snapshots, schemas and refreshes are described in
    and reminders on cronly. M1 (media in the map document), M2 (adding media) and
    M3 (publishing to HashBin) are built; M3 switches on with the client ID
    (item 1). Other shared links (M4), filtering (M5) and the viewer (M6) are
-   built too, which finishes M. Channels (C) are next. See
+   built too, which finishes M. Place channels are built for reading and
+   posting text (C1–C3), with the outbox (C4) next. See
    [docs/media-and-chat.md](docs/media-and-chat.md).

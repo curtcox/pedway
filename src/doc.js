@@ -17,7 +17,7 @@ export const LEVELS = Object.freeze(['both', 'pedway', 'street']);
 export const ICONS = Object.freeze(['pin', 'star', 'door', 'train', 'food', 'restroom', 'info', 'flag']);
 export const DEFAULT_PIN = Object.freeze({ label: '', icon: 'pin', color: '#c0392b', md: '' });
 export const LIMITS = Object.freeze({ title: 120, pins: 200, label: 80, md: 10000, id: 16,
-  media: 200, mediaId: 32, mediaText: 1000, name: 80, url: 2000, filterBy: 50 });
+  media: 200, mediaId: 32, mediaText: 1000, name: 80, url: 2000, filterBy: 50, follow: 50 });
 // Media items: photos, sounds, videos, text and links tied to a time and a place (docs/media-and-chat.md).
 export const MEDIA_KINDS = Object.freeze(['photo', 'audio', 'video', 'text', 'link']);
 export const MEDIA_LEVELS = Object.freeze(['pedway', 'street']);
@@ -30,6 +30,7 @@ const OSM_ID = /^[nwr][1-9][0-9]{0,12}$/;
 // A SubEtha channel topic in Pedway's namespace (src/channels.js), and a message id (a ULID).
 const POST_TOPIC = /^@[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/pedway_[pgt]-[A-Za-z0-9-]{1,54}$/;
 const MESSAGE_ID = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
+const SUBETHA_HANDLE = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/;
 // A date and time with its offset from UTC, to the minute or the second.
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/;
 
@@ -238,7 +239,7 @@ export function normalizeFilter(filter = {}) {
 
 export function normalizeMap(map = {}) {
   if (!plain(map)) fail('Map must be an object.');
-  only(map, ['view', 'level', 'base', 'layers', 'overlays', 'pins', 'media', 'filter', 'gps'], 'map');
+  only(map, ['view', 'level', 'base', 'layers', 'overlays', 'pins', 'media', 'filter', 'follow', 'gps'], 'map');
   const level = map.level ?? 'both', base = map.base ?? 'both';
   if (!LEVELS.includes(level)) fail('Level must be both, pedway or street.');
   if (!BASES.includes(base)) fail(`Base map must be ${BASES.join(', ')}.`);
@@ -254,9 +255,12 @@ export function normalizeMap(map = {}) {
   if (new Set(items.map(item => item.id)).size !== items.length) fail('Media ids must be unique.');
   if (map.gps !== undefined && typeof map.gps !== 'boolean') fail('gps must be true or false.');
   const filter = normalizeFilter(map.filter);
+  // A community list (docs/media-and-chat.md, C2): SubEtha handles the map suggests following.
+  const follow = map.follow ?? [];
+  if (!Array.isArray(follow) || follow.length > LIMITS.follow || !follow.every(handle => typeof handle === 'string' && SUBETHA_HANDLE.test(handle))) fail(`follow must be a list of at most ${LIMITS.follow} SubEtha handles such as alice.`);
   return { view: normalizeView(map.view), level, base, layers: normalizeSwitches(map.layers, LAYERS, 'layer'),
     overlays: normalizeSwitches(map.overlays, OVERLAYS, 'overlay'), pins: normalized, media: items,
-    ...(Object.keys(filter).length ? { filter } : {}), gps: map.gps ?? false };
+    ...(Object.keys(filter).length ? { filter } : {}), ...(follow.length ? { follow: [...new Set(follow)] } : {}), gps: map.gps ?? false };
 }
 
 export const type = Object.freeze({
