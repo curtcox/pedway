@@ -258,7 +258,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .channel-handles { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 4px; }
 .channel-handles li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .channel-subhead { margin: 8px 0 0; font-weight: 600; }
-.channel-subhead[hidden], .channel-handles[hidden] { display: none; }
+.channel-subhead[hidden], .channel-handles[hidden], .channel-handles:empty { display: none; }
 .channel-follow-form { display: flex; flex-wrap: wrap; align-items: end; gap: 6px; margin: 6px 0; }
 .channel-follow-form label { flex-basis: 100%; font-size: .9rem; }
 .channel-follow-form input { flex: 1 1 10em; font: inherit; }
