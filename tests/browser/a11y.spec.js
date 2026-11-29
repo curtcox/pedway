@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { blankTiles, open, openPin, menu } from './helpers.js';
+import { blankTiles, open, openPin, menu, openAddMedia } from './helpers.js';
 import { MEDIA_MAP } from './fixtures.js';
 
 test.beforeEach(({ page }) => blankTiles(page));
@@ -46,6 +46,18 @@ test('a media popup has no WCAG A/AA problems', async ({ page }) => {
   await expect(page.locator('.leaflet-popup .media-popup h3').last()).toHaveText("Photo at Macy's");
   await page.waitForFunction(() => !pedway.map._panAnim?._inProgress && !pedway.map._animatingZoom);
   await audit(page, '.leaflet-popup');
+});
+
+test('the Add media dialog has no WCAG A/AA problems at either step', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => pedway.data.loaded);
+  await openAddMedia(page);
+  await expect(page.locator('#media-choose')).toBeVisible();
+  await audit(page, '#media-dialog');
+  await page.locator('#media-link').click();
+  await expect(page.locator('#media-form')).toBeVisible();
+  await expect(page.locator('#media-place option')).not.toHaveCount(0);
+  await audit(page, '#media-dialog');
 });
 
 test('data popups have no WCAG A/AA problems', async ({ page }) => {

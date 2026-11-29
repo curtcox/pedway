@@ -23,7 +23,22 @@ function icon(L, item) {
     className: 'media-marker', iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -14] });
 }
 
-function popup(item, { placeName, onRemove }) {
+// A file this browser holds (added here, not yet published) is shown from its own copy.
+function localPreview(item, body, localFile, urls) {
+  void localFile(item.src.cid).then(blob => {
+    if (!blob || !body.isConnected) return;
+    const url = URL.createObjectURL(blob);
+    urls.add(url);
+    const media = item.kind === 'photo' ? element('img', null, { src: url, alt: item.text ? `Photo: ${item.text.slice(0, 120)}` : 'Photo' })
+      : element(item.kind === 'video' ? 'video' : 'audio', null, { src: url, controls: '', preload: 'metadata', playsinline: '' });
+    const box = element('div', null, { className: 'media-local' });
+    box.append(media, element('p', 'Kept only in this browser. People you share this map with cannot open it until it is published to HashBin.', { className: 'media-details' }));
+    body.querySelector('h3').after(box);
+    body.querySelector('.media-open')?.remove();
+  }).catch(() => {});
+}
+
+function popup(item, { placeName, onRemove, localFile, urls }) {
   const body = element('div', null, { className: 'media-popup', 'data-media': item.id });
   const heading = element('h3', KIND_NAMES[item.kind]);
   body.append(heading);
@@ -48,6 +63,7 @@ function popup(item, { placeName, onRemove }) {
       { href: url, target: '_blank', rel: 'noopener noreferrer', className: 'media-link' }), ` on ${mediaHost(item)}`);
     body.append(open);
   }
+  if (item.src?.cid && localFile) localPreview(item, body, localFile, urls);
   const [lat, lon] = mediaLocation(item);
   body.append(locationView(lat, lon), externalLinks(lat, lon, KIND_NAMES[item.kind]));
   const remove = element('button', 'Remove from map', { type: 'button', className: 'media-remove' });
@@ -57,15 +73,17 @@ function popup(item, { placeName, onRemove }) {
 }
 
 /** group: the layer group the Layers panel shows and hides (data.groups.get('media')). */
-export function createMediaLayer(L, map, group, { placeName, onRemove }) {
-  const markers = new Map();
+export function createMediaLayer(L, map, group, { placeName, onRemove, localFile = null }) {
+  const markers = new Map(), urls = new Set();
+  // Object URLs for local previews live as long as their popup.
+  map.on('popupclose', () => { for (const url of urls) URL.revokeObjectURL(url); urls.clear(); });
   return {
     render(items) {
       group.clearLayers(); markers.clear();
       for (const item of items) {
         const name = mediaTitle(item);
         const marker = L.marker(mediaLocation(item), { icon: icon(L, item), title: name, alt: name, keyboard: true })
-          .bindPopup(() => popup(item, { placeName, onRemove }), { minWidth: 200, maxWidth: 300 }).addTo(group);
+          .bindPopup(() => popup(item, { placeName, onRemove, localFile, urls }), { minWidth: 200, maxWidth: 300 }).addTo(group);
         // The element exists only while the layer is on the map, so mark it each time it is added.
         marker.on('add', () => marker.getElement()?.setAttribute('data-media', item.id));
         marker.getElement()?.setAttribute('data-media', item.id);
@@ -73,6 +91,7 @@ export function createMediaLayer(L, map, group, { placeName, onRemove }) {
       }
     },
     open(id) { markers.get(id)?.openPopup(); },
+    location(id) { return markers.get(id)?.getLatLng(); },
     get size() { return markers.size; },
   };
 }

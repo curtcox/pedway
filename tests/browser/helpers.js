@@ -45,3 +45,12 @@ export async function menu(page, id) {
   await page.locator('.fk-more').click();
   await page.locator(`#fk-more-drawer #${id}`).click();
 }
+// Add media is in the toolbar, and in the More menu on phones.
+export async function openAddMedia(page) {
+  if (await page.locator('#media-add').isVisible()) await page.locator('#media-add').click();
+  else {
+    await page.locator('.fk-more').click();
+    await page.locator('#fk-more-drawer button', { hasText: 'Add media' }).click();
+  }
+  await expect(page.locator('#media-dialog #media-choose')).toBeVisible();
+}

@@ -253,5 +253,12 @@ export function createDataLayers(L, map, { tiles, overlays, readout, onChange, o
     return (await value.file('buildings')).features.find(item => item.id === id) ?? null;
   }
 
-  return { show, loaded, groups, features, feature, baseMap, get snapshot() { return manifest; } };
+  // Every named place a media item can be at: places, stations, entrances and buildings.
+  async function places() {
+    const points = ['poi', 'cta', 'metra', 'access'].flatMap(key => features.get(key) ?? []);
+    const value = await snapshot;
+    return value.has('buildings') ? [...points, ...(await value.file('buildings')).features] : points;
+  }
+
+  return { show, loaded, groups, features, feature, places, baseMap, get snapshot() { return manifest; } };
 }

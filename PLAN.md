@@ -68,7 +68,8 @@ Fragment Kit's `createUrlState` and is written as `#v1.<lz-string>`.
   their defaults, so older links stay valid. An unknown field adds "If this map
   was made with a newer version of Pedway Tools, reload the page to update."
 * Settings that belong to the viewer rather than the map (preferred coordinate
-  format, last layer choices as defaults for new blank maps) live in local
+  format, last layer choices as defaults for new blank maps, the name they put on
+  media) live in local
   storage (`src/viewer-settings.js`) and never travel in links.
 
 ---
@@ -94,6 +95,10 @@ src/
   geo/                       latlon, geohash, usng, chicago-grid, formats (dispatcher), geocode (Nominatim)
   pins.js, pin-editor.js     pin markers and the edit dialog
   media.js, media-layer.js   media items in words (times, sizes, links) and their markers
+  media-editor.js            the Add media dialog
+  media-input.js             EXIF, video location check, kinds of files and links, nearby places
+  media-capture.js           photo re-saving and sound/video recording
+  media-store.js             files added here and not yet published (IndexedDB)
   markdown.js                marked + DOMPurify rendering
   search.js                  the search box
   gps.js                     My location
@@ -158,8 +163,11 @@ each with a time and a place (a point, optionally a level and a place from the
 data such as Macy's) and the publisher its author named. They show as markers in
 the *On this map* section's layer; a popup says what, when, where and who, and
 links to the file without loading it, so opening a map never contacts the hosts
-its media is on. Items travel in links, map files and GeoJSON. Adding media in
-the app, HashBin uploads, filters and live channels are planned:
+its media is on. Items travel in links, map files and GeoJSON. **Add media**
+takes or chooses a photo (re-saved without its camera data), records sound or
+video, takes a sound or video file or a link, or writes a note, with its time,
+location, nearby place and name. Files are kept in this browser until HashBin
+publishing exists. HashBin uploads, filters and live channels are planned:
 [docs/media-and-chat.md](docs/media-and-chat.md).
 
 ### Locations
@@ -367,5 +375,6 @@ used. Snapshots, schemas and refreshes are described in
 7. **Entrance data quality:** hours and building names for access points.
 8. **Media, channels and scheduling:** photos, audio and video with times and
    places in shared links, place and topic channels on SubEtha, scheduled posts
-   and reminders on cronly. M1 (media in the map document) is built; adding media
-   in the app (M2) is next. See [docs/media-and-chat.md](docs/media-and-chat.md).
+   and reminders on cronly. M1 (media in the map document) and M2 (adding media)
+   are built; publishing files to HashBin (M3) is next and needs the client ID
+   (item 1). See [docs/media-and-chat.md](docs/media-and-chat.md).

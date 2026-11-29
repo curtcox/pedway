@@ -26,3 +26,7 @@ export function getLayerDefaults() {
   return { layers: record(layers), overlays: record(overlays), level: typeof level === 'string' ? level : null, base: typeof base === 'string' ? base : null };
 }
 export function setLayerDefaults({ layers, level, overlays, base }) { write({ layers, level, overlays, base }); }
+
+// The name this viewer last put on media they added (docs/media-and-chat.md, M2).
+export function getPublisher() { const { publisher } = read(); return typeof publisher === 'string' ? publisher.slice(0, 80) : ''; }
+export function setPublisher(name) { write({ publisher: String(name ?? '').slice(0, 80) }); }

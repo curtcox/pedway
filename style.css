@@ -161,3 +161,18 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 /* A larger popup close button: easier to tap, and clear of WCAG 2.2's 24 px target spacing whatever lies beside it. */
 .leaflet-container a.leaflet-popup-close-button { width: 32px; height: 32px; font: 22px/32px Tahoma, Verdana, sans-serif; }
 .leaflet-popup-content { margin-right: 32px; }
+
+/* Add media */
+#media-dialog { width: min(560px, calc(100vw - 32px)); }
+.media-choose { display: grid; gap: 8px; }
+.media-choose button { text-align: left; padding: 10px 12px; }
+.media-form { display: grid; gap: 10px; }
+.media-hint { margin: 0; font-size: .85rem; color: var(--fk-muted, #555); }
+.media-preview img, .media-preview video, .media-local img, .media-local video { display: block; max-width: 100%; max-height: 240px; border-radius: 4px; }
+.media-preview audio, .media-local audio { width: 100%; }
+.media-preview p { margin: 4px 0 0; }
+.media-recorder { display: grid; gap: 6px; justify-items: start; }
+.media-recorder video { max-width: 100%; max-height: 200px; background: #000; }
+.media-where-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: -4px; }
+.media-link-fields { display: grid; gap: 10px; }
+.media-local { margin: 4px 0; }

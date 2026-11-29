@@ -4,7 +4,8 @@ A plan for photos, audio, video and text chat tied to times and places on the
 map, published through HashBin and other shared links, carried live by SubEtha,
 and scheduled with cronly. Part of [PLAN.md](../PLAN.md).
 
-Status: M1 (media in the map document) is built. The rest is a plan. Milestones
+Status: M1 (media in the map document) and M2 (adding media) are built. The
+rest is a plan. Milestones
 are M (media in links), C (channels) and S (scheduling).
 
 ## Goals
@@ -104,34 +105,57 @@ a newer version", like any unknown field.
   `pedwayMedia`, which import reads back (keeping a coarse geohash). An item
   this version cannot read is left out and counted, never turned into a pin.
   Adding a GeoJSON file to a map skips items already on it.
-* There is no way yet to add media in the app (M2); items arrive in links,
-  map files and GeoJSON.
+* Items arrive in links, map files and GeoJSON, and from **Add media** (M2).
 * Link length: an item without an inline thumbnail is about 250 characters once
   compressed, so a map with dozens of items still fits in a link. Larger maps
   fall back to HashBin (the existing CID link) or a file, as maps with many pins
   do today.
 
-### M2. Adding media
+### M2. Adding media (built)
 
-**Add media** (beside Add pin) offers: take a photo, record audio, record video,
-choose a file, or paste a link.
+**Add media** (beside Add pin; in **More** on phones, where the toolbar keeps to
+one row) opens a dialog (`src/media-editor.js`) offering: take or choose a photo,
+record sound, record video, choose a sound or video file, add a link, or write a
+note. The second step asks for the caption, time, location, place, level and
+name, then adds the item and opens its popup.
 
-* **Time** comes from the photo's EXIF `DateTimeOriginal`, or the recording's
-  start, or now; the viewer can change it.
-* **Place** comes, in order, from a place the viewer picks (the default inside
-  the Pedway, where GPS is poor), the current GPS fix if it is better than ±60 m,
-  the photo's EXIF position (only if the viewer allows it), or a tap on the map.
-  A point near a place offers to attach it ("At Macy's?").
-* **Privacy of the poster.** Photos are re-encoded in the browser through a
-  canvas (at most 2,048 px, JPEG or WebP), which drops EXIF, including position,
-  before upload. The dialog says plainly that the time and place shown will be
-  public. A coarse option rounds `at` to a 7-character geohash (about 150 m) and
-  keeps only the place.
-* **Recording** uses `MediaRecorder`. Audio is Opus (WebM) or AAC (MP4, Safari)
-  at 32–64 kbit/s; video is MP4 where the browser can record it, WebM otherwise,
-  with a bitrate chosen to fit the upload limit. Video files chosen from the
-  device are checked for location atoms (`©xyz`, `loci`) and refused with an
-  explanation if they have them; the in-app recorder never writes them.
+* **Files stay in this browser until M3.** A file is added under its HashBin CID,
+  computed in the browser, and its bytes are kept in IndexedDB
+  (`src/media-store.js`, database `pedway-media`). The map names the file from
+  the start, so publishing it later changes nothing in the map. Until then the
+  author's popup shows the file from that copy, and anyone else sees the time,
+  place and caption and an **Open** link that has nothing behind it yet; the
+  dialog and the popup both say so. A browser that cannot keep files (some
+  private windows) can still add links and notes.
+* **Time** comes from the photo's EXIF `DateTimeOriginal` (with
+  `OffsetTimeOriginal` when the camera wrote one, else read as Chicago time),
+  the recording's start, or now, in a Chicago-time field the viewer can change.
+  The camera's exact time, to the second, is kept unless the field is changed.
+* **Where** starts at the current GPS fix when it is better than ±60 m, else the
+  map centre. **Map centre**, **My location** and, for a photo that recorded
+  one, **Where the photo was taken** (never used unasked) fill it, and it takes
+  any location format by hand. Tapping the map to place an item is left for
+  later: the dialog covers the map.
+* **Place** lists named places, stations, entrances and buildings within 150 m,
+  nearest first (`nearbyPlaces` in `src/media-input.js`). A point inside a
+  building, or within 30 m of a place, starts with that place chosen; one OSM
+  object that is both a place and a building is listed once.
+* **Privacy of the poster.** Photos are re-saved through a canvas as JPEG, at
+  most 2,048 px across and under the size limit, which leaves EXIF, including
+  position, behind. The dialog says that the time, place and name travel in the
+  link. **Round the location to about 150 m** stores a 7-character geohash.
+* **Files** can be at most 5 MiB, HashBin's browser limit. Sound and video files
+  are kept as they are; MP4 and QuickTime files whose metadata records a location
+  (`©xyz`, `loci` or Apple's `location.ISO6709` key in `moov`) are refused with
+  an explanation rather than rewritten.
+* **Recording** uses `MediaRecorder` (`src/media-capture.js`): MP4 where the
+  browser records it, WebM otherwise, at 48 kbit/s for sound and 600 kbit/s more
+  for video, and stops by itself before the limit: about 13 minutes of sound or
+  a minute of video. The camera and microphone are asked for only on **Start
+  recording**.
+* The name is remembered in this browser (viewer settings) for next time.
+* The page's content policy gains `media-src 'self' blob:` for previews of local
+  files; nothing else it may contact changes.
 
 ### M3. Publishing to HashBin
 

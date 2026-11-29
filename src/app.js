@@ -4,6 +4,8 @@ import { CHICAGO_BOUNDS, MIN_ZOOM, MAX_ZOOM, TILE_URL, TILE_ATTRIBUTION, LOOP_CE
 import { examples } from './examples.js';
 import { createPinLayer } from './pins.js';
 import { createMediaLayer } from './media-layer.js';
+import { createMediaEditor } from './media-editor.js';
+import { openMediaStore } from './media-store.js';
 import { createPinEditor } from './pin-editor.js';
 import { createShare } from './share.js';
 import { pinAt, pinLocation, inChicago, LIMITS, LAYERS, OVERLAYS, LEVELS, BASES } from './doc.js';
@@ -36,6 +38,7 @@ let libraryPanel = null;   // set once the library opens; null where IndexedDB i
 
 const shell = createShell({ config, actions: [
   { label: 'Add pin', id: 'pin-add', onClick: () => placing ? stopPlacing() : startPlacing() },
+  { label: 'Add media', id: 'media-add', extra: true, onClick: () => { stopPlacing(); mediaEditor.open(); } },
   { label: 'Share', id: 'share-open', onClick: () => share.open() },
   { label: 'QR code', id: 'qr-open', extra: true, onClick: () => qr.open(urlState.build(snapshot()).href) },
   { label: 'Loop', id: 'recenter', onClick: () => recenter() },
@@ -83,9 +86,13 @@ const readout = createReadout(L, map, { latlonFormat, corner: (lat, lon) => corn
 const data = createDataLayers(L, map, { tiles, overlays, readout,
   onChange: ({ layers, level, gps: offer, overlays: on, base }) => setLayers(layers, level, offer, on, base),
   onError: () => setStatus('Some map data could not be loaded. Pins still work.') });
+// Files added here but not yet published are kept in this browser. It opens in the
+// background, so the map never waits for it; it resolves null where it cannot open.
+const mediaStore = openMediaStore().catch(() => null);
 const media = createMediaLayer(L, map, data.groups.get('media'), {
   placeName: async id => (await data.feature(id).catch(() => null))?.properties?.name ?? null,
   onRemove: id => { map.closePopup(); setMedia(current.map.media.filter(item => item.id !== id)); },
+  localFile: async cid => (await mediaStore)?.get(cid) ?? null,
 });
 const gps = createGps(L, map, { setStatus: (...args) => setStatus(...args), onDropPin: (lat, lon) => { gps.stop(); addPin(lat, lon); },
   accessPoints: () => data.features.get('access') });
@@ -117,6 +124,18 @@ function showSearchHit(place) {
     map.setView(target, zoom, motion);
   });
 }
+const mediaEditor = createMediaEditor({
+  mapCentre: () => { const { lat, lng } = map.getCenter(); return [lat, lng]; },
+  gpsFix: () => gps.fix, places: () => data.places(), store: mediaStore,
+  existingIds: () => new Set(current.map.media.map(item => item.id)),
+  onAdd: item => {
+    if (current.map.media.length >= LIMITS.media) return setStatus(`A map can have at most ${LIMITS.media} media items.`);
+    setMedia([...current.map.media, item]);
+    // Show the new item where it is, and the layer if it was off.
+    if (!current.map.layers.media) setLayers({ ...current.map.layers, media: true }, current.map.level);
+    whenSettled(() => { map.setView(media.location(item.id), Math.max(map.getZoom(), 17), { animate: false }); media.open(item.id); });
+  },
+});
 const editor = createPinEditor({
   onSave: pin => { setPins(current.map.pins.map(p => p.id === pin.id ? pin : p)); pins.open(pin.id); },
   onDelete: id => setPins(current.map.pins.filter(p => p.id !== id)),
@@ -330,6 +349,6 @@ menuButton('About', 'about-open', () => about.open());
 await navigate();
 
 // Exposed for browser tests and debugging.
-globalThis.pedway = { map, shell, urlState, snapshot, examples, pins, media, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
+globalThis.pedway = { map, shell, urlState, snapshot, examples, pins, media, mediaStore, mediaEditor, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
 document.body.dataset.ready = 'true';
 document.documentElement.dataset.ready = 'true';
