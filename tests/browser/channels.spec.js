@@ -10,20 +10,23 @@ const VIEWER_KEY = 'pedway.viewer.v1';   // src/viewer-settings.js
 
 function postEnvelope(id, handle, channel, item, extra = {}) {
   const { by, ...rest } = item;
-  return { id, time: 1764371100, event: 'message', topic: `@${handle}/pedway_${channel}`, title: 'x', content_type: 'application/json',
+  return { id, time: Math.floor(Date.now() / 1000) - 3600, event: 'message', topic: `@${handle}/pedway_${channel}`, title: 'x', content_type: 'application/json',
     message: JSON.stringify({ ...rest, ...(by ? { by } : {}), ...extra }) };
 }
 async function fakeSubEtha(context, { topics = {}, stream = {}, whoami = { handle: 'me' } } = {}) {
-  const log = { polls: [], streams: [], posts: [] };
+  // down: SubEtha cannot be reached; refuse: { status, json } answers the next posts.
+  const log = { polls: [], streams: [], posts: [], down: false, refuse: null };
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'X-Message-Id' };
   await context.route('https://subetha.us/**', async route => {
     const request = route.request(), url = new URL(request.url());
+    if (log.down) return route.abort('internetdisconnected');
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { ...cors, 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' } });
     if (url.pathname === '/v1/whoami') return route.fulfill({ headers: cors, json: whoami });
     if (request.method() === 'POST' && url.pathname === '/') {
       const body = JSON.parse(request.postData());
+      if (log.refuse) return route.fulfill({ status: log.refuse.status, headers: cors, json: log.refuse.json });
       log.posts.push({ body, headers: request.headers() });
-      const envelope = { id: ULID(90 + log.posts.length), time: 1764371200, event: 'message', ...body };
+      const envelope = { id: ULID(90 + log.posts.length), time: Math.floor(Date.now() / 1000), event: 'message', ...body };
       (topics[body.topic] ??= { status: 403, posts: [] }).posts.push(envelope);
       return route.fulfill({ headers: cors, json: envelope });
     }
@@ -44,16 +47,25 @@ async function fakeSubEtha(context, { topics = {}, stream = {}, whoami = { handl
 const FAKE_FRAME = `<!doctype html><meta charset="utf-8"><title>devicebasedauth.org</title>
 <p>Pedway Tools asks to post on SubEtha.</p><button id="approve">Approve</button> <button id="decline">Decline</button>
 <script>
+// Like the real frame, a credential approved once is kept, and connect then answers at once.
 let port = null, connected = false, grants = null;
+const KEPT = 'approved';
+const remembered = () => localStorage.getItem(KEPT) === 'yes';
 const send = message => port.postMessage(message);
 addEventListener('message', event => {
   if (event.data?.dba !== 'frame' || !event.ports[0]) return;
   port = event.ports[0];
   port.onmessage = async ({ data: m }) => {
-    if (m.type === 'connect') { grants = m.grants; document.body.dataset.grants = JSON.stringify(m.grants); send({ type: 'show', height: 140 }); }
+    if (m.type === 'connect') {
+      grants = m.grants; document.body.dataset.grants = JSON.stringify(m.grants);
+      if (remembered()) { connected = true; return send({ type: 'connected', audiences: ['subetha.us'], grants, expires_at: 0 }); }
+      send({ type: 'show', height: 140 });
+    }
     if (m.type === 'request') {
       if (!connected) return send({ type: 'error', id: m.id, code: 'not_connected', message: 'x' });
-      const response = await fetch(m.url, { method: m.method, headers: m.headers, body: m.body });
+      let response;
+      try { response = await fetch(m.url, { method: m.method, headers: m.headers, body: m.body }); }
+      catch { return send({ type: 'error', id: m.id, code: 'network_error', message: 'x' }); }
       const headers = {}; response.headers.forEach((value, key) => { headers[key] = value; });
       send({ type: 'head', id: m.id, status: response.status, headers });
       send({ type: 'chunk', id: m.id, bytes: new Uint8Array(await response.arrayBuffer()) });
@@ -61,7 +73,7 @@ addEventListener('message', event => {
     }
   };
 });
-document.querySelector('#approve').onclick = () => { connected = true; send({ type: 'hide' }); send({ type: 'connected', audiences: ['subetha.us'], grants, expires_at: 0 }); };
+document.querySelector('#approve').onclick = () => { connected = true; localStorage.setItem(KEPT, 'yes'); send({ type: 'hide' }); send({ type: 'connected', audiences: ['subetha.us'], grants, expires_at: 0 }); };
 document.querySelector('#decline').onclick = () => { send({ type: 'hide' }); send({ type: 'error', code: 'consent_declined', message: 'x' }); };
 </script>`;
 async function fakeFrame(context) {
@@ -78,7 +90,7 @@ async function openChannel(page) {
   await page.evaluate(place => pedway.channels.open(place), MACYS);
   await expect(page.locator('#channel-dialog')).toBeVisible();
 }
-const shown = page => page.locator('#channel-posts .channel-post').evaluateAll(list => list.map(post => post.dataset.post));
+const shown = page => page.locator('#channel-posts .channel-post[data-post]').evaluateAll(list => list.map(post => post.dataset.post));
 
 test.beforeEach(({ page }) => blankTiles(page));
 
@@ -219,4 +231,107 @@ test('a place popup opens its channel, and a map can suggest people to follow', 
   await page.locator('#follow-offer').click();
   await expect(page.locator('#app-status')).toHaveText('Following @alice. Their posts show in place channels.');
   expect(JSON.parse(await page.evaluate(key => localStorage.getItem(key), VIEWER_KEY)).follows).toEqual(['alice']);
+});
+
+test.describe('offline', () => {
+  const ALICE = { '@alice/pedway_p-w114824291': { posts: [postEnvelope(ULID(1), 'alice', 'p-w114824291', item('a1', 'Windows', { by: { name: 'Alice' } }))] } };
+  // Approves this browser once, as Connect does; after that, posting connects by itself.
+  async function connect(page) {
+    await page.locator('#channel-connect').click();
+    await page.frameLocator('#channel-dialog iframe.dba-frame').locator('#approve').click();
+    await expect(page.locator('#channel-who')).toHaveText('Posting as @me');
+  }
+  const pending = page => page.locator('#channel-posts .channel-pending');
+  // The status bar is in the More menu on phones; its button works the same either way.
+  const sendNow = page => page.locator('#outbox-send').evaluate(button => button.click());
+
+  test('a post written without a connection waits in the outbox and goes when SubEtha is back', async ({ page, context }) => {
+    await fakeFrame(context);
+    const log = await fakeSubEtha(context, { topics: { ...ALICE } });
+    await setViewer(page, { follows: ['alice'] });
+    await open(page);
+    await openChannel(page);
+    await connect(page);
+
+    log.down = true;
+    await page.locator('#channel-text').fill('Escalator to the Pedway is out');
+    await page.locator('#channel-send').click();
+    await expect(pending(page)).toHaveCount(1);
+    await expect(pending(page)).toContainText('Waiting to send from this device');
+    await expect(page.locator('#channel-send-state')).toContainText('Your post waits on this device and will be sent when SubEtha can be reached.');
+    await expect(page.locator('#outbox-status')).toContainText('1 post waiting to send');
+    expect(log.posts).toEqual([]);
+
+    log.down = false;
+    await page.evaluate(() => dispatchEvent(new Event('online')));
+    await expect(pending(page)).toHaveCount(0);
+    await expect.poll(() => shown(page)).toEqual([ULID(1), ULID(91)]);
+    await expect(page.locator('#outbox-status')).toHaveAttribute('hidden', '');
+    expect(log.posts).toHaveLength(1);
+    expect(log.posts[0].headers['idempotency-key']).toBe(`pedway-${JSON.parse(log.posts[0].body.message).id}`);
+  });
+
+  test('waiting posts outlast a reload; Send now connects again and sends them', async ({ page, context }) => {
+    await fakeFrame(context);
+    const log = await fakeSubEtha(context, { topics: { ...ALICE } });
+    // This browser knows its handle from an earlier visit, so Post connects by itself.
+    await setViewer(page, { follows: ['alice'], handle: 'me' });
+    await open(page);
+    await openChannel(page);
+    log.down = true;
+    await page.locator('#channel-text').fill('Meet at the clock');
+    await page.locator('#channel-send').click();
+    await page.frameLocator('#channel-dialog iframe.dba-frame').locator('#approve').click();
+    await expect(pending(page)).toHaveCount(1);
+    await expect(page.locator('#outbox-status')).toContainText('1 post waiting to send');
+
+    await page.reload();
+    await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+    await expect(page.locator('#outbox-status')).toContainText('1 post waiting to send');
+    log.down = false;
+    await sendNow(page);
+    await expect(page.locator('#channel-dialog h2')).toHaveText("Macy's: channel");
+    await expect.poll(() => log.posts.length).toBe(1);
+    await expect(page.locator('#outbox-status')).toHaveAttribute('hidden', '');
+    expect(log.posts.map(post => JSON.parse(post.body.message).text)).toEqual(['Meet at the clock']);
+  });
+
+  test('a post SubEtha refuses for good says why, and can be discarded', async ({ page, context }) => {
+    await fakeFrame(context);
+    const log = await fakeSubEtha(context, { topics: { ...ALICE } });
+    await setViewer(page, { follows: ['alice'] });
+    await open(page);
+    await openChannel(page);
+    await connect(page);
+    log.refuse = { status: 413, json: { error: 'message_too_large', http: 413, message: 'too large' } };
+    await page.locator('#channel-text').fill('Too long, says the relay');
+    await page.locator('#channel-send').click();
+    await expect(pending(page)).toContainText('Not sent: This post is too long for a channel.');
+    await expect(page.locator('#outbox-status')).toContainText('1 not sent');
+    await pending(page).getByRole('button', { name: 'Discard this unsent post' }).click();
+    await expect(pending(page)).toHaveCount(0);
+    await expect(page.locator('#outbox-status')).toHaveAttribute('hidden', '');
+  });
+
+  test('a channel read once reads offline from what this device kept', async ({ page, context }) => {
+    const log = await fakeSubEtha(context, { topics: { ...ALICE } });
+    await setViewer(page, { follows: ['alice'] });
+    await open(page);
+    await openChannel(page);
+    await expect.poll(() => shown(page)).toEqual([ULID(1)]);
+    await page.keyboard.press('Escape');
+
+    log.down = true;
+    await page.reload();
+    await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+    await openChannel(page);
+    await expect.poll(() => shown(page)).toEqual([ULID(1)]);
+    await expect(page.locator('#channel-state')).toHaveText('Offline: showing the posts kept on this device.');
+    // Back online, only what is newer is asked for.
+    log.down = false;
+    const before = log.polls.length;
+    await page.keyboard.press('Escape');
+    await openChannel(page);
+    await expect.poll(() => log.polls.length).toBeGreaterThan(before);
+  });
 });

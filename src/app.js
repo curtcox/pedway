@@ -10,6 +10,7 @@ import { createMediaViewer } from './media-viewer.js';
 import { createChannelView } from './channel-view.js';
 import { createDbaFrame } from './dba-frame.js';
 import { placeChannel } from './channels.js';
+import { openChannelStore } from './channel-store.js';
 import { filterMedia, isFiltering, matches } from './media-filter.js';
 import { openMediaStore } from './media-store.js';
 import { createMediaPublisher, fetchMediaFile, autoLoadable } from './hashbin-media.js';
@@ -103,10 +104,21 @@ const mediaStore = openMediaStore().catch(() => null);
 const store = new HashBinStore({ config, type });
 // Publishing needs Pedway's HashBin client ID (PLAN §8); until then files stay local.
 const publisher = createMediaPublisher({ hashbin: store, store: mediaStore, enabled: Boolean(config.hashbinClientId) && !SELF_CONTAINED });
+// Channel posts and the HashBin files the viewer opened, kept for reading offline (C4).
+const channelStore = SELF_CONTAINED ? Promise.resolve(null) : openChannelStore().catch(() => null);
+// A HashBin file opened once comes from this device after that: it was checked against its
+// CID when it arrived, and the CID names those bytes for good.
+async function fetchKeptFile(item, options) {
+  const kept = await (await channelStore)?.file(item.src.cid).catch(() => null);
+  if (kept) return kept;
+  const blob = await fetchMediaFile(item, options);
+  void (async () => (await channelStore)?.keepFile(item.src.cid, blob))().catch(() => {});
+  return blob;
+}
 // How media files are found, loaded and published, for popups and the viewer alike.
 const mediaFiles = {
   localFile: async cid => (await mediaStore)?.file(cid) ?? null,
-  fetchFile: SELF_CONTAINED ? null : fetchMediaFile, autoLoad: item => autoLoadable(item) ? getAutoLoad() : 'never',
+  fetchFile: SELF_CONTAINED ? null : fetchKeptFile, autoLoad: item => autoLoadable(item) ? getAutoLoad() : 'never',
   asked: { answer: null },   // Ask each time's answer, for as long as this page is open
   publisher, onPublish: (item, blob) => publisher.publish(item, blob, snapshot()),
 };
@@ -124,7 +136,17 @@ const mediaPanel = createMediaPanel(L, map, { container: document.getElementById
 // The viewer steps through the items the map shows, in the filter's order (oldest first).
 const viewable = () => filterMedia(current.map.media, current.map.filter ?? {}, { inView: null });
 // Place channels on SubEtha (C): reading needs nothing; posting goes through devicebasedauth.org's frame.
-const channels = SELF_CONTAINED ? null : createChannelView({ createFrame: createDbaFrame, files: mediaFiles,
+// The status bar says when posts wait to be sent (C4).
+const outboxStatus = element('span', '', { id: 'outbox-status', hidden: '' });
+shell.status.append(outboxStatus);
+function showOutbox({ waiting, failed }) {
+  outboxStatus.hidden = !waiting && !failed;
+  const send = element('button', waiting ? 'Send now' : 'Show', { type: 'button', id: 'outbox-send' });
+  send.onclick = () => channels.sendWaiting();
+  const parts = [waiting && `${waiting} post${waiting === 1 ? '' : 's'} waiting to send`, failed && `${failed} not sent`].filter(Boolean);
+  outboxStatus.replaceChildren(`${parts.join(', ')} `, send);
+}
+const channels = SELF_CONTAINED ? null : createChannelView({ createFrame: createDbaFrame, store: channelStore, onOutbox: showOutbox, files: mediaFiles,
   // Puts the people this viewer follows into the map, for whoever opens its link.
   onSuggest: handles => { current = type.normalize({ ...current, src: title.value, map: { ...current.map, follow: handles } }); changed(); },
   onSave: item => {

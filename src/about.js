@@ -33,6 +33,7 @@ export function createAbout({ publishing = false } = {}) {
       'Your location is used only after you tap ◎, and stays on this device.',
       SELF_CONTAINED ? 'Nothing you type is sent anywhere.' : 'Addresses the app cannot work out itself are sent to OpenStreetMap’s Nominatim service, only when you press Go.',
       'Pictures in pin notes are shown as links, so opening a shared map loads nothing from other sites.',
+      ...(SELF_CONTAINED ? [] : ['Channel posts you read and HashBin files you open are kept in this browser so they work offline: posts for 30 days, within 5 MB, and files within 50 MB. Posts you write wait here until they are sent.']),
     ]),
     element('h3', 'Other servers'),
     ...(SELF_CONTAINED

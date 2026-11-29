@@ -228,7 +228,27 @@ test.describe('showing a published file', () => {
     await expect(popup(page).locator('.media-remote img')).toBeVisible();
     await page.evaluate(() => pedway.media.open('p2'));
     await expect(popup(page).locator('.media-popup[data-media="p2"] .media-remote img')).toBeVisible();
-    expect(fetched).toHaveLength(2);
+    // p2 is the same file as p1, so it comes from the copy kept when p1 arrived.
+    expect(fetched).toHaveLength(1);
+  });
+
+  test('a file shown once is kept on this device and shows again without a connection', async ({ page }) => {
+    const { fetched } = await publishedMap(page, bytes => bytes);
+    await popup(page).getByRole('button', { name: 'Show photo here' }).click();
+    await expect(popup(page).locator('.media-remote img')).toBeVisible();
+    expect(fetched).toHaveLength(1);
+    // Kept once it arrived (in the background), then the connection goes.
+    await expect.poll(() => page.evaluate(async () => {
+      const { openChannelStore } = await import('./src/channel-store.js');
+      return Boolean(await (await openChannelStore()).file(pedway.snapshot().map.media[0].src.cid));
+    })).toBe(true);
+    await page.route('https://256t.us/**', route => route.abort('internetdisconnected'));
+    await page.reload();
+    await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+    await page.evaluate(() => pedway.media.open('p1'));
+    await popup(page).getByRole('button', { name: 'Show photo here' }).click();
+    await expect(popup(page).locator('.media-remote img')).toBeVisible();
+    expect(fetched).toHaveLength(1);
   });
 
   test('a file that does not match its CID is not shown', async ({ page }) => {

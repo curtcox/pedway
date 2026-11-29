@@ -8,9 +8,9 @@ Status: M1 (media in the map document), M2 (adding media), M3 (publishing to
 HashBin, switched off until Pedway has its client ID), M4 (other shared
 links), M5 (filtering) and M6 (viewing) are built: M is done. Channels (C)
 and scheduling (S) are a plan, except what the C sections mark as built:
-C1's naming and post format, and place channels with following, reading and
-posting (C2, C3), tested against stand-ins for SubEtha and the devicebasedauth.org
-frame. Milestones
+C1's naming and post format, place channels with following, reading and
+posting (C2, C3), and the outbox and offline reading (C4), tested against
+stand-ins for SubEtha and the devicebasedauth.org frame. Milestones
 are M (media in links), C (channels) and S (scheduling).
 
 ## Goals
@@ -408,13 +408,36 @@ place's popup, and posts on the map and in the M5 filters.
 * **Hosted rooms** (later, C6): a user can open one of their topics to other
   publishers, so a group shares one thread instead of a merge.
 
-### C4. Offline and the Pedway
+### C4. Offline and the Pedway (built)
 
-* Composed posts and their files go into an **outbox** in IndexedDB (SubEtha's
-  TypeScript SDK has one) and are sent, with an idempotency key, when the
-  connection comes back. The status bar shows what is waiting.
-* The last 30 days of followed channels and the media the viewer opened are kept
-  in IndexedDB within a size cap, so channels read offline underground.
+Built in `src/channel-store.js` (IndexedDB database `pedway-channels`) and the
+channel view, without SubEtha's SDK:
+
+* **Outbox.** Every post goes into the outbox first and is sent from there,
+  oldest first, with `Idempotency-Key: pedway-<item id>`, so a retry after a lost
+  answer returns the post SubEtha already has. A post waiting shows in its
+  channel, dashed, as "Waiting to send from this device", and the status bar
+  says "1 post waiting to send" with **Send now**. What happens after a send
+  (`sendOutcome`): taken, it leaves the outbox; offline, rate limited, out of
+  funds or a relay error, it waits, and is tried again when the browser comes
+  back online and every minute while connected; a credential the frame lost
+  needs a click (**Send now** or **Connect**); refused for good (too large,
+  forbidden, a bad topic), it stays as "Not sent: …" with **Discard**. Waiting
+  posts outlast a reload. Files in posts wait for HashBin publishing (C3).
+* **Connecting.** The frame's credential outlives the page, but each page asks
+  for it again. Posting does that within the click, so a browser that connected
+  before needs no new approval; only posts that wait without a connection show
+  **Connect**.
+* **Reading offline.** Every post that arrives is kept, up to 30 days (by the
+  time SubEtha took it) and 5 MB, newest kept first. A channel shows what is kept
+  at once, then asks SubEtha only for what is newer (`since=` the newest kept id
+  per topic). With no answer at all it says "Offline: showing the posts kept on
+  this device."
+* **Files the viewer opened.** A HashBin file shown once (in a popup, the viewer
+  or a channel) is kept, already checked against its CID, within 50 MB, least
+  recently used going first, and no single file over a quarter of that. It shows
+  again with no connection, and an item naming the same CID needs no download.
+* About's privacy section says what is kept and for how long.
 * Later: SubEtha's edge transports (Bluetooth, LAN gossip) could hop posts
   between phones in the Pedway until one reaches the surface. Not in C.
 

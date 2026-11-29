@@ -100,6 +100,7 @@ src/
   media-view.js, media-viewer.js    what shows of an item's file (popup and viewer), and the viewer
   channels.js, subetha.js           channel topic names and posts, and reading them from SubEtha
   channel-view.js, dba-frame.js     a place's channel, and the devicebasedauth.org frame for posting
+  channel-store.js                  the outbox, kept posts and opened files (IndexedDB)
   media-editor.js            the Add media dialog
   media-input.js             EXIF, video location check, kinds of files and links, nearby places
   media-capture.js           photo re-saving and sound/video recording
@@ -398,5 +399,5 @@ used. Snapshots, schemas and refreshes are described in
    M3 (publishing to HashBin) are built; M3 switches on with the client ID
    (item 1). Other shared links (M4), filtering (M5) and the viewer (M6) are
    built too, which finishes M. Place channels are built for reading and
-   posting text (C1–C3), with the outbox (C4) next. See
+   posting text, with an outbox and offline reading (C1–C4). See
    [docs/media-and-chat.md](docs/media-and-chat.md).

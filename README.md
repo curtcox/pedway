@@ -24,7 +24,7 @@ Live site: https://curtcox.github.io/pedway/
 * [docs/media-and-chat.md](docs/media-and-chat.md): media, place channels and
   scheduling (media in maps is built: adding, link cards, filtering, the viewer
   and publishing to HashBin, which waits for Pedway's HashBin client ID; place
-  channels on SubEtha are built for reading and posting text; the rest of
+  channels on SubEtha are built for reading and posting text, offline too; the rest of
   channels and scheduling are planned).
 
 ## Development

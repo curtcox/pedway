@@ -281,3 +281,9 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .data-channel { margin: 4px 0; }
 .dba-frame { width: 100%; border: 1px solid var(--fk-border, #ccc); border-radius: 8px; background: #fff; }
 .dba-frame[hidden] { display: none; }
+.channel-pending { border-style: dashed; }
+.channel-pending-state { color: var(--fk-muted, #555); font-size: .85rem; }
+.channel-failed { border-color: #b45309; }
+.channel-failed .channel-pending-state { color: inherit; }
+#outbox-status[hidden] { display: none; }
+#outbox-status button { min-height: 32px; padding: 4px 10px; }
