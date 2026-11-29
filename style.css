@@ -11,6 +11,18 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .pin-marker { background: none; border: 0; }
 .pin-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--pin-color, #c0392b); color: #fff; font: 700 13px/1 system-ui, sans-serif; border: 2px solid #fff; box-shadow: 0 1px 4px rgb(0 0 0 / .45); box-sizing: border-box; }
 .pin-popup h3 { margin: 0 0 4px; font-size: 1rem; }
+.media-marker { background: none; border: 0; }
+.media-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; background: #374151; color: #fff; border: 2px solid #fff; box-shadow: 0 1px 4px rgb(0 0 0 / .45); box-sizing: border-box; }
+.media-icon[data-kind="photo"] { background: #0f766e; }
+.media-icon[data-kind="audio"] { background: #9333ea; }
+.media-icon[data-kind="video"] { background: #b45309; }
+.media-icon[data-kind="text"] { background: #1d4ed8; }
+.media-popup h3 { margin: 0 0 4px; font-size: 1rem; }
+.media-popup p { margin: 0 0 4px; }
+.media-details, .media-by { font-size: .85rem; color: var(--fk-muted, #555); }
+.media-text { max-width: 260px; max-height: 200px; overflow: auto; }
+.media-remove { margin-top: 6px; }
+.swatch-media { width: 10px; height: 10px; border-radius: 3px; background: #0f766e; }
 .pin-note { margin: 0; max-width: 260px; max-height: 240px; overflow: auto; }
 #share-link { width: 100%; box-sizing: border-box; font: 12px/1.4 ui-monospace, monospace; word-break: break-all; }
 .share-note { margin-top: 0; color: var(--fk-muted, #555); }

@@ -100,6 +100,8 @@ export function createDataLayers(L, map, { tiles, overlays, readout, onChange, o
 
   function build(layer) {
     if (built.has(layer.key)) return built.get(layer.key);
+    // Layers drawn from the document fill their group themselves.
+    if (layer.source.kind !== 'snapshot') { built.set(layer.key, Promise.resolve(0)); return built.get(layer.key); }
     const { file, category } = layer.source;
     const style = STYLES[file];
     const promise = snapshot.then(value => value.file(file)).then(data => {
@@ -243,5 +245,13 @@ export function createDataLayers(L, map, { tiles, overlays, readout, onChange, o
     return { sync: () => control.sync?.() };
   })();
 
-  return { show, loaded, groups, features, baseMap, get snapshot() { return manifest; } };
+  // The data feature with this OSM id (n…, w…, r…), looking in buildings too. Null if none.
+  async function feature(id) {
+    for (const list of features.values()) { const found = list.find(item => item.id === id); if (found) return found; }
+    const value = await snapshot;
+    if (!value.has('buildings')) return null;
+    return (await value.file('buildings')).features.find(item => item.id === id) ?? null;
+  }
+
+  return { show, loaded, groups, features, feature, baseMap, get snapshot() { return manifest; } };
 }

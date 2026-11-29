@@ -2,10 +2,11 @@
 import { encodeGeohash, decodeGeohash, GEOHASH_PATTERN } from './geo/geohash.js';
 import { LOOP_CENTER, DEFAULT_ZOOM, MIN_ZOOM, MAX_ZOOM, CHICAGO_BOUNDS } from './map-defaults.js';
 import { OVERLAY_DEFAULTS } from './map-layers.js';
+import { isCID } from '../vendor/fragment-kit-v0.5.0/src/core/cid.js';
 
 export const LAYERS = Object.freeze({
   pedway: true, access: true, cta: true, metra: true, restroom: true,
-  food: false, store: false, museum: false, park: false,
+  food: false, store: false, museum: false, park: false, media: true,
   green: true, water: true, streets: true, rail: true, buildings: true, labels: true,
 });
 // Where the base map comes from (BASE_MODES in map-layers.js).
@@ -15,8 +16,19 @@ export const OVERLAYS = OVERLAY_DEFAULTS;
 export const LEVELS = Object.freeze(['both', 'pedway', 'street']);
 export const ICONS = Object.freeze(['pin', 'star', 'door', 'train', 'food', 'restroom', 'info', 'flag']);
 export const DEFAULT_PIN = Object.freeze({ label: '', icon: 'pin', color: '#c0392b', md: '' });
-export const LIMITS = Object.freeze({ title: 120, pins: 200, label: 80, md: 10000, id: 16 });
+export const LIMITS = Object.freeze({ title: 120, pins: 200, label: 80, md: 10000, id: 16,
+  media: 200, mediaId: 32, mediaText: 1000, name: 80, url: 2000 });
+// Media items: photos, sounds, videos, text and links tied to a time and a place (docs/media-and-chat.md).
+export const MEDIA_KINDS = Object.freeze(['photo', 'audio', 'video', 'text', 'link']);
+export const MEDIA_LEVELS = Object.freeze(['pedway', 'street']);
+// The MIME family each kind's file must belong to, when the item says its type.
+const KIND_TYPES = Object.freeze({ photo: 'image/', audio: 'audio/', video: 'video/' });
 const ID = /^[A-Za-z0-9_-]+$/, COLOR = /^#[0-9a-f]{6}$/;
+const MIME = /^[a-z]+\/[a-z0-9.+-]{1,60}$/, EXT = /^[a-z0-9]{1,8}$/, HANDLE = /^[A-Za-z0-9_-]{1,64}$/;
+// An OpenStreetMap node, way or relation id, as the data snapshot writes them (w114824291 is Macy's).
+const OSM_ID = /^[nwr][1-9][0-9]{0,12}$/;
+// A date and time with its offset from UTC, to the minute or the second.
+const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/;
 
 const fail = message => { throw new Error(message); };
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -37,7 +49,7 @@ function text(value, max, what) {
 }
 
 export function defaultMap() {
-  return { view: { c: [...LOOP_CENTER], z: DEFAULT_ZOOM }, level: 'both', base: 'both', layers: { ...LAYERS }, overlays: { ...OVERLAYS }, pins: [], gps: false };
+  return { view: { c: [...LOOP_CENTER], z: DEFAULT_ZOOM }, level: 'both', base: 'both', layers: { ...LAYERS }, overlays: { ...OVERLAYS }, pins: [], media: [], gps: false };
 }
 
 function normalizeView(view = {}) {
@@ -75,9 +87,85 @@ export function normalizePin(pin) {
   return { id: pin.id, at: pin.at, label: text(pin.label, LIMITS.label, 'Pin label'), icon, color, md: text(pin.md, LIMITS.md, 'Pin note') };
 }
 
+function wholeNumber(value, max, what) {
+  if (!Number.isInteger(value) || value < 1 || value > max) fail(`${what} must be a whole number from 1 to ${max}.`);
+  return value;
+}
+// Where a media item's file is: a HashBin CID, or any other http(s) link.
+function normalizeSource(src, kind, id) {
+  if (!plain(src)) fail(`Media ${id} source must be an object.`);
+  const type = src.type;
+  if (type !== undefined && (typeof type !== 'string' || !MIME.test(type))) fail(`Media ${id} type must look like image/jpeg.`);
+  if (type && KIND_TYPES[kind] && !type.startsWith(KIND_TYPES[kind])) fail(`Media ${id} is a ${kind} but its type is ${type}.`);
+  if (src.cid !== undefined) {
+    if (kind === 'link') fail(`Media ${id} is a link, so it needs a url, not a cid.`);
+    only(src, ['cid', 'ext', 'type', 'size'], 'media source');
+    if (!isCID(src.cid)) fail(`Media ${id} has an invalid HashBin CID.`);
+    if (src.ext !== undefined && (typeof src.ext !== 'string' || !EXT.test(src.ext))) fail(`Media ${id} extension must be 1 to 8 lower-case letters or digits.`);
+    const result = { cid: src.cid };
+    if (src.ext !== undefined) result.ext = src.ext;
+    if (type !== undefined) result.type = type;
+    if (src.size !== undefined) result.size = wholeNumber(src.size, 2 ** 40, `Media ${id} size`);
+    return result;
+  }
+  only(src, ['url', 'type'], 'media source');
+  if (typeof src.url !== 'string' || src.url.length > LIMITS.url) fail(`Media ${id} needs a cid or a url of at most ${LIMITS.url} characters.`);
+  let url;
+  try { url = new URL(src.url); } catch { fail(`Media ${id} url is not a valid link.`); }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') fail(`Media ${id} url must start with https:// or http://.`);
+  if (url.username || url.password) fail(`Media ${id} url must not hold a user name or password.`);
+  return type === undefined ? { url: src.url } : { url: src.url, type };
+}
+
+export function normalizeMediaItem(item) {
+  if (!plain(item)) fail('Each media item must be an object.');
+  only(item, ['id', 'kind', 'src', 'w', 'h', 'dur', 'at', 'level', 'place', 'time', 'by', 'text'], 'media');
+  if (typeof item.id !== 'string' || !ID.test(item.id) || item.id.length > LIMITS.mediaId) fail(`Media id must be 1 to ${LIMITS.mediaId} letters, digits, - or _.`);
+  const id = item.id;
+  if (!MEDIA_KINDS.includes(item.kind)) fail(`Media ${id} kind must be ${MEDIA_KINDS.join(', ')}.`);
+  if (typeof item.at !== 'string' || !GEOHASH_PATTERN.test(item.at) || item.at.length < 5) fail(`Media ${id} needs a geohash location of at least 5 characters.`);
+  const { lat, lon } = decodeGeohash(item.at);
+  if (!inChicago(lat, lon)) fail(`Media ${id} is outside the Chicago area.`);
+  if (typeof item.time !== 'string' || !TIME.test(item.time) || !Number.isFinite(Date.parse(item.time))) fail(`Media ${id} time must look like 2026-11-28T17:05:00-06:00.`);
+  const result = { id, kind: item.kind };
+  if (item.src !== undefined) result.src = normalizeSource(item.src, item.kind, id);
+  else if (item.kind !== 'text') fail(`Media ${id} is a ${item.kind}, so it needs a source.`);
+  if (item.w !== undefined) result.w = wholeNumber(item.w, 100000, `Media ${id} width`);
+  if (item.h !== undefined) result.h = wholeNumber(item.h, 100000, `Media ${id} height`);
+  if (item.dur !== undefined) {
+    if (!Number.isFinite(item.dur) || item.dur <= 0 || item.dur > 86400) fail(`Media ${id} duration must be up to 86,400 seconds.`);
+    result.dur = round(item.dur, 1);
+  }
+  result.at = item.at;
+  if (item.level !== undefined) {
+    if (!MEDIA_LEVELS.includes(item.level)) fail(`Media ${id} level must be pedway or street.`);
+    result.level = item.level;
+  }
+  if (item.place !== undefined) {
+    if (typeof item.place !== 'string' || !OSM_ID.test(item.place)) fail(`Media ${id} place must be an OpenStreetMap id such as w114824291.`);
+    result.place = item.place;
+  }
+  result.time = item.time;
+  if (item.by !== undefined) {
+    if (!plain(item.by)) fail(`Media ${id} publisher must be an object.`);
+    only(item.by, ['name', 'handle'], 'media publisher');
+    const by = {};
+    if (item.by.name !== undefined) by.name = text(item.by.name, LIMITS.name, 'Publisher name');
+    if (item.by.handle !== undefined) {
+      if (typeof item.by.handle !== 'string' || !HANDLE.test(item.by.handle)) fail(`Media ${id} handle must be 1 to 64 letters, digits, - or _.`);
+      by.handle = item.by.handle;
+    }
+    if (by.name || by.handle) result.by = by;
+  }
+  const caption = text(item.text, LIMITS.mediaText, 'Media text');
+  if (caption) result.text = caption;
+  else if (item.kind === 'text') fail(`Media ${id} is text, so it needs some.`);
+  return result;
+}
+
 export function normalizeMap(map = {}) {
   if (!plain(map)) fail('Map must be an object.');
-  only(map, ['view', 'level', 'base', 'layers', 'overlays', 'pins', 'gps'], 'map');
+  only(map, ['view', 'level', 'base', 'layers', 'overlays', 'pins', 'media', 'gps'], 'map');
   const level = map.level ?? 'both', base = map.base ?? 'both';
   if (!LEVELS.includes(level)) fail('Level must be both, pedway or street.');
   if (!BASES.includes(base)) fail(`Base map must be ${BASES.join(', ')}.`);
@@ -86,9 +174,14 @@ export function normalizeMap(map = {}) {
   if (pins.length > LIMITS.pins) fail(`A map can have at most ${LIMITS.pins} pins.`);
   const normalized = pins.map(normalizePin), ids = new Set(normalized.map(pin => pin.id));
   if (ids.size !== normalized.length) fail('Pin ids must be unique.');
+  const media = map.media ?? [];
+  if (!Array.isArray(media)) fail('Media must be a list.');
+  if (media.length > LIMITS.media) fail(`A map can have at most ${LIMITS.media} media items.`);
+  const items = media.map(normalizeMediaItem);
+  if (new Set(items.map(item => item.id)).size !== items.length) fail('Media ids must be unique.');
   if (map.gps !== undefined && typeof map.gps !== 'boolean') fail('gps must be true or false.');
   return { view: normalizeView(map.view), level, base, layers: normalizeSwitches(map.layers, LAYERS, 'layer'),
-    overlays: normalizeSwitches(map.overlays, OVERLAYS, 'overlay'), pins: normalized, gps: map.gps ?? false };
+    overlays: normalizeSwitches(map.overlays, OVERLAYS, 'overlay'), pins: normalized, media: items, gps: map.gps ?? false };
 }
 
 export const type = Object.freeze({
@@ -111,3 +204,4 @@ export function pinAt(lat, lon, fields = {}) {
   return normalizePin({ ...DEFAULT_PIN, ...fields, at: encodeGeohash(lat, lon, 9) });
 }
 export function pinLocation(pin) { const { lat, lon } = decodeGeohash(pin.at); return [lat, lon]; }
+export function mediaLocation(item) { const { lat, lon } = decodeGeohash(item.at); return [lat, lon]; }

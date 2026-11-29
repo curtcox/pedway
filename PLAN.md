@@ -53,6 +53,10 @@ Fragment Kit's `createUrlState` and is written as `#v1.<lz-string>`.
         "label": "Meet here", "icon": "star", "color": "#c0392b",
         "md": "Entrance by the **Macy's** escalator." }
     ],
+    "media": [                                   // photos, sounds, videos, notes and links; see docs/media-and-chat.md
+      { "id": "m1", "kind": "photo", "src": { "cid": "…", "ext": "jpg" }, "at": "dp3wq08p0",
+        "place": "w114824291", "time": "2026-11-28T17:05:00-06:00", "text": "Holiday windows are up." }
+    ],
     "gps": false                                 // offer "Show my location" to whoever opens the link
   }
 }
@@ -89,6 +93,7 @@ src/
   overlays/                  coordinate overlays: grids.js (pure), overlays.js, readout.js, corners.js
   geo/                       latlon, geohash, usng, chicago-grid, formats (dispatcher), geocode (Nominatim)
   pins.js, pin-editor.js     pin markers and the edit dialog
+  media.js, media-layer.js   media items in words (times, sizes, links) and their markers
   markdown.js                marked + DOMPurify rendering
   search.js                  the search box
   gps.js                     My location
@@ -145,6 +150,17 @@ docs/                        design documents
 * Notes are sanitised: only http(s), mailto and tel links survive, and they open
   in a new tab with `rel="noopener noreferrer"`. Images become links, so a shared
   map cannot track whoever opens it. Task-list checkboxes are read-only.
+
+### Media
+
+A map can hold up to 200 media items: photos, sounds, videos, notes and links,
+each with a time and a place (a point, optionally a level and a place from the
+data such as Macy's) and the publisher its author named. They show as markers in
+the *On this map* section's layer; a popup says what, when, where and who, and
+links to the file without loading it, so opening a map never contacts the hosts
+its media is on. Items travel in links, map files and GeoJSON. Adding media in
+the app, HashBin uploads, filters and live channels are planned:
+[docs/media-and-chat.md](docs/media-and-chat.md).
 
 ### Locations
 
@@ -351,4 +367,5 @@ used. Snapshots, schemas and refreshes are described in
 7. **Entrance data quality:** hours and building names for access points.
 8. **Media, channels and scheduling:** photos, audio and video with times and
    places in shared links, place and topic channels on SubEtha, scheduled posts
-   and reminders on cronly. See [docs/media-and-chat.md](docs/media-and-chat.md).
+   and reminders on cronly. M1 (media in the map document) is built; adding media
+   in the app (M2) is next. See [docs/media-and-chat.md](docs/media-and-chat.md).

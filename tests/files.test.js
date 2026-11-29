@@ -38,7 +38,7 @@ test('GeoJSON from other tools becomes pins, leaving out what cannot be a pin', 
   assert.equal(read.meta, null);
   assert.deepEqual(read.pins.map(pin => [pin.id, pin.label, pin.md, pin.color, pin.icon]),
     [['7', 'Café', 'Open early', '#00aa00', 'pin'], ['p1', '', '', '#c0392b', 'pin']]);
-  assert.deepEqual(read.skipped, { notPoint: 2, outside: 1, tooMany: 0 });
+  assert.deepEqual(read.skipped, { notPoint: 2, outside: 1, tooMany: 0, badMedia: 0 });
   assert.equal(skippedNote(read.skipped), 'Left out 2 features that are not points, 1 outside the Chicago area.');
   // Without saved view settings, the map centres on the pins.
   const doc = geoJSONMap(read, { level: 'street' });

@@ -21,8 +21,8 @@ Live site: https://curtcox.github.io/pedway/
   app version with any data.
 * [docs/map-layers.md](docs/map-layers.md): map layers, the downtown base map,
   coordinate overlays and the self-contained build.
-* [docs/media-and-chat.md](docs/media-and-chat.md): plan for media, place
-  channels and scheduling (not built yet).
+* [docs/media-and-chat.md](docs/media-and-chat.md): media, place channels and
+  scheduling (media in map links is built; the rest is planned).
 
 ## Development
 

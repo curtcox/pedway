@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { blankTiles, open, openPin, menu } from './helpers.js';
+import { MEDIA_MAP } from './fixtures.js';
 
 test.beforeEach(({ page }) => blankTiles(page));
 // Without fades, popups are fully opaque when axe checks their contrast.
@@ -32,6 +33,19 @@ test('the layers panel, a pin popup and the pin editor have no WCAG A/AA problem
   await page.locator('.leaflet-popup .pin-edit').click();
   await expect(page.locator('#pin-dialog')).toBeVisible();
   await audit(page, '#pin-dialog');
+});
+
+test('a media popup has no WCAG A/AA problems', async ({ page }) => {
+  await open(page);
+  // Only the photo: on a phone the other markers can sit under the popup's close button,
+  // which axe counts as crowded touch targets though the popup covers them.
+  const doc = { ...MEDIA_MAP, map: { ...MEDIA_MAP.map, media: MEDIA_MAP.map.media.slice(0, 1) } };
+  await open(page, await page.evaluate(doc => pedway.urlState.build(doc).href, doc));
+  await page.evaluate(() => pedway.data.loaded);
+  await page.evaluate(() => pedway.media.open('m1'));
+  await expect(page.locator('.leaflet-popup .media-popup h3').last()).toHaveText("Photo at Macy's");
+  await page.waitForFunction(() => !pedway.map._panAnim?._inProgress && !pedway.map._animatingZoom);
+  await audit(page, '.leaflet-popup');
 });
 
 test('data popups have no WCAG A/AA problems', async ({ page }) => {

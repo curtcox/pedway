@@ -3,6 +3,7 @@ import { config, type, urlState } from './state.js';
 import { CHICAGO_BOUNDS, MIN_ZOOM, MAX_ZOOM, TILE_URL, TILE_ATTRIBUTION, LOOP_CENTER, DEFAULT_ZOOM } from './map-defaults.js';
 import { examples } from './examples.js';
 import { createPinLayer } from './pins.js';
+import { createMediaLayer } from './media-layer.js';
 import { createPinEditor } from './pin-editor.js';
 import { createShare } from './share.js';
 import { pinAt, pinLocation, inChicago, LIMITS, LAYERS, OVERLAYS, LEVELS, BASES } from './doc.js';
@@ -82,6 +83,10 @@ const readout = createReadout(L, map, { latlonFormat, corner: (lat, lon) => corn
 const data = createDataLayers(L, map, { tiles, overlays, readout,
   onChange: ({ layers, level, gps: offer, overlays: on, base }) => setLayers(layers, level, offer, on, base),
   onError: () => setStatus('Some map data could not be loaded. Pins still work.') });
+const media = createMediaLayer(L, map, data.groups.get('media'), {
+  placeName: async id => (await data.feature(id).catch(() => null))?.properties?.name ?? null,
+  onRemove: id => { map.closePopup(); setMedia(current.map.media.filter(item => item.id !== id)); },
+});
 const gps = createGps(L, map, { setStatus: (...args) => setStatus(...args), onDropPin: (lat, lon) => { gps.stop(); addPin(lat, lon); },
   accessPoints: () => data.features.get('access') });
 // Named places the search box can find without the network.
@@ -130,6 +135,11 @@ const findPin = id => current.map.pins.find(pin => pin.id === id);
 function setPins(list) {
   current = type.normalize({ ...current, src: title.value, map: { ...current.map, pins: list } });
   pins.render(current.map.pins);
+  changed();
+}
+function setMedia(list) {
+  current = type.normalize({ ...current, src: title.value, map: { ...current.map, media: list } });
+  media.render(current.map.media);
   changed();
 }
 // Layer, overlay and view choices go into the link and become this viewer's default for new maps.
@@ -192,6 +202,7 @@ function apply(doc) {
   title.value = current.src;
   document.title = current.src ? `${current.src} — Pedway Tools` : 'Pedway Tools — Chicago Pedway maps';
   pins.render(current.map.pins);
+  media.render(current.map.media);
   data.show(current.map);
   whenSettled(() => map.setView(current.map.view.c, current.map.view.z, { animate: false }));
   written = fingerprint(current);
@@ -297,7 +308,7 @@ try {
   shell.draftStatus.textContent = 'Library unavailable: ' + error.message;
 }
 
-const files = createFileActions({ urlState, getSnapshot: snapshot, getPins: () => current.map.pins, blankMap, setPins, setStatus,
+const files = createFileActions({ urlState, getSnapshot: snapshot, getPins: () => current.map.pins, getMedia: () => current.map.media, blankMap, setPins, setMedia, setStatus,
   // A file is a new map: unbind it from any library entry unless it matches a saved one.
   openDoc: doc => { openDoc(doc); void libraryPanel?.opened(current, { record: false }); },
   dropTarget: map.getContainer(),
@@ -319,6 +330,6 @@ menuButton('About', 'about-open', () => about.open());
 await navigate();
 
 // Exposed for browser tests and debugging.
-globalThis.pedway = { map, shell, urlState, snapshot, examples, pins, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
+globalThis.pedway = { map, shell, urlState, snapshot, examples, pins, media, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
 document.body.dataset.ready = 'true';
 document.documentElement.dataset.ready = 'true';

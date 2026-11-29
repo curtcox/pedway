@@ -1,7 +1,8 @@
 // Map files: the app's own JSON document, and GeoJSON for other mapping tools.
 // Pure functions, so they run under node:test as well as in the browser.
 import { encodeGeohash, decodeGeohash, GEOHASH_PATTERN } from './geo/geohash.js';
-import { ICONS, LIMITS, DEFAULT_PIN, inChicago, normalizePin, pinLocation, type } from './doc.js';
+import { ICONS, LIMITS, DEFAULT_PIN, inChicago, normalizePin, normalizeMediaItem, pinLocation, mediaLocation, type } from './doc.js';
+import { KIND_NAMES, mediaUrl } from './media.js';
 
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
 export const ACCEPT = '.json,.geojson,application/json,application/geo+json';
@@ -15,7 +16,19 @@ export function fileStem(title) {
   return stem || 'pedway-map';
 }
 
-/** Pins as GeoJSON points. The `pedway` foreign member lets this app reopen the whole map. */
+// A media item as a GeoJSON point: plain properties other tools can show, and the
+// whole item (less its location, which is the geometry) under pedwayMedia for this app.
+function mediaFeature(item) {
+  const [lat, lon] = mediaLocation(item), { at, id, ...rest } = item;
+  const properties = { name: KIND_NAMES[item.kind], description: item.text ?? '', time: item.time, geohash: at, pedwayMedia: rest };
+  const url = mediaUrl(item);
+  if (url) properties.url = url;
+  if (item.place) properties.place = item.place;
+  if (item.by?.name) properties.publisher = item.by.name;
+  return { type: 'Feature', id, geometry: { type: 'Point', coordinates: [round(lon, 6), round(lat, 6)] }, properties };
+}
+
+/** Pins and media as GeoJSON points. The `pedway` foreign member lets this app reopen the whole map. */
 export function toGeoJSON(doc) {
   const { view, level, base, layers, overlays, gps } = doc.map;
   return {
@@ -29,7 +42,7 @@ export function toGeoJSON(doc) {
         geometry: { type: 'Point', coordinates: [round(lon, 6), round(lat, 6)] },
         properties: { name: pin.label, description: pin.md, 'marker-color': pin.color, icon: pin.icon, geohash: pin.at },
       };
-    }),
+    }).concat(doc.map.media.map(mediaFeature)),
   };
 }
 
@@ -42,25 +55,36 @@ function colour(value) {
 }
 const firstText = (...values) => values.find(value => typeof value === 'string') ?? '';
 
-/** Reads points from any GeoJSON object. Returns the pins plus counts of what was left out. */
+/** Reads points from any GeoJSON object. Returns the pins and media items plus counts of what was left out. */
 export function fromGeoJSON(value) {
   const features = value?.type === 'FeatureCollection' ? value.features : value?.type === 'Feature' ? [value] : null;
   if (!Array.isArray(features)) throw new Error('This GeoJSON has no features.');
-  const skipped = { notPoint: 0, outside: 0, tooMany: 0 };
-  const pins = [], ids = new Set();
+  const skipped = { notPoint: 0, outside: 0, tooMany: 0, badMedia: 0 };
+  const pins = [], ids = new Set(), media = [], mediaIds = new Set();
   for (const feature of features) {
     const coordinates = feature?.geometry?.type === 'Point' ? feature.geometry.coordinates : null;
     if (!Array.isArray(coordinates) || !Number.isFinite(coordinates[0]) || !Number.isFinite(coordinates[1])) { skipped.notPoint++; continue; }
     const [lon, lat] = coordinates;
     if (!inChicago(lat, lon)) { skipped.outside++; continue; }
-    if (pins.length >= LIMITS.pins) { skipped.tooMany++; continue; }
     const props = plain(feature.properties) ? feature.properties : {};
     // Keep the exact geohash when it still matches the coordinates; otherwise encode them.
+    // (Exports write a cell's centre, so a coarse geohash, rounded on purpose, survives too.)
     let at = encodeGeohash(lat, lon, 9);
     if (typeof props.geohash === 'string' && GEOHASH_PATTERN.test(props.geohash) && props.geohash.length >= 5) {
       const cell = decodeGeohash(props.geohash);
       if (Math.abs(cell.lat - lat) < 0.0001 && Math.abs(cell.lon - lon) < 0.0001) at = props.geohash;
     }
+    if (plain(props.pedwayMedia)) {
+      if (media.length >= LIMITS.media) { skipped.tooMany++; continue; }
+      const id = String(feature.id ?? '');
+      try {
+        const item = normalizeMediaItem({ ...props.pedwayMedia, at,
+          id: ID.test(id) && id.length <= LIMITS.mediaId && !mediaIds.has(id) ? id : freshId(mediaIds) });
+        mediaIds.add(item.id); media.push(item);
+      } catch { skipped.badMedia++; }
+      continue;
+    }
+    if (pins.length >= LIMITS.pins) { skipped.tooMany++; continue; }
     const id = String(feature.id ?? '');
     const pin = normalizePin({
       id: /^[A-Za-z0-9_-]{1,16}$/.test(id) && !ids.has(id) ? id : 'tmp' + pins.length, at,
@@ -73,7 +97,26 @@ export function fromGeoJSON(value) {
   }
   const meta = plain(value.pedway) ? value.pedway : null;
   const title = firstText(meta?.title, value.name, value.title).slice(0, LIMITS.title);
-  return { title, meta, pins: renumber(pins), skipped };
+  return { title, meta, pins: renumber(pins), media, skipped };
+}
+const ID = /^[A-Za-z0-9_-]+$/;
+function freshId(taken) {
+  let n = taken.size + 1;
+  while (taken.has('m' + n)) n++;
+  return 'm' + n;
+}
+
+/** Adds imported media to an existing list. An item already on the map (same id and content) is not added twice. */
+export function mergeMedia(existing, incoming) {
+  const taken = new Set(existing.map(item => item.id)), same = new Set(existing.map(item => JSON.stringify(item)));
+  const added = [];
+  for (const item of incoming) {
+    if (same.has(JSON.stringify(item))) continue;
+    if (existing.length + added.length >= LIMITS.media) break;
+    const id = taken.has(item.id) ? freshId(taken) : item.id;
+    taken.add(id); added.push({ ...item, id });
+  }
+  return { media: [...existing, ...added], added: added.length, dropped: incoming.length - added.length - incoming.filter(item => same.has(JSON.stringify(item))).length };
 }
 
 // Temporary ids become the next free p1, p2, …
@@ -88,17 +131,17 @@ function renumber(pins, taken = new Set()) {
   });
 }
 
-/** A map document from imported GeoJSON. View and layers come from a Pedway export, or fit the pins. */
-export function geoJSONMap({ title, meta, pins }, base = {}) {
-  const fitted = { ...base, pins, ...(pins.length ? { view: { c: centre(pins), z: 16 } } : {}) };
+/** A map document from imported GeoJSON. View and layers come from a Pedway export, or fit the points. */
+export function geoJSONMap({ title, meta, pins, media = [] }, base = {}) {
+  const points = [...pins.map(pinLocation), ...media.map(mediaLocation)];
+  const fitted = { ...base, pins, media, ...(points.length ? { view: { c: centre(points), z: 16 } } : {}) };
   if (!meta) return type.normalize({ src: title, map: fitted });
-  const map = { ...base, pins };
+  const map = { ...base, pins, media };
   for (const key of ['view', 'level', 'base', 'layers', 'overlays', 'gps']) if (meta[key] !== undefined) map[key] = meta[key];
   // A damaged or edited `pedway` member never blocks the pins themselves.
   try { return type.normalize({ src: title, map }); } catch { return type.normalize({ src: title, map: fitted }); }
 }
-function centre(pins) {
-  const points = pins.map(pinLocation);
+function centre(points) {
   const lat = points.reduce((sum, [value]) => sum + value, 0) / points.length;
   const lon = points.reduce((sum, [, value]) => sum + value, 0) / points.length;
   return [lat, lon];
@@ -124,10 +167,11 @@ export function readMapFile(text, documents) {
 }
 
 /** One line describing what an import left out, or ''. */
-export function skippedNote({ notPoint = 0, outside = 0, tooMany = 0 } = {}) {
+export function skippedNote({ notPoint = 0, outside = 0, tooMany = 0, badMedia = 0 } = {}) {
   const parts = [];
   if (notPoint) parts.push(`${notPoint} feature${notPoint === 1 ? ' that is not a point' : 's that are not points'}`);
   if (outside) parts.push(`${outside} outside the Chicago area`);
-  if (tooMany) parts.push(`${tooMany} over the ${LIMITS.pins}-pin limit`);
+  if (tooMany) parts.push(`${tooMany} over the limit of ${LIMITS.pins} pins or ${LIMITS.media} media items`);
+  if (badMedia) parts.push(`${badMedia} media item${badMedia === 1 ? '' : 's'} this version cannot read`);
   return parts.length ? `Left out ${parts.join(', ')}.` : '';
 }

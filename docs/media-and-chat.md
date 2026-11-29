@@ -4,8 +4,8 @@ A plan for photos, audio, video and text chat tied to times and places on the
 map, published through HashBin and other shared links, carried live by SubEtha,
 and scheduled with cronly. Part of [PLAN.md](../PLAN.md).
 
-Status: plan only. Nothing here is built. Milestones are M (media in links),
-C (channels) and S (scheduling).
+Status: M1 (media in the map document) is built. The rest is a plan. Milestones
+are M (media in links), C (channels) and S (scheduling).
 
 ## Goals
 
@@ -57,9 +57,19 @@ One object, used in the map document (M) and as the body of a channel post (C):
 }
 ```
 
+As built in M1, an item holds `id`, `kind`, `src`, `w`, `h`, `dur`, `at`,
+`level`, `place`, `time`, `by` and `text`. `thumb` (M3) and `from` (C) arrive
+with their milestones; until then a link that has them is refused with "made with
+a newer version", like any unknown field.
+
 * `normalize()` treats it like a pin: unknown fields, places outside the Chicago
   box, bad types and oversized values are rejected. Limits: 200 items per map,
-  `text` 1,000 characters, `by.name` 80, URLs 2,000, an inline thumbnail 1.5 KiB.
+  an id of 32 characters, `text` 1,000 characters, `by.name` 80, URLs 2,000, an
+  inline thumbnail 1.5 KiB. `time` must carry its offset from UTC
+  (`-06:00` or `Z`), so an item's moment is never ambiguous; it is shown as
+  Chicago clock time. A `src` is a valid 256t CID or an http(s) URL with no user
+  name or password, and a `type`, when given, must fit the kind (`image/` for a
+  photo). Optional fields are left out when absent, to keep links short.
 * `place` uses the ids already in the data snapshot (Macy's is the building
   `w114824291`). If a snapshot loses the place, the item keeps its `at` and
   shows without a place name.
@@ -71,18 +81,31 @@ One object, used in the map document (M) and as the body of a channel post (C):
 
 ## M: media in shared links
 
-### M1. Media in the map document
+### M1. Media in the map document (built)
 
-* `map.media` (the array above) is added to the document in `src/doc.js`, with
-  defaults so older links stay valid, and `normalize()` rules and tests in
-  `tests/doc.test.js`. An older app opening a newer link already says "reload to
-  update".
-* Each item is a marker (camera, microphone, film or speech-bubble icon) with
-  clustering at low zooms, in a new **Media** layer in the layer registry
-  (`src/map-layers.js`) shown from zoom 15 like places, and drawn above pins.
+* `map.media` (the array above) is in the document (`src/doc.js`,
+  `normalizeMediaItem`), defaulting to `[]` so older links stay valid. Tests:
+  `tests/media.test.js`.
+* Each item is a marker with a camera, microphone, film, speech-bubble or link
+  icon (`src/media-layer.js`), in the **Photos, sound, video and notes** layer, on
+  by default, under a new *On this map* section of the Layers panel. Like pins,
+  markers show at every zoom and the *Streets only* view does not hide them.
+  Clustering waits until maps hold enough items to need it; the 200-item limit
+  keeps an unclustered map usable.
+* The popup gives the kind and place ("Photo at Macy's", the name looked up in
+  the data snapshot, buildings included), the time in Chicago, the level, the
+  publisher "as named in this map", the caption (sanitised markdown), size and
+  duration, an **Open …** link to the file in a new tab with the host it is on,
+  the location with **Copy** and **Open in…**, and **Remove from map**. Nothing
+  is loaded from the media's host until the viewer opens the link.
 * Export: the map file carries `media` as is. GeoJSON writes each item as a
-  point with `kind`, `time`, `place`, `by`, `text` and the media URL, so other
-  tools can read it; import reads those back.
+  point with `name` (its kind), `description`, `time`, `url`, `place`,
+  `publisher` and `geohash` for other tools, and the whole item under
+  `pedwayMedia`, which import reads back (keeping a coarse geohash). An item
+  this version cannot read is left out and counted, never turned into a pin.
+  Adding a GeoJSON file to a map skips items already on it.
+* There is no way yet to add media in the app (M2); items arrive in links,
+  map files and GeoJSON.
 * Link length: an item without an inline thumbnail is about 250 characters once
   compressed, so a map with dozens of items still fits in a link. Larger maps
   fall back to HashBin (the existing CID link) or a file, as maps with many pins

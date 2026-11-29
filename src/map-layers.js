@@ -8,6 +8,7 @@ export const LAYER_GROUPS = Object.freeze([
   { key: 'base', title: 'Base map' },
   { key: 'transit', title: 'Pedway and transit' },
   { key: 'places', title: 'Places' },
+  { key: 'map', title: 'On this map' },
   { key: 'coords', title: 'Coordinates' },
 ]);
 
@@ -31,7 +32,8 @@ export const POI_MIN_ZOOM = 15;
 const title = key => DATA_LAYERS.find(layer => layer.key === key).title;
 
 // source.kind: 'snapshot' is a file in the data snapshot (source.file names its
-// layer key; source.category picks one place category out of poi).
+// layer key; source.category picks one place category out of poi); 'document' is
+// drawn from the map document itself (source.field), by its own module.
 // default: whether the layer is on in a new map. streetHides: the "Streets only"
 // view hides it without switching it off.
 export const MAP_LAYERS = Object.freeze([
@@ -44,6 +46,8 @@ export const MAP_LAYERS = Object.freeze([
   { key: 'metra', group: 'transit', title: title('metra'), source: { kind: 'snapshot', file: 'metra' }, default: true },
   ...POI_CATEGORIES.map(category => ({ key: category.key, group: 'places', title: category.title, color: category.color,
     source: { kind: 'snapshot', file: 'poi', category: category.key }, default: category.key === 'restroom', minZoom: POI_MIN_ZOOM })),
+  // Photos, sounds, videos and notes the map holds (src/media-layer.js, docs/media-and-chat.md).
+  { key: 'media', group: 'map', title: 'Photos, sound, video and notes', source: { kind: 'document', field: 'media' }, default: true },
 ].map(Object.freeze));
 
 /** The layer keys a map document holds, with each one's default. */

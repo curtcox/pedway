@@ -1,6 +1,6 @@
 // Export the map as a file, and open map or GeoJSON files (picker or drag and drop).
 import { createDialog, element, download } from '../vendor/fragment-kit-v0.5.0/src/index.js';
-import { ACCEPT, MAX_FILE_BYTES, fileStem, toGeoJSON, readMapFile, geoJSONMap, mergePins, skippedNote } from './files.js';
+import { ACCEPT, MAX_FILE_BYTES, fileStem, toGeoJSON, readMapFile, geoJSONMap, mergePins, mergeMedia, skippedNote } from './files.js';
 
 /** A small modal choice. Resolves the chosen value, or null when dismissed. */
 export function choose({ title, message, choices, id }) {
@@ -20,7 +20,13 @@ export function choose({ title, message, choices, id }) {
   });
 }
 
-export function createFileActions({ urlState, getSnapshot, getPins, blankMap, openDoc, setPins, setStatus, onLibraryFile, dropTarget }) {
+const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+/** "3 pins and 2 media items", leaving out a kind there are none of. */
+function points(pins, media) {
+  return [pins && count(pins, 'pin'), media && count(media, 'media item')].filter(Boolean).join(' and ') || 'nothing';
+}
+
+export function createFileActions({ urlState, getSnapshot, getPins, getMedia, blankMap, openDoc, setPins, setMedia, setStatus, onLibraryFile, dropTarget }) {
   // Export ---------------------------------------------------------------
   const ui = createDialog('Export this map', { id: 'export-dialog' });
   const json = element('button', 'Map file (.json)', { type: 'button', id: 'export-json' });
@@ -28,7 +34,7 @@ export function createFileActions({ urlState, getSnapshot, getPins, blankMap, op
   const status = element('p', '', { role: 'status', id: 'export-status' });
   ui.body.append(
     element('p', 'A map file holds everything on this map and opens again here with Open file…'), json,
-    element('p', 'GeoJSON holds the pins as points with their labels and notes, for geojson.io, QGIS, uMap and other mapping tools. This app can open it again too.'), geojson,
+    element('p', 'GeoJSON holds the pins and media as points with their labels, notes and links, for geojson.io, QGIS, uMap and other mapping tools. This app can open it again too.'), geojson,
     status);
   json.onclick = () => {
     const doc = getSnapshot();
@@ -38,7 +44,7 @@ export function createFileActions({ urlState, getSnapshot, getPins, blankMap, op
   geojson.onclick = () => {
     const doc = getSnapshot();
     download(new Blob([JSON.stringify(toGeoJSON(doc), null, 2)], { type: 'application/geo+json' }), fileStem(doc.src) + '.geojson');
-    status.textContent = `Downloaded ${doc.map.pins.length} pin${doc.map.pins.length === 1 ? '' : 's'} as GeoJSON.`;
+    status.textContent = `Downloaded ${points(doc.map.pins.length, doc.map.media.length)} as GeoJSON.`;
   };
 
   // Open -----------------------------------------------------------------
@@ -53,20 +59,21 @@ export function createFileActions({ urlState, getSnapshot, getPins, blankMap, op
       if (result.kind === 'library') return onLibraryFile();
       if (result.kind === 'map') { openDoc(result.doc); return setStatus(`Opened ${file.name}.`); }
       const note = skippedNote(result.skipped);
-      if (!result.pins.length) return setStatus(`${file.name} has no points in the Chicago area. ${note}`.trim());
+      if (!result.pins.length && !result.media.length) return setStatus(`${file.name} has no points in the Chicago area. ${note}`.trim());
       if (!result.title) result.title = file.name.replace(/\.(geo)?json$/i, '').slice(0, 120);
-      const existing = getPins();
+      const existing = getPins(), existingMedia = getMedia();
       let action = 'new';
-      if (existing.length) {
-        const count = `${result.pins.length} pin${result.pins.length === 1 ? '' : 's'}`;
-        action = await choose({ title: 'Open GeoJSON', id: 'geojson-choice', message: `${file.name} has ${count}. Add them to this map, or open them as a new map?`,
-          choices: [{ label: `Add ${count} to this map`, value: 'add', id: 'geojson-add' }, { label: 'Open as a new map', value: 'new', id: 'geojson-new' }, { label: 'Cancel', value: null }] });
+      if (existing.length || existingMedia.length) {
+        const what = points(result.pins.length, result.media.length);
+        action = await choose({ title: 'Open GeoJSON', id: 'geojson-choice', message: `${file.name} has ${what}. Add them to this map, or open them as a new map?`,
+          choices: [{ label: `Add ${what} to this map`, value: 'add', id: 'geojson-add' }, { label: 'Open as a new map', value: 'new', id: 'geojson-new' }, { label: 'Cancel', value: null }] });
       }
       if (action === 'add') {
-        const merged = mergePins(existing, result.pins);
-        setPins(merged.pins);
-        const dropped = merged.dropped ? ` ${merged.dropped} did not fit under the pin limit.` : '';
-        setStatus(`Added ${result.pins.length - merged.dropped} pin${result.pins.length - merged.dropped === 1 ? '' : 's'} from ${file.name}.${dropped} ${note}`.trim());
+        const merged = mergePins(existing, result.pins), mergedMedia = mergeMedia(existingMedia, result.media);
+        if (result.pins.length) setPins(merged.pins);
+        if (mergedMedia.added) setMedia(mergedMedia.media);
+        const dropped = merged.dropped + mergedMedia.dropped ? ` ${merged.dropped + mergedMedia.dropped} did not fit under the limits.` : '';
+        setStatus(`Added ${points(result.pins.length - merged.dropped, mergedMedia.added)} from ${file.name}.${dropped} ${note}`.trim());
       } else if (action === 'new') {
         openDoc(geoJSONMap(result, blankMap().map));
         setStatus(`Opened ${file.name}. ${note}`.trim());

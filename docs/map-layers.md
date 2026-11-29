@@ -33,9 +33,11 @@ snapshot store described in [data-history.md](data-history.md).
 (which hold the document's `LAYERS` equal to the registry's `LAYER_DEFAULTS`):
 
 * `LAYER_GROUPS`, the Layers panel's sections: *Base map*, *Pedway and transit*,
-  *Places*, *Coordinates*.
+  *Places*, *On this map*, *Coordinates*.
 * `MAP_LAYERS`, each with `key`, `group`, `title`, `source` (`snapshot`, naming a
-  data file and, for places, a category), `default`, and optionally `pane`,
+  data file and, for places, a category; or `document`, naming a field of the map
+  document that its own module draws, as `src/media-layer.js` draws `media`),
+  `default`, and optionally `pane`,
   `minZoom` (places appear from zoom 15) and `streetHides` (hidden by the
   *Streets only* view without being switched off).
 * `BASE_MODES` and `OVERLAYS` (below).
