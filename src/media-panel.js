@@ -6,7 +6,7 @@ import { MEDIA_KINDS, FILTER_RADII } from './doc.js';
 import { encodeGeohash } from './geo/geohash.js';
 import { KIND_NAMES, formatTime, fromChicagoWall, toChicagoWall, publisherName } from './media.js';
 import { filterMedia, matches, publisherKey, timeRange } from './media-filter.js';
-import { MEDIA_ICONS } from './media-layer.js';
+import { MEDIA_ICONS } from './media-view.js';
 
 const PHONE = '(max-width: 767px)';
 const RADII = [100, 250, 500, 1000, 2000].filter(r => r >= FILTER_RADII.min && r <= FILTER_RADII.max);

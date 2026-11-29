@@ -22,8 +22,9 @@ Live site: https://curtcox.github.io/pedway/
 * [docs/map-layers.md](docs/map-layers.md): map layers, the downtown base map,
   coordinate overlays and the self-contained build.
 * [docs/media-and-chat.md](docs/media-and-chat.md): media, place channels and
-  scheduling (media in map links, link cards, filtering and publishing files to HashBin are built,
-  publishing waiting for Pedway's HashBin client ID; the rest is planned).
+  scheduling (media in maps is built: adding, link cards, filtering, the viewer
+  and publishing to HashBin, which waits for Pedway's HashBin client ID;
+  channels and scheduling are planned).
 
 ## Development
 

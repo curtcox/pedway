@@ -63,6 +63,18 @@ test('the Media panel and its filters have no WCAG A/AA problems', async ({ page
   await audit(page, '.media-panel-control');
 });
 
+test('the media viewer has no WCAG A/AA problems', async ({ page }) => {
+  await open(page);
+  await open(page, await page.evaluate(doc => pedway.urlState.build(doc).href, MEDIA_MAP));
+  await page.evaluate(() => pedway.data.loaded);
+  await page.evaluate(() => pedway.viewer.open(pedway.snapshot().map.media, 'm1'));
+  await expect(page.locator('#media-viewer h2')).toHaveText("Photo at Macy's");
+  await audit(page, '#media-viewer');
+  await page.locator('#media-viewer-next').click();
+  await expect(page.locator('#media-viewer h2')).toHaveText('Note');
+  await audit(page, '#media-viewer');
+});
+
 test('the Add media dialog has no WCAG A/AA problems at either step', async ({ page }) => {
   await open(page);
   await page.evaluate(() => pedway.data.loaded);

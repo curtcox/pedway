@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { blankTiles, open, build, snapshot, popup, openAddMedia, menu } from './helpers.js';
+import { blankTiles, open, build, snapshot, written, popup, openAddMedia, menu } from './helpers.js';
 
 // Pedway has no HashBin client ID yet, so these tests give the app one, and stand in for
 // HashBin's publish window: it takes the bytes from the app, as HashBin does, and the test
@@ -119,6 +119,10 @@ test.describe('publishing', () => {
 
   test('when HashBin answers by redirect, the map comes back and the file is marked as published', async ({ page }) => {
     const item = await addPhoto(page);
+    // A real redirect loads the page afresh. Here the page stays, so first let its debounced
+    // link write land: one still pending could replace the fragment the test goes to.
+    await page.evaluate(() => { pedway.map.closePopup(); });
+    await written(page);
     const map = await snapshot(page);
     // What the SDK keeps for a redirect, and the address HashBin sends the viewer back to.
     const href = await page.evaluate(async ({ item, map, clientId }) => {
@@ -128,7 +132,6 @@ test.describe('publishing', () => {
       const bytes = encode64(new Uint8Array(await blob.arrayBuffer()));
       createStorage({ prefix: 'pedway', kind: 'sessionStorage' }).setItem(`hashbin:publish:${clientId}:s1`,
         JSON.stringify({ bytes, clientState: { kind: 'media', cid: item.src.cid, snapshot: map }, createdAt: Date.now() }));
-      pedway.map.closePopup();
       return `./#hashbin_publish=s1&cid=${item.src.cid}`;
     }, { item, map, clientId: CLIENT_ID });
     await open(page, href);

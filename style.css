@@ -21,7 +21,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .media-popup p { margin: 0 0 4px; }
 .media-details, .media-by { font-size: .85rem; color: var(--fk-muted, #555); }
 .media-text { max-width: 260px; max-height: 200px; overflow: auto; }
-.media-remove { margin-top: 6px; }
+.media-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .swatch-media { width: 10px; height: 10px; border-radius: 3px; background: #0f766e; }
 .pin-note { margin: 0; max-width: 260px; max-height: 240px; overflow: auto; }
 #share-link { width: 100%; box-sizing: border-box; font: 12px/1.4 ui-monospace, monospace; word-break: break-all; }
@@ -231,3 +231,18 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 @media (max-width: 767px) {
   .media-panel { position: absolute; z-index: 1100; left: 0; right: 0; bottom: 0; max-height: 60%; border-left: 0; border-top: 1px solid var(--fk-border, #ccc); border-radius: 12px 12px 0 0; box-shadow: 0 -4px 16px rgb(0 0 0 / .25); }
 }
+
+/* The media viewer (src/media-viewer.js). */
+#media-viewer { width: min(860px, calc(100% - 24px)); }
+.media-viewer-body { display: grid; gap: 10px; }
+.media-viewer-stage { display: grid; gap: 6px; justify-items: center; touch-action: pan-y; }
+.media-viewer-stage .media-slot { width: 100%; }
+.media-viewer-stage .media-local img, .media-viewer-stage .media-remote img, .media-viewer-stage .media-local video, .media-viewer-stage .media-remote video { max-height: min(60dvh, 640px); max-width: 100%; margin: 0 auto; }
+.media-viewer-stage .media-card { width: 100%; box-sizing: border-box; }
+.media-viewer-note { width: 100%; font-size: 1.1rem; overflow-wrap: anywhere; }
+.media-viewer-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.media-viewer-nav[hidden] { display: none; }
+.media-viewer-position { margin: 0; color: var(--fk-muted, #555); }
+.media-viewer-info p { margin: 0 0 4px; }
+.media-viewer-info .media-text { max-height: none; max-width: none; }
+#media-viewer-map { margin-top: 8px; }

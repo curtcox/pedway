@@ -6,6 +6,7 @@ import { createPinLayer } from './pins.js';
 import { createMediaLayer, autoLoadControl } from './media-layer.js';
 import { createMediaEditor } from './media-editor.js';
 import { createMediaPanel } from './media-panel.js';
+import { createMediaViewer } from './media-viewer.js';
 import { filterMedia, isFiltering, matches } from './media-filter.js';
 import { openMediaStore } from './media-store.js';
 import { createMediaPublisher, fetchMediaFile, autoLoadable } from './hashbin-media.js';
@@ -97,21 +98,31 @@ const mediaStore = openMediaStore().catch(() => null);
 const store = new HashBinStore({ config, type });
 // Publishing needs Pedway's HashBin client ID (PLAN §8); until then files stay local.
 const publisher = createMediaPublisher({ hashbin: store, store: mediaStore, enabled: Boolean(config.hashbinClientId) && !SELF_CONTAINED });
-const media = createMediaLayer(L, map, data.groups.get('media'), {
-  placeName: async id => (await data.feature(id).catch(() => null))?.properties?.name ?? null,
-  onRemove: id => { map.closePopup(); setMedia(current.map.media.filter(item => item.id !== id)); },
+// How media files are found, loaded and published, for popups and the viewer alike.
+const mediaFiles = {
   localFile: async cid => (await mediaStore)?.file(cid) ?? null,
   fetchFile: SELF_CONTAINED ? null : fetchMediaFile, autoLoad: item => autoLoadable(item) ? getAutoLoad() : 'never',
+  asked: { answer: null },   // Ask each time's answer, for as long as this page is open
   publisher, onPublish: (item, blob) => publisher.publish(item, blob, snapshot()),
+};
+const mediaPlaceName = async id => (await data.feature(id).catch(() => null))?.properties?.name ?? null;
+const media = createMediaLayer(L, map, data.groups.get('media'), {
+  placeName: mediaPlaceName, files: mediaFiles,
+  onRemove: id => { map.closePopup(); setMedia(current.map.media.filter(item => item.id !== id)); },
+  onView: id => viewer.open(viewable(), id),
 });
 const mediaPanel = createMediaPanel(L, map, { container: document.getElementById('app'),
-  placeName: async id => (await data.feature(id).catch(() => null))?.properties?.name ?? null,
+  placeName: mediaPlaceName,
   mapCentre: () => { const { lat, lng } = map.getCenter(); return [lat, lng]; },
   onFilter: filter => setFilter(filter),
-  onPick: id => {
-    if (!current.map.layers.media) setLayers({ ...current.map.layers, media: true }, current.map.level);
-    whenSettled(() => { map.setView(media.location(id), Math.max(map.getZoom(), 17), motion); media.open(id); });
-  } });
+  onPick: id => showMediaOnMap(id) });
+// The viewer steps through the items the map shows, in the filter's order (oldest first).
+const viewable = () => filterMedia(current.map.media, current.map.filter ?? {}, { inView: null });
+const viewer = createMediaViewer({ placeName: mediaPlaceName, files: mediaFiles, onShowOnMap: id => showMediaOnMap(id) });
+function showMediaOnMap(id) {
+  if (!current.map.layers.media) setLayers({ ...current.map.layers, media: true }, current.map.level);
+  whenSettled(() => { map.setView(media.location(id), Math.max(map.getZoom(), 17), motion); media.open(id); });
+}
 const gps = createGps(L, map, { setStatus: (...args) => setStatus(...args), onDropPin: (lat, lon) => { gps.stop(); addPin(lat, lon); },
   accessPoints: () => data.features.get('access') });
 // Named places the search box can find without the network.
@@ -395,6 +406,6 @@ menuButton('About', 'about-open', () => about.open());
 await navigate();
 
 // Exposed for browser tests and debugging.
-globalThis.pedway = { map, shell, urlState, snapshot, examples, pins, media, mediaPanel, mediaStore, mediaEditor, publisher, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
+globalThis.pedway = { map, shell, urlState, snapshot, examples, pins, media, mediaPanel, viewer, mediaStore, mediaEditor, publisher, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
 document.body.dataset.ready = 'true';
 document.documentElement.dataset.ready = 'true';

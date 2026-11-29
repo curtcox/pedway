@@ -6,7 +6,8 @@ and scheduled with cronly. Part of [PLAN.md](../PLAN.md).
 
 Status: M1 (media in the map document), M2 (adding media), M3 (publishing to
 HashBin, switched off until Pedway has its client ID), M4 (other shared
-links) and M5 (filtering) are built. The rest is a plan. Milestones
+links), M5 (filtering) and M6 (viewing) are built: M is done. Channels (C)
+and scheduling (S) are a plan. Milestones
 are M (media in links), C (channels) and S (scheduling).
 
 ## Goals
@@ -279,13 +280,27 @@ under Layers: a column beside the map, a sheet over its lower part on phones.
   is on.
 * An item added while the filter would hide it clears the filter, and says so.
 
-### M6. Viewing
+### M6. Viewing (built)
 
-A viewer dialog with the photo, an audio or video player with captions where
-the file has them, the time in Chicago time, the place, the publisher, the
-caption (rendered by the existing sanitised markdown), **Open in…** and
-**Previous / Next** in filter order. Swipe on phones. Keyboard and screen
-reader support are covered by the axe suite.
+**View**, in every media popup, opens the viewer (`src/media-viewer.js`): a
+dialog with the item as large as fits, its time in Chicago time, place, level,
+publisher, caption (sanitised markdown), location with **Copy** and **Open in…**,
+and **Show on map**, which closes it and opens the item's popup.
+
+* What shows of the file is the same as in the popup, from code they share
+  (`src/media-view.js`): this browser's own copy, or a HashBin file on **Show
+  here** or by the viewer's setting, checked against its CID, or a card for any
+  other link. A note's text is the item itself. Audio and video use the
+  browser's own player, so captions carried in the file show where the browser
+  supports them; the app adds none.
+* **Previous** and **Next** step through the items the map shows, in the
+  filter's order (oldest first), with "2 of 5". The current view does not
+  narrow it: the viewer goes through everything the filter lets onto the map.
+  The arrow keys do the same unless a control that uses them has focus, and a
+  sideways swipe across the picture does on phones (a mostly vertical one
+  scrolls).
+* Escape or **Close** returns focus to the popup's **View** button. axe checks
+  the viewer on a photo and on a note.
 
 ## C: place and topic channels on SubEtha
 

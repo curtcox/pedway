@@ -97,6 +97,7 @@ src/
   pins.js, pin-editor.js     pin markers and the edit dialog
   media.js, media-layer.js   media items in words (times, sizes, links) and their markers
   media-filter.js, media-panel.js   which items a filter matches, and the Media panel
+  media-view.js, media-viewer.js    what shows of an item's file (popup and viewer), and the viewer
   media-editor.js            the Add media dialog
   media-input.js             EXIF, video location check, kinds of files and links, nearby places
   media-capture.js           photo re-saving and sound/video recording
@@ -177,7 +178,8 @@ published file into the popup, checked against the CID the map names, or set
 **Load media automatically** in the Layers panel. Other links show as cards that
 name the site or host and open in a new tab. The **Media** panel lists a map's
 items and filters them by kind, time, place, level and publisher; the filter
-travels in the link. Live channels are planned: [docs/media-and-chat.md](docs/media-and-chat.md).
+travels in the link. **View** in a popup opens an item larger, with Previous and
+Next through what the filter shows. Live channels are planned: [docs/media-and-chat.md](docs/media-and-chat.md).
 
 ### Locations
 
@@ -389,6 +391,6 @@ used. Snapshots, schemas and refreshes are described in
    places in shared links, place and topic channels on SubEtha, scheduled posts
    and reminders on cronly. M1 (media in the map document), M2 (adding media) and
    M3 (publishing to HashBin) are built; M3 switches on with the client ID
-   (item 1). Other shared links (M4) and filtering (M5) are built too. The
-   media viewer (M6) is next. See
+   (item 1). Other shared links (M4), filtering (M5) and the viewer (M6) are
+   built too, which finishes M. Channels (C) are next. See
    [docs/media-and-chat.md](docs/media-and-chat.md).
