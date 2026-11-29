@@ -1,7 +1,7 @@
 // Draws a map document's pins as draggable markers with markdown popups.
 import { element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
 import { pinLocation, inChicago } from './doc.js';
-import { renderMarkdown } from './markdown.js';
+import { renderRich } from './mentions.js';
 import { locationView } from './location-view.js';
 import { externalLinks } from './external.js';
 
@@ -17,7 +17,7 @@ function icon(L, pin) {
 function popup(pin, onEdit) {
   const body = element('div', null, { className: 'pin-popup', 'data-pin': pin.id });
   body.append(element('h3', pin.label || 'Pin'));
-  if (pin.md) { const note = element('div', null, { className: 'pin-note' }); note.append(renderMarkdown(pin.md)); body.append(note); }
+  if (pin.md) { const note = element('div', null, { className: 'pin-note' }); note.append(renderRich(pin.md)); body.append(note); }
   body.append(locationView(...pinLocation(pin)), externalLinks(...pinLocation(pin), pin.label));
   const edit = element('button', 'Edit', { type: 'button', className: 'pin-edit' });
   edit.onclick = () => onEdit(pin.id);

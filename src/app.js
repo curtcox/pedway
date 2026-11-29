@@ -7,9 +7,14 @@ import { createMediaLayer, autoLoadControl } from './media-layer.js';
 import { createMediaEditor } from './media-editor.js';
 import { createMediaPanel } from './media-panel.js';
 import { createMediaViewer } from './media-viewer.js';
-import { createChannelView } from './channel-view.js';
+import { createChannelView, setupView } from './channel-view.js';
 import { createDbaFrame } from './dba-frame.js';
-import { placeChannel } from './channels.js';
+import { placeChannel, parseChannel, parseShareFragment, channelLabel } from './channels.js';
+import { createProfiles } from './profiles.js';
+import { createPersonView } from './person-view.js';
+import { createChannelList } from './channel-list.js';
+import { setMentionHandlers } from './mentions.js';
+import { locateChannel, channelSuggestions, personSuggestions } from './channel-places.js';
 import { openChannelStore } from './channel-store.js';
 import { createPostLayer } from './post-layer.js';
 import { filterMedia, isFiltering, matches } from './media-filter.js';
@@ -28,7 +33,7 @@ import { createGps } from './gps.js';
 import { createSearch } from './search.js';
 import { locationView } from './location-view.js';
 import { externalLinks } from './external.js';
-import { getLayerDefaults, setLayerDefaults, getFormat, getAutoLoad, getFollows, setFollows } from './viewer-settings.js';
+import { getLayerDefaults, setLayerDefaults, getFormat, getAutoLoad, getFollows, setFollows, getChannels, getHandle } from './viewer-settings.js';
 import { createFileActions } from './file-actions.js';
 import { startOffline } from './offline.js';
 import { createAbout } from './about.js';
@@ -99,6 +104,7 @@ const data = createDataLayers(L, map, { tiles, overlays, readout,
   panelExtras: SELF_CONTAINED ? {} : { media: autoLoadControl() },
   // Channels need SubEtha, so a self-contained copy has none.
   onChannel: SELF_CONTAINED ? null : place => { map.closePopup(); channels.open({ ...place, channel: placeChannel(place.place) }); } });
+const mapCentre = () => { const { lat, lng } = map.getCenter(); return [lat, lng]; };
 // Files added here are kept in this browser. It opens in the background, so the map
 // never waits for it; it resolves null where it cannot open.
 const mediaStore = openMediaStore().catch(() => null);
@@ -148,11 +154,49 @@ function showOutbox({ waiting, failed }) {
   const parts = [waiting && `${waiting} post${waiting === 1 ? '' : 's'} waiting to send`, failed && `${failed} not sent`].filter(Boolean);
   outboxStatus.replaceChildren(`${parts.join(', ')} `, send);
 }
+// Profiles (C2): what the people this viewer follows post to and follow.
+const profiles = SELF_CONTAINED ? null : createProfiles({ store: channelStore });
+// Follows, mutes and followed channels changed somewhere: everything that shows them follows,
+// and the profile is sent again if its channels changed (from a click, so it can connect).
+function channelSettings({ from = null } = {}) {
+  posts?.refilter();
+  if (from !== 'channel') channels?.refresh();
+  channelList?.refresh();
+  void posts?.refreshFollowed();
+  if (from !== 'channel') void channels?.publishProfile({ click: Boolean(getHandle()) }).catch(() => {});
+}
 const channels = SELF_CONTAINED ? null : createChannelView({ createFrame: createDbaFrame, store: channelStore, onOutbox: showOutbox, files: mediaFiles,
   // Puts the people this viewer follows into the map, for whoever opens its link.
   onSuggest: handles => { current = type.normalize({ ...current, src: title.value, map: { ...current.map, follow: handles } }); changed(); },
   onSave: item => savePost(item),
-  onKept: envelopes => posts.add(envelopes), onSettings: () => posts?.refilter() });
+  onKept: envelopes => posts.add(envelopes), onSettings: () => channelSettings({ from: 'channel' }),
+  onProfile: value => channelList?.profileStatus(value), onSentProfile: (handle, envelope) => profiles.sent(handle, envelope),
+  complete: async (kind, query, place) => {
+    if (kind === 'person') return personSuggestions(query, [...getFollows(), ...(posts?.items() ?? []).map(item => item.by?.handle).filter(Boolean)]);
+    const followed = getChannels();
+    const names = new Map(await Promise.all(followed.map(async channel => [channel, await channelName(channel)])));
+    return channelSuggestions(query, { features: await data.places(), near: place?.lat != null ? [place.lat, place.lon] : mapCentre(), followed, names });
+  } });
+// Where a channel is and what it is called, from the map's data.
+const channelName = async channel => (await locateChannel(channel, id => data.feature(id).catch(() => null)).catch(() => null))?.name ?? null;
+const locate = async channel => { const found = await locateChannel(channel, id => data.feature(id).catch(() => null)); return found ? [found.lat, found.lon] : null; };
+/** Opens any channel by name: a place's (named from the data), an area's or a topic's. move: centre the map on it. */
+async function openChannel(channel, { move = false } = {}) {
+  const parsed = parseChannel(channel);
+  if (!parsed || !channels) return;
+  await data.loaded.catch(() => {});
+  const found = await locateChannel(channel, id => data.feature(id).catch(() => null)).catch(() => null);
+  const [lat, lon] = found ? [found.lat, found.lon] : mapCentre();
+  const title = parsed.kind === 'topic' ? channelLabel(channel) : found?.name ?? (parsed.kind === 'area' ? `Area ${parsed.key}` : channelLabel(channel).slice(1));
+  personView?.close(); channelList?.close(); map.closePopup();
+  if (move && found) whenSettled(() => map.setView([lat, lon], Math.max(map.getZoom(), 17), { animate: false }));
+  channels.open({ channel, title, place: parsed.kind === 'place' ? parsed.key : null, lat, lon });
+}
+const personView = SELF_CONTAINED ? null : createPersonView({ profiles, onSettings: () => channelSettings() });
+const channelList = SELF_CONTAINED ? null : createChannelList({ onOpen: channel => openChannel(channel), nameOf: channelName,
+  publish: () => channels.publishProfile({ click: true, force: true }), setupView, onSettings: () => channelSettings() });
+// @people and #channels in any text open here; elsewhere they are ordinary links.
+if (!SELF_CONTAINED) setMentionHandlers({ person: handle => { channelList.close(); personView.open(handle); }, channel: channel => void openChannel(channel), name: channelName });
 function savePost(item) {
   if (current.map.media.some(value => value.id === item.id)) return false;
   if (current.map.media.length >= LIMITS.media) { setStatus(`A map can have at most ${LIMITS.media} media items.`); return false; }
@@ -161,7 +205,7 @@ function savePost(item) {
 }
 // Channel posts from the people this viewer follows, on the map beside its own media (C3).
 const posts = SELF_CONTAINED ? null : createPostLayer(L, map, data.groups.get('posts'), {
-  store: channelStore, placeName: mediaPlaceName, files: mediaFiles, onSave: item => savePost(item),
+  store: channelStore, placeName: mediaPlaceName, files: mediaFiles, onSave: item => savePost(item), profiles, locate,
   onView: id => viewer.open(viewable(), id), onChannel: place => channels.open(place), onChange: () => showMedia() });
 const viewer = createMediaViewer({ placeName: mediaPlaceName, files: mediaFiles, isPost, onShowOnMap: id => showMediaOnMap(id) });
 function showMediaOnMap(id) {
@@ -311,7 +355,9 @@ document.addEventListener('keydown', event => { if (event.key === 'Escape' && pl
 function whenSettled(work) { if (map._animatingZoom) map.once('zoomend', work); else work(); }
 function recenter() { whenSettled(() => map.setView(LOOP_CENTER, DEFAULT_ZOOM, motion)); }
 
+let applied = false;
 function apply(doc) {
+  applied = true;
   current = type.normalize(doc);
   title.value = current.src;
   document.title = current.src ? `${current.src} — Pedway Tools` : 'Pedway Tools — Chicago Pedway maps';
@@ -338,6 +384,18 @@ title.addEventListener('input', changed);
 async function navigate(href = location.href) {
   const revision = ++loadRevision; urlState.cancel(); setStatus(''); libraryPanel?.cancelLoad();
   try {
+    // A link that shares people and channels (C2) opens them over the map already here.
+    const shared = parseShareFragment(new URL(href).hash);
+    if (shared) {
+      if (!channels) throw new Error('This copy of Pedway Tools contacts no other server, so it has no channels. Open the link on curtcox.github.io/pedway instead.');
+      if (!applied) apply(blankMap());
+      history.replaceState(null, '', urlState.build(snapshot()).href);
+      lastNavigationEvent = location.href;
+      if (shared.people.length === 1 && !shared.channels.length && !shared.title) personView.open(shared.people[0]);
+      else if (shared.channels.length === 1 && !shared.people.length && !shared.title) await openChannel(shared.channels[0].channel, { move: true });
+      else channelList.open(shared);
+      return;
+    }
     const intent = urlState.parse(href);
     let doc, published = null;
     if (intent.kind === 'source') doc = intent.doc;
@@ -458,6 +516,7 @@ void data.loaded.then(() => {
   // Corner labels and the nearest corner need the intersections data.
   overlays.redraw('grid'); readout.update();
 });
+if (channelList) menuButton('Channels', 'channels-open', () => channelList.open());
 menuButton('About', 'about-open', () => about.open());
 await navigate();
 
@@ -469,12 +528,18 @@ if (posts) {
     clearTimeout(refreshing);
     refreshing = setTimeout(() => { if (current.map.layers.posts) void posts.refreshInView(); }, 1000);
   };
-  void posts.load().then(refresh);
+  // The profiles of the people followed say which channels they post to (C2).
+  void posts.load().then(async () => {
+    refresh();
+    await profiles.readAll(getFollows());
+    await posts.refreshFollowed();
+    refresh();
+  });
   map.on('moveend', refresh);
   addEventListener('online', refresh);
 }
 
 // Exposed for browser tests and debugging.
-globalThis.pedway = { map, shell, urlState, snapshot, examples, pins, media, posts, mediaPanel, viewer, channels, mediaStore, mediaEditor, publisher, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
+globalThis.pedway = { map, shell, urlState, snapshot, examples, pins, media, posts, mediaPanel, viewer, channels, profiles, personView, channelList, mediaStore, mediaEditor, publisher, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
 document.body.dataset.ready = 'true';
 document.documentElement.dataset.ready = 'true';

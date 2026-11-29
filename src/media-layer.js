@@ -3,7 +3,7 @@
 import { element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
 import { mediaLocation } from './doc.js';
 import { KIND_NAMES, mediaUrl, mediaTitle, publisherName, formatTime } from './media.js';
-import { renderMarkdown } from './markdown.js';
+import { renderRich } from './mentions.js';
 import { locationView } from './location-view.js';
 import { externalLinks } from './external.js';
 import { MEDIA_ICONS, fileCard, showFile } from './media-view.js';
@@ -32,7 +32,7 @@ function popup(item, { placeName, onRemove, onView, files, view, verified, actio
   if (by) body.append(element('p', byLine(item, verified), { className: 'media-by' }));
   if (item.text) {
     const note = element('div', null, { className: 'media-text' });
-    note.append(renderMarkdown(item.text));
+    note.append(renderRich(item.text));
     body.append(note);
   }
   const card = mediaUrl(item) ? fileCard(item) : null;

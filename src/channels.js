@@ -18,9 +18,9 @@ const PREFIX = `${NAMESPACE}_`;
 // The longest slug that still fits SubEtha's 64-character topic names.
 const SLUG_MAX = 64 - PREFIX.length - 2;
 
-/** 'Lost & Found!' → 'lost-found'. */
+/** 'Lost & Found!' → 'lost-found'; "Macy's" → 'macys'. */
 export function slugify(text) {
-  return String(text).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '')
+  return String(text).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/['’]/g, '')
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, SLUG_MAX).replace(/-+$/, '');
 }
 
@@ -47,10 +47,16 @@ export function parseTopic(topic) {
   if (!match || !match[2].startsWith(PREFIX)) return null;
   const handle = match[1], channel = match[2].slice(PREFIX.length);
   if (channel === PROFILE || channel === REMINDERS) return { handle, channel, kind: channel, key: null };
-  const [, kind, key] = /^([pgt])-(.+)$/.exec(channel) ?? [];
-  if (kind === 'p' && OSM_ID.test(key)) return { handle, channel, kind: 'place', key };
-  if (kind === 'g' && GEOHASH7.test(key)) return { handle, channel, kind: 'area', key };
-  if (kind === 't' && key === slugify(key)) return { handle, channel, kind: 'topic', key };
+  const parsed = parseChannel(channel);
+  return parsed ? { handle, channel, ...parsed } : null;
+}
+
+/** 'p-w114824291' → { kind: 'place', key: 'w114824291' }; 'area' and 'topic' likewise. Null otherwise. */
+export function parseChannel(channel) {
+  const [, kind, key] = /^([pgt])-(.+)$/.exec(String(channel)) ?? [];
+  if (kind === 'p' && OSM_ID.test(key)) return { kind: 'place', key };
+  if (kind === 'g' && GEOHASH7.test(key)) return { kind: 'area', key };
+  if (kind === 't' && key.length <= SLUG_MAX && key === slugify(key)) return { kind: 'topic', key };
   return null;
 }
 
@@ -113,3 +119,124 @@ export function decodePost(envelope) {
 
 /** "Alice (@alice)": a post's publisher, whose handle SubEtha vouches for. */
 export const postAuthor = post => publisherName(post.item.by);
+
+// Mentions and links (C2). A person is @alice. A channel is #lost-and-found (a topic), or a
+// readable word and the place's id, #macys~w114824291, or #area~g-dp3wmbx for an area: the
+// word keeps text readable and the id keeps it pointing at exactly one place.
+const PLACE_REF = '(?:g-[0-9b-hjkmnp-z]{7}|[nwr][1-9][0-9]{0,12})';
+const WORD = `[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:~${PLACE_REF})?`;
+const HANDLE_TEXT = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?';
+const MENTION = new RegExp(`(^|[^A-Za-z0-9_@#&/.~-])(?:@(${HANDLE_TEXT})|#(${WORD}))(?![A-Za-z0-9_~@-])`, 'g');
+export const MAX_SHARED = Object.freeze({ people: 50, channels: 100 });
+
+/** How a channel is written after '#': lost-and-found, macys~w114824291 or area~g-dp3wmbx. */
+export function channelWord(channel, name = null) {
+  const parsed = parseChannel(channel);
+  if (!parsed) throw new Error(`Not a channel: ${channel}`);
+  if (parsed.kind === 'topic') return parsed.key;
+  const slug = slugify(name ?? '').slice(0, 40).replace(/-+$/, '') || parsed.kind;
+  return `${slug}~${parsed.kind === 'place' ? parsed.key : channel}`;
+}
+
+/** 'macys~w114824291' → { channel: 'p-w114824291', word: 'macys' }; null when it names no channel. */
+export function parseChannelWord(text) {
+  const match = new RegExp(`^(${'[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?'})(?:~(${PLACE_REF}))?$`).exec(String(text));
+  if (!match) return null;
+  const word = slugify(match[1]);
+  if (match[2]) return { channel: match[2].startsWith('g-') ? match[2] : `p-${match[2]}`, word };
+  // A topic needs a letter, so "#1" in a sentence is not one.
+  if (!word || !/[a-z]/.test(word) || word.length > SLUG_MAX) return null;
+  return { channel: `t-${word}`, word };
+}
+
+/**
+ * Text split around its mentions: { text } for plain runs, { text, handle } for @alice and
+ * { text, channel, word } for a #channel.
+ */
+export function parseMentions(text) {
+  const source = String(text ?? ''), parts = [];
+  let last = 0;
+  for (const match of source.matchAll(MENTION)) {
+    const start = match.index + match[1].length, whole = match[0].slice(match[1].length);
+    let part = null;
+    if (match[2]) { const handle = match[2].toLowerCase(); if (HANDLE.test(handle)) part = { text: whole, handle }; }
+    else { const found = parseChannelWord(match[3]); if (found) part = { text: whole, ...found }; }
+    if (!part) continue;
+    if (start > last) parts.push({ text: source.slice(last, start) });
+    parts.push(part);
+    last = start + whole.length;
+  }
+  if (last < source.length) parts.push({ text: source.slice(last) });
+  return parts;
+}
+
+/**
+ * The fragment of a link that shares people and channels: '#@alice' for one person, else
+ * '#channels=lost-and-found,macys~w114824291&people=alice,bob&title=Pedway%20regulars'.
+ * channels: [{ channel, name }] (name words a place's channel) or channel names.
+ */
+export function shareFragment({ people = [], channels = [], title = '' } = {}) {
+  const handles = [...new Set(people)].filter(handle => HANDLE.test(handle)).slice(0, MAX_SHARED.people);
+  const words = [...new Map(channels.map(value => typeof value === 'string' ? { channel: value } : value)
+    .filter(value => parseChannel(value.channel)).map(value => [value.channel, channelWord(value.channel, value.name)])).values()].slice(0, MAX_SHARED.channels);
+  if (handles.length === 1 && !words.length && !title) return `#@${handles[0]}`;
+  const parts = [...(words.length ? [`channels=${words.join(',')}`] : []), ...(handles.length ? [`people=${handles.join(',')}`] : []),
+    ...(title ? [`title=${encodeURIComponent(String(title).slice(0, 80))}`] : [])];
+  return parts.length ? `#${parts.join('&')}` : '';
+}
+
+/** A shared link's fragment back as { people, channels: [{ channel, word }], title }, or null when it is not one. */
+export function parseShareFragment(hash) {
+  const fragment = String(hash ?? '').replace(/^#/, '');
+  if (fragment.startsWith('@')) {
+    const handle = fragment.slice(1).toLowerCase();
+    return HANDLE.test(handle) ? { people: [handle], channels: [], title: '' } : null;
+  }
+  if (!/^(?:channels|people|title)=/.test(fragment)) return null;
+  let params;
+  try { params = new URLSearchParams(fragment); } catch { return null; }
+  if (!params.has('channels') && !params.has('people')) return null;
+  const split = key => (params.get(key) ?? '').split(',').map(value => value.trim()).filter(Boolean);
+  const people = [...new Set(split('people').map(value => value.replace(/^@/, '').toLowerCase()))].filter(handle => HANDLE.test(handle)).slice(0, MAX_SHARED.people);
+  const seen = new Set(), channels = [];
+  for (const word of split('channels')) {
+    const found = parseChannelWord(word.replace(/^#/, ''));
+    if (found && !seen.has(found.channel)) { seen.add(found.channel); channels.push(found); }
+  }
+  if (!people.length && !channels.length) return null;
+  return { people, channels: channels.slice(0, MAX_SHARED.channels), title: (params.get('title') ?? '').slice(0, 80) };
+}
+
+// Profiles (C2): the latest message in @alice/pedway_profile says what Alice is called, the
+// channels she posts to and those she follows. It never lists people.
+export const PROFILE_LIST = 100;
+
+/** The SubEtha message for a profile, its lists cut (oldest first) to fit 4,096 bytes. */
+export function encodeProfile({ name = '', posts = [], follows = [] } = {}) {
+  const valid = list => [...new Set(list.filter(channel => parseChannel(channel)))].slice(-PROFILE_LIST);
+  const body = { pedway: 'profile', v: 1, ...(name ? { name: String(name).slice(0, 80) } : {}), posts: valid(posts), follows: valid(follows) };
+  while (bytes(JSON.stringify(body)) > MAX_MESSAGE_BYTES) (body.posts.length >= body.follows.length ? body.posts : body.follows).shift();
+  return { title: `${body.name ?? 'Someone'}: Pedway profile`.slice(0, 256), message: JSON.stringify(body), content_type: 'application/json', tags: ['profile'] };
+}
+
+/** A profile envelope as { id, handle, time, name, posts, follows }, or null when it is not one. */
+export function decodeProfile(envelope) {
+  if (!envelope || typeof envelope !== 'object' || (envelope.event && envelope.event !== 'message')) return null;
+  const topic = parseTopic(envelope.topic);
+  if (topic?.kind !== PROFILE || envelope.content_type !== 'application/json' || typeof envelope.message !== 'string' || !MESSAGE_ID.test(envelope.id ?? '')) return null;
+  let body;
+  try { body = JSON.parse(envelope.message); } catch { return null; }
+  if (!body || body.pedway !== 'profile' || body.v !== 1) return null;
+  const valid = list => Array.isArray(list) ? [...new Set(list.filter(channel => typeof channel === 'string' && parseChannel(channel)))].slice(-PROFILE_LIST) : [];
+  const name = typeof body.name === 'string' ? body.name.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+  return { id: envelope.id, handle: topic.handle, time: envelope.time ?? null, name, posts: valid(body.posts), follows: valid(body.follows) };
+}
+
+/** How a channel reads in lists: "#Macy's" (given its place's name), "#lost-and-found", "#Area dp3wmbx". */
+export function channelLabel(channel, name = null) {
+  const parsed = parseChannel(channel);
+  if (!parsed) return channel;
+  if (parsed.kind === 'topic') return `#${parsed.key}`;
+  if (name) return `#${name}`;
+  return parsed.kind === 'area' ? `#Area ${parsed.key}` : `#Place ${parsed.key}`;
+}

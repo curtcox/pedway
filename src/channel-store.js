@@ -1,7 +1,8 @@
 // What channels keep in this browser (docs/media-and-chat.md, C4), in IndexedDB:
 //   outbox  posts written here and not yet sent, sent in order when SubEtha can be reached;
 //   posts   the last 30 days of followed channels, so a channel reads offline underground;
-//   files   HashBin files the viewer opened (already checked against their CID).
+//   files   HashBin files the viewer opened (already checked against their CID);
+//   profiles the latest profile message of each handle read (C2).
 // posts and files are capped in size; the oldest (least recently used, for files) go first.
 
 const NAME = 'pedway-channels';
@@ -43,12 +44,15 @@ export async function openChannelStore({ indexedDB = globalThis.indexedDB, now =
   if (!indexedDB) return null;
   let db;
   try {
-    const opening = indexedDB.open(NAME, 1);
-    opening.onupgradeneeded = () => {
+    const opening = indexedDB.open(NAME, 2);
+    opening.onupgradeneeded = event => {
       const upgrade = opening.result;
-      upgrade.createObjectStore('outbox', { keyPath: 'id' });
-      upgrade.createObjectStore('posts', { keyPath: 'id' }).createIndex('topic', 'topic');
-      upgrade.createObjectStore('files', { keyPath: 'cid' });
+      if (event.oldVersion < 1) {
+        upgrade.createObjectStore('outbox', { keyPath: 'id' });
+        upgrade.createObjectStore('posts', { keyPath: 'id' }).createIndex('topic', 'topic');
+        upgrade.createObjectStore('files', { keyPath: 'cid' });
+      }
+      if (event.oldVersion < 2) upgrade.createObjectStore('profiles', { keyPath: 'handle' });
     };
     db = await request(opening);
   } catch { return null; }
@@ -116,5 +120,15 @@ export async function openChannelStore({ indexedDB = globalThis.indexedDB, now =
       await prune();
     },
     prune,
+
+    /** The latest kept profile envelope of each handle. */
+    async profiles() { return (await all('profiles')).map(record => record.envelope); },
+    /** Keeps a profile envelope unless a newer one of the same handle is kept. */
+    keepProfile(handle, envelope) {
+      return run('profiles', 'readwrite', store => {
+        const get = store.get(handle);
+        get.onsuccess = () => { if (!get.result || get.result.envelope.id < envelope.id) store.put({ handle, envelope }); };
+      });
+    },
   };
 }

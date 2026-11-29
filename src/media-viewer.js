@@ -4,7 +4,7 @@
 import { createDialog, element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
 import { mediaLocation } from './doc.js';
 import { KIND_NAMES, mediaUrl, formatTime, publisherName } from './media.js';
-import { renderMarkdown } from './markdown.js';
+import { renderRich } from './mentions.js';
 import { locationView } from './location-view.js';
 import { externalLinks } from './external.js';
 import { fileCard, showFile } from './media-view.js';
@@ -49,7 +49,7 @@ export function createMediaViewer({ placeName, files, onShowOnMap, isPost = () =
     stage.replaceChildren(slot);
     if (item.kind === 'text') {
       const note = element('div', null, { className: 'media-viewer-note' });
-      note.append(renderMarkdown(item.text));
+      note.append(renderRich(item.text));
       stage.append(note);
     }
     const card = mediaUrl(item) ? fileCard(item) : null;
@@ -64,7 +64,7 @@ export function createMediaViewer({ placeName, files, onShowOnMap, isPost = () =
     if (by) details.push(element('p', byLine(item, isPost(item.id)), { className: 'media-by' }));
     if (item.text && item.kind !== 'text') {
       const caption = element('div', null, { className: 'media-text' });
-      caption.append(renderMarkdown(item.text));
+      caption.append(renderRich(item.text));
       details.push(caption);
     }
     const [lat, lon] = mediaLocation(item);

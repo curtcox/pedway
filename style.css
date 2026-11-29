@@ -285,6 +285,32 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .channel-pending-state { color: var(--fk-muted, #555); font-size: .85rem; }
 .channel-failed { border-color: #b45309; }
 .channel-failed .channel-pending-state { color: inherit; }
+/* Channels, people and mentions (src/channel-list.js, src/person-view.js, src/mentions.js). */
+#channels-dialog, #person-dialog { width: min(560px, calc(100% - 24px)); }
+.channels-body, .person-body { display: grid; gap: 8px; }
+.channels-body h3, .person-body h3 { margin: 8px 0 0; font-size: 1rem; }
+.channels-body p, .person-body p { margin: 0; }
+.channels-body [hidden], .person-body [hidden], .channel-tools [hidden] { display: none; }
+.channel-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.channel-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 24px; }
+.channel-list:empty { display: none; }
+.channels-offer { border: 1px solid #facc15; border-radius: 6px; padding: 8px; display: grid; gap: 6px; }
+.channels-offer h3 { margin: 0; }
+.channels-share { display: grid; gap: 6px; }
+.channels-share input[type=text] { font: inherit; }
+.channels-profile { display: grid; gap: 6px; }
+.channels-profile button { justify-self: start; }
+.person-name { font-size: 1.1rem; font-weight: 600; }
+.person-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.channel-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#channel-follow-channel[aria-pressed=true] { font-weight: 600; }
+.share-row { display: flex; gap: 6px; flex: 1 1 16em; min-width: 0; }
+.share-row input { flex: 1 1 auto; min-width: 0; font: 12px/1.4 ui-monospace, monospace; }
+.mention { font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.mention:hover, .mention:focus-visible { text-decoration: underline; }
+.channel-suggestions { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.channel-suggestions[hidden] { display: none; }
+.channel-suggestion { font-size: .9rem; }
 #outbox-status[hidden] { display: none; }
 #outbox-status button { min-height: 32px; padding: 4px 10px; }
 /* Channel posts on the map (src/post-layer.js): round, with a gold ring, apart from the map's own media. */

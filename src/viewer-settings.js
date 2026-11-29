@@ -51,3 +51,19 @@ export const getHidden = () => list(read().hidden, MESSAGE_ID, 1000);
 export const setHidden = ids => write({ hidden: list(ids, MESSAGE_ID, 1000) });
 export function getHandle() { const { handle } = read(); return typeof handle === 'string' && HANDLE.test(handle) ? handle : null; }
 export function setHandle(handle) { write({ handle: HANDLE.test(handle ?? '') ? handle : null }); }
+
+// Channels this viewer follows and posts to (C2), oldest first. Both go into their profile.
+const CHANNEL = /^(?:p-[nwr][1-9][0-9]{0,12}|g-[0-9b-hjkmnp-z]{7}|t-[a-z0-9](?:[a-z0-9-]{0,53}[a-z0-9])?)$/;
+export const getChannels = () => list(read().channels, CHANNEL, 100);
+export const setChannels = channels => write({ channels: list(channels, CHANNEL, 100) });
+export const getPosted = () => list(read().posted, CHANNEL, 100);
+/** Puts a channel last (most recent) in the list of those this viewer posted to. */
+export const addPosted = channel => write({ posted: list([...getPosted().filter(value => value !== channel), channel], CHANNEL, 100) });
+// Whether the profile is published as follows and posts change (the default), and what was last sent.
+export const getProfileAuto = () => read().profileAuto !== false;
+export const setProfileAuto = on => write({ profileAuto: Boolean(on) });
+export function getProfileSent() {
+  const { profileSent } = read();
+  return profileSent && typeof profileSent.message === 'string' && Number.isFinite(profileSent.at) ? profileSent : null;
+}
+export const setProfileSent = sent => write({ profileSent: sent ? { message: String(sent.message), at: Number(sent.at) } : null });
