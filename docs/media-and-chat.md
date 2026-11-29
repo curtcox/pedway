@@ -5,8 +5,8 @@ map, published through HashBin and other shared links, carried live by SubEtha,
 and scheduled with cronly. Part of [PLAN.md](../PLAN.md).
 
 Status: M1 (media in the map document), M2 (adding media), M3 (publishing to
-HashBin, switched off until Pedway has its client ID) and M4 (other shared
-links) are built. The rest is a plan. Milestones
+HashBin, switched off until Pedway has its client ID), M4 (other shared
+links) and M5 (filtering) are built. The rest is a plan. Milestones
 are M (media in links), C (channels) and S (scheduling).
 
 ## Goals
@@ -235,22 +235,49 @@ anything is loaded:
   HashBin) are fitted and panned again, and scroll when taller than the map
   leaves room for, so on a phone they never slide under the map's controls.
 
-### M5. Filtering
+### M5. Filtering (built)
 
-A **Media** panel (list beside the map, a sheet on phones):
+A **Media** panel (`src/media-panel.js`), opened from the **Media (n)** button
+under Layers: a column beside the map, a sheet over its lower part on phones.
 
-* **Time:** presets (last hour, today, this week), a date range, and a timeline
-  strip of the items' times that can be dragged. "At this time of day" matches
-  items across days.
-* **Location:** within the current view (default), at a chosen place, within a
-  radius of a point, and by level (Pedway, street).
-* **Publisher:** checkboxes built from the `by` names and handles in the loaded
-  items, plus "only people I follow" once C exists.
-* **Kind:** photo, audio, video, text, link.
-* Filters live in the link (`map.filter`), so "photos at Macy's last Saturday"
-  is shareable. Muting (C5) is the viewer's and never travels.
-* The map shows only the matching markers; the list is sorted by time, keyboard
-  navigable, with a live count, and tapping an item flies the map to it.
+* **Kind:** photos, sound, video, notes, links. At least one stays chosen.
+* **When:** any time, in the last hour, today (the Chicago calendar day), in the
+  last 7 days, or between two Chicago times. A **timeline** under it has a tick
+  per item (those in the range stand out) and two handles, which are sliders,
+  so they work by keyboard too; moving one sets the range. **Only at this time
+  of day** matches items across days, and a window like 22:00–02:00 runs past
+  midnight.
+* **Where:** in the current view (default), anywhere on this map, at a place the
+  items name (listed by name), or within 100 m to 2 km of the map centre; and by
+  level (Pedway, street).
+* **Publisher:** checkboxes from the `by` names and handles in the map, with
+  "No name given" for items that name nobody; "only people I follow" comes with
+  C. Shown once a map has two or more.
+* Filters live in the link as `map.filter` (`normalizeFilter` in `src/doc.js`),
+  so "photos at Macy's last Saturday" is shareable. An empty filter is left out,
+  so older links are unchanged:
+
+  ```jsonc
+  "filter": {
+    "kinds": ["photo"],                       // absent: every kind
+    "when": "today",                          // or "hour" / "week", or instead:
+    "from": "2026-11-21T00:00:00-06:00",      //   from and to (to is exclusive), either optional
+    "to": "2026-11-22T00:00:00-06:00",
+    "daytime": ["17:00", "19:30"],            // Chicago clock time, [from, until)
+    "where": "place", "place": "w114824291",  // or "all", or "near" with "near": <geohash>, "r": <metres>
+    "level": "street",
+    "by": ["@alice", "Bob", ""]               // a handle, a name, or "" for no name
+  }
+  ```
+
+  Muting (C5) is the viewer's and never travels.
+* The map shows only the matching markers (the current view aside: *Anywhere on
+  this map* only widens the list). The list runs oldest first (`filterMedia` in
+  `src/media-filter.js`), with a live count ("3 of 12 in view"); arrow keys,
+  Home and End move along it, and choosing an item flies the map to it and opens
+  its popup (on a phone the sheet steps aside). The button shows when a filter
+  is on.
+* An item added while the filter would hide it clears the filter, and says so.
 
 ### M6. Viewing
 

@@ -57,6 +57,7 @@ Fragment Kit's `createUrlState` and is written as `#v1.<lz-string>`.
       { "id": "m1", "kind": "photo", "src": { "cid": "…", "ext": "jpg" }, "at": "dp3wq08p0",
         "place": "w114824291", "time": "2026-11-28T17:05:00-06:00", "text": "Holiday windows are up." }
     ],
+    "filter": { "kinds": ["photo"], "when": "today" },   // optional: what the Media panel shows
     "gps": false                                 // offer "Show my location" to whoever opens the link
   }
 }
@@ -95,6 +96,7 @@ src/
   geo/                       latlon, geohash, usng, chicago-grid, formats (dispatcher), geocode (Nominatim)
   pins.js, pin-editor.js     pin markers and the edit dialog
   media.js, media-layer.js   media items in words (times, sizes, links) and their markers
+  media-filter.js, media-panel.js   which items a filter matches, and the Media panel
   media-editor.js            the Add media dialog
   media-input.js             EXIF, video location check, kinds of files and links, nearby places
   media-capture.js           photo re-saving and sound/video recording
@@ -173,8 +175,9 @@ its HashBin client ID, the author publishes each from its popup, approving and
 paying in HashBin's own window. Anyone can then press **Show here** to load a
 published file into the popup, checked against the CID the map names, or set
 **Load media automatically** in the Layers panel. Other links show as cards that
-name the site or host and open in a new tab. Filters and
-live channels are planned: [docs/media-and-chat.md](docs/media-and-chat.md).
+name the site or host and open in a new tab. The **Media** panel lists a map's
+items and filters them by kind, time, place, level and publisher; the filter
+travels in the link. Live channels are planned: [docs/media-and-chat.md](docs/media-and-chat.md).
 
 ### Locations
 
@@ -386,5 +389,6 @@ used. Snapshots, schemas and refreshes are described in
    places in shared links, place and topic channels on SubEtha, scheduled posts
    and reminders on cronly. M1 (media in the map document), M2 (adding media) and
    M3 (publishing to HashBin) are built; M3 switches on with the client ID
-   (item 1). Other shared links (M4) are built too. Filtering (M5) is next. See
+   (item 1). Other shared links (M4) and filtering (M5) are built too. The
+   media viewer (M6) is next. See
    [docs/media-and-chat.md](docs/media-and-chat.md).

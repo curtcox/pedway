@@ -17,7 +17,7 @@ export const LEVELS = Object.freeze(['both', 'pedway', 'street']);
 export const ICONS = Object.freeze(['pin', 'star', 'door', 'train', 'food', 'restroom', 'info', 'flag']);
 export const DEFAULT_PIN = Object.freeze({ label: '', icon: 'pin', color: '#c0392b', md: '' });
 export const LIMITS = Object.freeze({ title: 120, pins: 200, label: 80, md: 10000, id: 16,
-  media: 200, mediaId: 32, mediaText: 1000, name: 80, url: 2000 });
+  media: 200, mediaId: 32, mediaText: 1000, name: 80, url: 2000, filterBy: 50 });
 // Media items: photos, sounds, videos, text and links tied to a time and a place (docs/media-and-chat.md).
 export const MEDIA_KINDS = Object.freeze(['photo', 'audio', 'video', 'text', 'link']);
 export const MEDIA_LEVELS = Object.freeze(['pedway', 'street']);
@@ -163,9 +163,70 @@ export function normalizeMediaItem(item) {
   return result;
 }
 
+// What the Media panel shows (docs/media-and-chat.md, M5). Every field is optional and an
+// empty filter is left out of the map, so maps without one keep their links.
+export const FILTER_WHEN = Object.freeze(['hour', 'today', 'week']);
+export const FILTER_WHERE = Object.freeze(['all', 'place', 'near']);   // absent: the current view
+export const FILTER_RADII = Object.freeze({ min: 10, max: 5000 });
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+export function normalizeFilter(filter = {}) {
+  if (!plain(filter)) fail('Media filter must be an object.');
+  only(filter, ['kinds', 'when', 'from', 'to', 'daytime', 'where', 'place', 'near', 'r', 'level', 'by'], 'filter');
+  const result = {};
+  if (filter.kinds !== undefined) {
+    if (!Array.isArray(filter.kinds) || !filter.kinds.length || !filter.kinds.every(kind => MEDIA_KINDS.includes(kind))) fail(`Filter kinds must be a list of ${MEDIA_KINDS.join(', ')}.`);
+    // In a fixed order, and left out when every kind is chosen.
+    const kinds = MEDIA_KINDS.filter(kind => filter.kinds.includes(kind));
+    if (kinds.length < MEDIA_KINDS.length) result.kinds = kinds;
+  }
+  if (filter.when !== undefined) {
+    if (!FILTER_WHEN.includes(filter.when)) fail(`Filter when must be ${FILTER_WHEN.join(', ')}.`);
+    if (filter.from !== undefined || filter.to !== undefined) fail('A filter has either when or from and to, not both.');
+    result.when = filter.when;
+  }
+  for (const key of ['from', 'to']) {
+    if (filter[key] === undefined) continue;
+    if (typeof filter[key] !== 'string' || !TIME.test(filter[key]) || !Number.isFinite(Date.parse(filter[key]))) fail(`Filter ${key} must look like 2026-11-28T17:05:00-06:00.`);
+    result[key] = filter[key];
+  }
+  if (result.from && result.to && Date.parse(result.from) >= Date.parse(result.to)) fail('Filter from must be before to.');
+  if (filter.daytime !== undefined) {
+    const daytime = filter.daytime;
+    if (!Array.isArray(daytime) || daytime.length !== 2 || !daytime.every(clock => typeof clock === 'string' && CLOCK.test(clock)) || daytime[0] === daytime[1]) fail('Filter daytime must be two different times such as ["17:00", "19:30"].');
+    result.daytime = [...daytime];
+  }
+  if (filter.where !== undefined) {
+    if (!FILTER_WHERE.includes(filter.where)) fail(`Filter where must be ${FILTER_WHERE.join(', ')}.`);
+    result.where = filter.where;
+  }
+  if ((filter.place !== undefined) !== (result.where === 'place')) fail('A filter has a place exactly when where is place.');
+  if (filter.place !== undefined) {
+    if (typeof filter.place !== 'string' || !OSM_ID.test(filter.place)) fail('Filter place must be an OpenStreetMap id such as w114824291.');
+    result.place = filter.place;
+  }
+  if ((filter.near !== undefined || filter.r !== undefined) !== (result.where === 'near')) fail('A filter has near and r exactly when where is near.');
+  if (result.where === 'near') {
+    if (typeof filter.near !== 'string' || !GEOHASH_PATTERN.test(filter.near) || filter.near.length < 5) fail('Filter near needs a geohash of at least 5 characters.');
+    const { lat, lon } = decodeGeohash(filter.near);
+    if (!inChicago(lat, lon)) fail('Filter near is outside the Chicago area.');
+    if (!Number.isInteger(filter.r) || filter.r < FILTER_RADII.min || filter.r > FILTER_RADII.max) fail(`Filter r must be a whole number of metres from ${FILTER_RADII.min} to ${FILTER_RADII.max}.`);
+    result.near = filter.near; result.r = filter.r;
+  }
+  if (filter.level !== undefined) {
+    if (!MEDIA_LEVELS.includes(filter.level)) fail('Filter level must be pedway or street.');
+    result.level = filter.level;
+  }
+  if (filter.by !== undefined) {
+    // '@handle', a name, or '' for items that name nobody (publisherKey in src/media-filter.js).
+    if (!Array.isArray(filter.by) || !filter.by.length || filter.by.length > LIMITS.filterBy || !filter.by.every(key => typeof key === 'string' && key.length <= LIMITS.name + 1)) fail(`Filter by must be a list of 1 to ${LIMITS.filterBy} publishers.`);
+    result.by = [...new Set(filter.by)];
+  }
+  return result;
+}
+
 export function normalizeMap(map = {}) {
   if (!plain(map)) fail('Map must be an object.');
-  only(map, ['view', 'level', 'base', 'layers', 'overlays', 'pins', 'media', 'gps'], 'map');
+  only(map, ['view', 'level', 'base', 'layers', 'overlays', 'pins', 'media', 'filter', 'gps'], 'map');
   const level = map.level ?? 'both', base = map.base ?? 'both';
   if (!LEVELS.includes(level)) fail('Level must be both, pedway or street.');
   if (!BASES.includes(base)) fail(`Base map must be ${BASES.join(', ')}.`);
@@ -180,8 +241,10 @@ export function normalizeMap(map = {}) {
   const items = media.map(normalizeMediaItem);
   if (new Set(items.map(item => item.id)).size !== items.length) fail('Media ids must be unique.');
   if (map.gps !== undefined && typeof map.gps !== 'boolean') fail('gps must be true or false.');
+  const filter = normalizeFilter(map.filter);
   return { view: normalizeView(map.view), level, base, layers: normalizeSwitches(map.layers, LAYERS, 'layer'),
-    overlays: normalizeSwitches(map.overlays, OVERLAYS, 'overlay'), pins: normalized, media: items, gps: map.gps ?? false };
+    overlays: normalizeSwitches(map.overlays, OVERLAYS, 'overlay'), pins: normalized, media: items,
+    ...(Object.keys(filter).length ? { filter } : {}), gps: map.gps ?? false };
 }
 
 export const type = Object.freeze({

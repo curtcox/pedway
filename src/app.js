@@ -5,6 +5,8 @@ import { examples } from './examples.js';
 import { createPinLayer } from './pins.js';
 import { createMediaLayer, autoLoadControl } from './media-layer.js';
 import { createMediaEditor } from './media-editor.js';
+import { createMediaPanel } from './media-panel.js';
+import { filterMedia, isFiltering, matches } from './media-filter.js';
 import { openMediaStore } from './media-store.js';
 import { createMediaPublisher, fetchMediaFile, autoLoadable } from './hashbin-media.js';
 import { createPinEditor } from './pin-editor.js';
@@ -102,6 +104,14 @@ const media = createMediaLayer(L, map, data.groups.get('media'), {
   fetchFile: SELF_CONTAINED ? null : fetchMediaFile, autoLoad: item => autoLoadable(item) ? getAutoLoad() : 'never',
   publisher, onPublish: (item, blob) => publisher.publish(item, blob, snapshot()),
 });
+const mediaPanel = createMediaPanel(L, map, { container: document.getElementById('app'),
+  placeName: async id => (await data.feature(id).catch(() => null))?.properties?.name ?? null,
+  mapCentre: () => { const { lat, lng } = map.getCenter(); return [lat, lng]; },
+  onFilter: filter => setFilter(filter),
+  onPick: id => {
+    if (!current.map.layers.media) setLayers({ ...current.map.layers, media: true }, current.map.level);
+    whenSettled(() => { map.setView(media.location(id), Math.max(map.getZoom(), 17), motion); media.open(id); });
+  } });
 const gps = createGps(L, map, { setStatus: (...args) => setStatus(...args), onDropPin: (lat, lon) => { gps.stop(); addPin(lat, lon); },
   accessPoints: () => data.features.get('access') });
 // Named places the search box can find without the network.
@@ -138,6 +148,12 @@ const mediaEditor = createMediaEditor({
   existingIds: () => new Set(current.map.media.map(item => item.id)),
   onAdd: item => {
     if (current.map.media.length >= LIMITS.media) return setStatus(`A map can have at most ${LIMITS.media} media items.`);
+    // A new item the filter would hide clears the filter, so it shows where it was put.
+    const { filter = {} } = current.map;
+    if (isFiltering(filter) && !matches(item, filter, { inView: null })) {
+      current = type.normalize({ ...current, map: without(current.map, 'filter') });
+      setStatus('The media filters were cleared to show what you added.');
+    }
     setMedia([...current.map.media, item]);
     // Show the new item where it is, and the layer if it was off.
     if (!current.map.layers.media) setLayers({ ...current.map.layers, media: true }, current.map.level);
@@ -149,6 +165,7 @@ const editor = createPinEditor({
   onDelete: id => setPins(current.map.pins.filter(p => p.id !== id)),
 });
 
+const without = (record, key) => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 function snapshot() {
   const center = map.getCenter();
@@ -166,8 +183,19 @@ function setPins(list) {
 }
 function setMedia(list) {
   current = type.normalize({ ...current, src: title.value, map: { ...current.map, media: list } });
-  media.render(current.map.media);
+  showMedia();
   changed();
+}
+// The filter (M5) decides which markers show; the panel lists those in its scope.
+function setFilter(filter) {
+  current = type.normalize({ ...current, src: title.value, map: { ...current.map, filter } });
+  showMedia();
+  changed();
+}
+function showMedia() {
+  const { media: items, filter = {} } = current.map;
+  media.render(isFiltering(filter) ? filterMedia(items, filter, { inView: null }) : items);
+  mediaPanel.update(items, filter);
 }
 // Layer, overlay and view choices go into the link and become this viewer's default for new maps.
 function setLayers(layers, level, offer = current.map.gps, on = current.map.overlays, base = current.map.base) {
@@ -229,7 +257,7 @@ function apply(doc) {
   title.value = current.src;
   document.title = current.src ? `${current.src} — Pedway Tools` : 'Pedway Tools — Chicago Pedway maps';
   pins.render(current.map.pins);
-  media.render(current.map.media);
+  showMedia();
   data.show(current.map);
   whenSettled(() => map.setView(current.map.view.c, current.map.view.z, { animate: false }));
   written = fingerprint(current);
@@ -367,6 +395,6 @@ menuButton('About', 'about-open', () => about.open());
 await navigate();
 
 // Exposed for browser tests and debugging.
-globalThis.pedway = { map, shell, urlState, snapshot, examples, pins, media, mediaStore, mediaEditor, publisher, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
+globalThis.pedway = { map, shell, urlState, snapshot, examples, pins, media, mediaPanel, mediaStore, mediaEditor, publisher, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
 document.body.dataset.ready = 'true';
 document.documentElement.dataset.ready = 'true';

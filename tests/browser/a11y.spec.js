@@ -37,7 +37,8 @@ test('the layers panel, a pin popup and the pin editor have no WCAG A/AA problem
 
 test('a media popup has no WCAG A/AA problems, asking whether to load from HashBin', async ({ page }) => {
   // With Load media automatically set to Ask each time, the popup asks before loading.
-  await page.addInitScript(() => localStorage.setItem('pedway.viewer.v1', JSON.stringify({ autoload: 'ask' })));
+  // The viewer settings' key (src/viewer-settings.js), predating the kit's storage prefix.
+  await page.addInitScript(key => localStorage.setItem(key, JSON.stringify({ autoload: 'ask' })), 'pedway.viewer.v1');
   await open(page);
   // Only the photo: on a phone the other markers can sit under the popup's close button,
   // which axe counts as crowded touch targets though the popup covers them.
@@ -49,6 +50,17 @@ test('a media popup has no WCAG A/AA problems, asking whether to load from HashB
   await expect(page.locator('.leaflet-popup .media-ask').last()).toBeVisible();
   await page.waitForFunction(() => !pedway.map._panAnim?._inProgress && !pedway.map._animatingZoom);
   await audit(page, '.leaflet-popup');
+});
+
+test('the Media panel and its filters have no WCAG A/AA problems', async ({ page }) => {
+  await open(page);
+  await open(page, await page.evaluate(doc => pedway.urlState.build(doc).href, { ...MEDIA_MAP, map: { ...MEDIA_MAP.map, view: { c: [41.8839, -87.6271], z: 15 }, filter: { where: 'all', daytime: ['09:00', '18:00'] } } }));
+  await page.evaluate(() => pedway.data.loaded);
+  await page.locator('#media-panel-open').click();
+  await page.locator('#media-filters summary').click();
+  await expect(page.locator('#media-list button')).toHaveCount(3);
+  await audit(page, '#media-panel');
+  await audit(page, '.media-panel-control');
 });
 
 test('the Add media dialog has no WCAG A/AA problems at either step', async ({ page }) => {
