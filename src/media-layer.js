@@ -1,6 +1,6 @@
 // Draws a map document's media items as markers with popups. Nothing is loaded from
-// another server: a popup links to the item's file, and the viewer decides whether to
-// open it (docs/media-and-chat.md, M4).
+// another server unasked: a popup links to the item's file, and offers to show a
+// HashBin file in place, checked against its CID (docs/media-and-chat.md, M3 and M4).
 import { element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
 import { mediaLocation } from './doc.js';
 import { KIND_NAMES, mediaUrl, mediaHost, mediaDetails, mediaTitle, publisherName, formatTime } from './media.js';
@@ -23,22 +23,86 @@ function icon(L, item) {
     className: 'media-marker', iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -14] });
 }
 
-// A file this browser holds (added here, not yet published) is shown from its own copy.
-function localPreview(item, body, localFile, urls) {
-  void localFile(item.src.cid).then(blob => {
-    if (!blob || !body.isConnected) return;
-    const url = URL.createObjectURL(blob);
+function mediaElement(item, url) {
+  return item.kind === 'photo' ? element('img', null, { src: url, alt: item.text ? `Photo: ${item.text.slice(0, 120)}` : 'Photo' })
+    : element(item.kind === 'video' ? 'video' : 'audio', null, { src: url, controls: '', preload: 'metadata', playsinline: '' });
+}
+
+// A file this browser holds (it was added here) is shown from its own copy. Until it is
+// published only this browser has it, and its author can publish it from here.
+function localPreview(item, body, { localFile, publisher, onPublish, urls }, otherwise) {
+  void localFile(item.src.cid).catch(() => null).then(file => {
+    if (!body.isConnected) return;
+    if (!file) return otherwise();
+    const url = URL.createObjectURL(file.blob);
     urls.add(url);
-    const media = item.kind === 'photo' ? element('img', null, { src: url, alt: item.text ? `Photo: ${item.text.slice(0, 120)}` : 'Photo' })
-      : element(item.kind === 'video' ? 'video' : 'audio', null, { src: url, controls: '', preload: 'metadata', playsinline: '' });
     const box = element('div', null, { className: 'media-local' });
-    box.append(media, element('p', 'Kept only in this browser. People you share this map with cannot open it until it is published to HashBin.', { className: 'media-details' }));
+    const note = element('p', file.published ? 'Published to HashBin. This browser keeps its own copy too.'
+      : 'Kept only in this browser. People you share this map with cannot open it until it is published to HashBin.', { className: 'media-details' });
+    box.append(mediaElement(item, url), note);
     body.querySelector('h3').after(box);
-    body.querySelector('.media-open')?.remove();
+    const open = body.querySelector('.media-open');
+    if (file.published || !open) return;
+    open.hidden = true;
+    if (publisher?.enabled) box.append(publishControls(item, file.blob, { publisher, onPublish, done: () => {
+      note.textContent = 'Published to HashBin. Anyone with this map can now open it.';
+      open.hidden = false;
+    } }));
   }).catch(() => {});
 }
 
-function popup(item, { placeName, onRemove, localFile, urls }) {
+function publishControls(item, blob, { publisher, onPublish, done }) {
+  const box = element('div', null, { className: 'media-publish' });
+  const button = element('button', 'Publish to HashBin', { type: 'button', className: 'media-publish-button' });
+  const status = element('p', '', { className: 'media-publish-status', role: 'status' });
+  box.append(button, element('p', 'HashBin shows the file, how long it keeps it and its price, and you approve it there. It is paid from your own HashBin balance.', { className: 'media-hint' }), status);
+  // HashBin's window must open in the click itself, so its code is loaded beforehand.
+  if (!publisher.ready) {
+    button.disabled = true;
+    publisher.prepare().then(() => { button.disabled = false; }, error => { status.textContent = error.message; });
+  }
+  button.onclick = () => {
+    button.disabled = true;
+    status.textContent = 'Waiting for HashBin…';
+    onPublish(item, blob).then(result => {
+      if (result?.redirected) return;
+      box.remove();
+      done();
+    }, error => { status.textContent = error.message; button.disabled = false; });
+  };
+  return box;
+}
+
+// A published file is fetched only when the viewer asks, then checked against its CID.
+function showHere(item, body, { fetchFile, urls, controllers }) {
+  const open = body.querySelector('.media-open');
+  if (!open) return;
+  const box = element('div', null, { className: 'media-remote' });
+  const button = element('button', `Show ${KIND_NAMES[item.kind].toLowerCase()} here`, { type: 'button', className: 'media-show' });
+  const status = element('p', '', { className: 'media-show-status', role: 'status' });
+  box.append(button, status);
+  open.before(box);
+  button.onclick = () => {
+    const controller = new AbortController();
+    controllers.add(controller);
+    button.disabled = true;
+    status.textContent = `Loading from ${mediaHost(item)}…`;
+    fetchFile(item, { signal: controller.signal }).then(blob => {
+      if (!body.isConnected) return;
+      const url = URL.createObjectURL(blob);
+      urls.add(url);
+      box.replaceChildren(mediaElement(item, url), element('p', 'Checked: this is the file the map names.', { className: 'media-details' }));
+    }, error => {
+      if (error?.name === 'AbortError') return;
+      status.textContent = error.message;
+      button.disabled = false;
+      button.textContent = 'Try again';
+    }).finally(() => controllers.delete(controller));
+  };
+}
+
+function popup(item, options) {
+  const { placeName, onRemove, localFile, fetchFile } = options;
   const body = element('div', null, { className: 'media-popup', 'data-media': item.id });
   const heading = element('h3', KIND_NAMES[item.kind]);
   body.append(heading);
@@ -63,7 +127,11 @@ function popup(item, { placeName, onRemove, localFile, urls }) {
       { href: url, target: '_blank', rel: 'noopener noreferrer', className: 'media-link' }), ` on ${mediaHost(item)}`);
     body.append(open);
   }
-  if (item.src?.cid && localFile) localPreview(item, body, localFile, urls);
+  if (item.src?.cid) {
+    const remote = () => { if (fetchFile) showHere(item, body, options); };
+    if (localFile) localPreview(item, body, options, remote);
+    else remote();
+  }
   const [lat, lon] = mediaLocation(item);
   body.append(locationView(lat, lon), externalLinks(lat, lon, KIND_NAMES[item.kind]));
   const remove = element('button', 'Remove from map', { type: 'button', className: 'media-remove' });
@@ -72,18 +140,28 @@ function popup(item, { placeName, onRemove, localFile, urls }) {
   return body;
 }
 
-/** group: the layer group the Layers panel shows and hides (data.groups.get('media')). */
-export function createMediaLayer(L, map, group, { placeName, onRemove, localFile = null }) {
-  const markers = new Map(), urls = new Set();
-  // Object URLs for local previews live as long as their popup.
-  map.on('popupclose', () => { for (const url of urls) URL.revokeObjectURL(url); urls.clear(); });
+/**
+ * group: the layer group the Layers panel shows and hides (data.groups.get('media')).
+ * localFile(cid) → { blob, published } | null for files this browser holds;
+ * fetchFile(item, { signal }) → a checked Blob from HashBin (null where the app contacts
+ * no other server); publisher and onPublish(item, blob) publish a file held here.
+ */
+export function createMediaLayer(L, map, group, { placeName, onRemove, localFile = null, fetchFile = null, publisher = null, onPublish = null }) {
+  const markers = new Map(), urls = new Set(), controllers = new Set();
+  const options = { placeName, onRemove, localFile, fetchFile, publisher, onPublish, urls, controllers };
+  // Object URLs for previews live as long as their popup, and so do downloads.
+  map.on('popupclose', () => {
+    for (const url of urls) URL.revokeObjectURL(url);
+    for (const controller of controllers) controller.abort();
+    urls.clear(); controllers.clear();
+  });
   return {
     render(items) {
       group.clearLayers(); markers.clear();
       for (const item of items) {
         const name = mediaTitle(item);
         const marker = L.marker(mediaLocation(item), { icon: icon(L, item), title: name, alt: name, keyboard: true })
-          .bindPopup(() => popup(item, { placeName, onRemove, localFile, urls }), { minWidth: 200, maxWidth: 300 }).addTo(group);
+          .bindPopup(() => popup(item, options), { minWidth: 200, maxWidth: 300 }).addTo(group);
         // The element exists only while the layer is on the map, so mark it each time it is added.
         marker.on('add', () => marker.getElement()?.setAttribute('data-media', item.id));
         marker.getElement()?.setAttribute('data-media', item.id);

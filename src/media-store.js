@@ -1,6 +1,7 @@
-// Files added to a map but not yet published, kept in this browser (IndexedDB) under
-// their HashBin CID. A map names a file by its CID from the moment it is added; until
-// it is published (docs/media-and-chat.md, M3) only this browser holds the bytes.
+// Files added to a map in this browser, kept here (IndexedDB) under their HashBin CID.
+// A map names a file by its CID from the moment it is added; until it is published to
+// HashBin (docs/media-and-chat.md, M3) only this browser holds the bytes. The copy is
+// kept after publishing, marked as published, so the author's popups never wait on HashBin.
 import { computeCID } from '../vendor/fragment-kit-v0.5.0/src/core/cid.js';
 
 const NAME = 'pedway-media', STORE = 'files';
@@ -38,6 +39,16 @@ export async function openMediaStore({ indexedDB = globalThis.indexedDB } = {}) 
     async get(cid) {
       const record = await run('readonly', store => store.get(cid)).catch(() => null);
       return record ? new Blob([record.bytes], { type: record.type }) : null;
+    },
+    /** { blob, published } for a file this browser holds, else null. */
+    async file(cid) {
+      const record = await run('readonly', store => store.get(cid)).catch(() => null);
+      return record ? { blob: new Blob([record.bytes], { type: record.type }), published: Boolean(record.published) } : null;
+    },
+    /** Notes that HashBin has the file. A file this browser does not hold is left alone. */
+    async markPublished(cid) {
+      const record = await run('readonly', store => store.get(cid));
+      if (record && !record.published) await run('readwrite', store => store.put({ ...record, published: Date.now() }));
     },
     async has(cid) { return (await run('readonly', store => store.count(cid)).catch(() => 0)) > 0; },
     async remove(cid) { await run('readwrite', store => store.delete(cid)); },

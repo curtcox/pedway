@@ -24,7 +24,7 @@ const COARSE = 7;   // geohash characters: a cell about 150 m by 150 m
  * mapCentre() → [lat, lon]; gpsFix() → { lat, lon, accuracy } or null; places() → Promise of
  * GeoJSON features with names; store: a promise of the media store (or of null); onAdd(item) adds it to the map.
  */
-export function createMediaEditor({ mapCentre, gpsFix, places, store, onAdd, existingIds }) {
+export function createMediaEditor({ mapCentre, gpsFix, places, store, onAdd, existingIds, canPublish = false }) {
   const ui = createDialog('Add media', { id: 'media-dialog' });
 
   // Step 1: what to add ------------------------------------------------------
@@ -36,7 +36,10 @@ export function createMediaEditor({ mapCentre, gpsFix, places, store, onAdd, exi
     button('Choose a sound or video file', 'media-file'), button('Add a link', 'media-link'), button('Write a note', 'media-note'),
   ];
   const chooseError = element('p', '', { id: 'media-choose-error', className: 'pin-error', 'aria-live': 'polite' });
-  choose.append(element('p', `Files can be up to ${formatSize(MAX_FILE_BYTES)}. For now they are kept only in this browser: people you share the map with see the time, place and caption, but not the file.`, { className: 'media-hint' }),
+  const keeping = canPublish
+    ? 'Each is kept in this browser until you publish it to HashBin from its popup; until then people you share the map with see the time, place and caption, but not the file.'
+    : 'For now they are kept only in this browser: people you share the map with see the time, place and caption, but not the file.';
+  choose.append(element('p', `Files can be up to ${formatSize(MAX_FILE_BYTES)}. ${keeping}`, { className: 'media-hint' }),
     ...choices, chooseError, photoInput, fileInput);
 
   // Step 2: details ----------------------------------------------------------

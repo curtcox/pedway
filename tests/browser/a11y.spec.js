@@ -70,6 +70,8 @@ test('data popups have no WCAG A/AA problems', async ({ page }) => {
       }));
     }, name);
     await expect(page.locator('.leaflet-popup .data-popup h3').last()).toHaveText(name);
+    // Audit once the popup's auto-pan has finished: mid-pan, Leaflet's close button can overlap the map controls.
+    await page.waitForFunction(() => !pedway.map._panAnim?._inProgress && !pedway.map._animatingZoom);
     await audit(page, '.leaflet-popup');
   }
 });

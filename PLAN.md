@@ -98,7 +98,8 @@ src/
   media-editor.js            the Add media dialog
   media-input.js             EXIF, video location check, kinds of files and links, nearby places
   media-capture.js           photo re-saving and sound/video recording
-  media-store.js             files added here and not yet published (IndexedDB)
+  media-store.js             files added here, and whether each is published (IndexedDB)
+  hashbin-media.js           publishing a file to HashBin, and fetching one back checked by CID
   markdown.js                marked + DOMPurify rendering
   search.js                  the search box
   gps.js                     My location
@@ -144,7 +145,8 @@ docs/                        design documents
   map has pins, the app asks whether to add to them or open a new map. Opening a
   file or a library entry adds a history entry, so Back returns to the previous
   map.
-* HashBin publishing is hidden until there is a client ID (§8).
+* Saving maps to HashBin is hidden until there is a client ID (§8), and so is
+  publishing media files (below).
 
 ### Pins and notes
 
@@ -166,9 +168,11 @@ links to the file without loading it, so opening a map never contacts the hosts
 its media is on. Items travel in links, map files and GeoJSON. **Add media**
 takes or chooses a photo (re-saved without its camera data), records sound or
 video, takes a sound or video file or a link, or writes a note, with its time,
-location, nearby place and name. Files are kept in this browser until HashBin
-publishing exists. HashBin uploads, filters and live channels are planned:
-[docs/media-and-chat.md](docs/media-and-chat.md).
+location, nearby place and name. Files are kept in this browser; once Pedway has
+its HashBin client ID, the author publishes each from its popup, approving and
+paying in HashBin's own window. Anyone can then press **Show here** to load a
+published file into the popup, checked against the CID the map names. Filters and
+live channels are planned: [docs/media-and-chat.md](docs/media-and-chat.md).
 
 ### Locations
 
@@ -362,8 +366,11 @@ used. Snapshots, schemas and refreshes are described in
 
 ## 8. Still open
 
-1. **HashBin publishing** needs a registered client ID. Until there is one, long
-   maps fall back to file export, and the data mirror (data-history H4) waits.
+1. **HashBin publishing** needs a registered client ID (and the callback URL
+   `https://curtcox.github.io/pedway/`), set as `hashbinClientId` in
+   `src/config.js`. Until there is one, long maps fall back to file export, media
+   files stay in the browser that added them (publishing is built and tested
+   against a stand-in), and the data mirror (data-history H4) waits.
 2. **Domain:** a custom domain, or `curtcox.github.io/pedway` (the default)?
 3. **Data history:** keep raw Overpass replies in Releases (H3) and mirror
    snapshots to HashBin (H4). See [docs/data-history.md](docs/data-history.md).
@@ -375,6 +382,7 @@ used. Snapshots, schemas and refreshes are described in
 7. **Entrance data quality:** hours and building names for access points.
 8. **Media, channels and scheduling:** photos, audio and video with times and
    places in shared links, place and topic channels on SubEtha, scheduled posts
-   and reminders on cronly. M1 (media in the map document) and M2 (adding media)
-   are built; publishing files to HashBin (M3) is next and needs the client ID
-   (item 1). See [docs/media-and-chat.md](docs/media-and-chat.md).
+   and reminders on cronly. M1 (media in the map document), M2 (adding media) and
+   M3 (publishing to HashBin) are built; M3 switches on with the client ID
+   (item 1). Other shared links (M4) are next. See
+   [docs/media-and-chat.md](docs/media-and-chat.md).

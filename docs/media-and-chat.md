@@ -47,7 +47,6 @@ One object, used in the map document (M) and as the body of a channel post (C):
   "kind": "photo",                  // "photo" | "audio" | "video" | "text" | "link"
   "src": { "cid": "…", "ext": "jpg", "type": "image/jpeg", "size": 812345 },
                                     // or { "url": "https://…", "type": "…" } for any other link
-  "thumb": "…",                     // optional 256t inline CID (a small JPEG carried in the CID itself)
   "w": 1600, "h": 1200, "dur": 42,  // optional pixel size and duration in seconds
   "at": "dp3wmbxyz",                // 9-character geohash, like pins
   "level": "pedway",                // optional: "pedway" | "street"
@@ -59,14 +58,14 @@ One object, used in the map document (M) and as the body of a channel post (C):
 ```
 
 As built in M1, an item holds `id`, `kind`, `src`, `w`, `h`, `dur`, `at`,
-`level`, `place`, `time`, `by` and `text`. `thumb` (M3) and `from` (C) arrive
-with their milestones; until then a link that has them is refused with "made with
-a newer version", like any unknown field.
+`level`, `place`, `time`, `by` and `text`. `from` (C) arrives with channels;
+until then a link that has it is refused with "made with a newer version", like
+any unknown field. A thumbnail field was planned for M3 and left out (see M3).
 
 * `normalize()` treats it like a pin: unknown fields, places outside the Chicago
   box, bad types and oversized values are rejected. Limits: 200 items per map,
-  an id of 32 characters, `text` 1,000 characters, `by.name` 80, URLs 2,000, an
-  inline thumbnail 1.5 KiB. `time` must carry its offset from UTC
+  an id of 32 characters, `text` 1,000 characters, `by.name` 80, URLs 2,000.
+  `time` must carry its offset from UTC
   (`-06:00` or `Z`), so an item's moment is never ambiguous; it is shown as
   Chicago clock time. A `src` is a valid 256t CID or an http(s) URL with no user
   name or password, and a `type`, when given, must fit the kind (`image/` for a
@@ -106,7 +105,7 @@ a newer version", like any unknown field.
   this version cannot read is left out and counted, never turned into a pin.
   Adding a GeoJSON file to a map skips items already on it.
 * Items arrive in links, map files and GeoJSON, and from **Add media** (M2).
-* Link length: an item without an inline thumbnail is about 250 characters once
+* Link length: an item is about 250 characters once
   compressed, so a map with dozens of items still fits in a link. Larger maps
   fall back to HashBin (the existing CID link) or a file, as maps with many pins
   do today.
@@ -119,7 +118,7 @@ record sound, record video, choose a sound or video file, add a link, or write a
 note. The second step asks for the caption, time, location, place, level and
 name, then adds the item and opens its popup.
 
-* **Files stay in this browser until M3.** A file is added under its HashBin CID,
+* **Files stay in this browser until published (M3).** A file is added under its HashBin CID,
   computed in the browser, and its bytes are kept in IndexedDB
   (`src/media-store.js`, database `pedway-media`). The map names the file from
   the start, so publishing it later changes nothing in the map. Until then the
@@ -157,24 +156,49 @@ name, then adds the item and opens its popup.
 * The page's content policy gains `media-src 'self' blob:` for previews of local
   files; nothing else it may contact changes.
 
-### M3. Publishing to HashBin
+### M3. Publishing to HashBin (built, waiting for the client ID)
 
-* Needs the HashBin client ID that PLAN §8.1 already waits for, and a registered
-  callback page (`hashbin-callback.html`), handled by the existing SDK calls
-  (`publish`, `handlePublishCallback`). The SDK is vendored and pinned like the
-  other dependencies.
-* **One save at a time** by default: HashBin's popup shows each file, its
-  retention and its exact price, and needs the viewer's click. The poster pays
-  from their own HashBin balance.
-* **Allowance** (opt-in, in a settings section): `authorize()` with a monthly
-  cap and a per-file limit lets several photos upload without a popup each.
-* Limit: **5 MiB per file** in the browser. That is a full photo, 10–20 minutes
-  of audio, or about 30–60 seconds of phone video. Longer video goes through a
-  link (M4).
-* Every file is checked against its CID when downloaded, so a viewer knows the
-  bytes are the ones the map named. 256t.us does not answer `Range` requests, so
-  audio and video are fetched whole, verified, and played from a `blob:` URL;
-  this also works on Safari, which otherwise wants 206 responses for video.
+Publishing is built and tested against a stand-in for HashBin's window, and
+switches on when `hashbinClientId` is set in `src/config.js` (PLAN §8.1). Until
+then the app looks as it did after M2, and About does not list hashbin.org.
+
+* **Publish to HashBin**, in the popup of a file this browser holds and has not
+  published, sends the file through the kit's `HashBinStore` client
+  (`src/hashbin-media.js`; its SDK, v0.4.0, is vendored with the kit and keeps
+  no HashBin credentials on this origin). HashBin's own window shows the file,
+  how long it is kept and its price; the poster approves and pays there, from
+  their own balance. The SDK is loaded when the popup opens, so the window can
+  open within the click.
+* **One file at a time.** Nothing is uploaded without that approval. The
+  answer is checked twice: the SDK checks that the CID HashBin returns is the
+  hash of the bytes sent, and the app that it is the CID the map already names.
+  Only then is the file marked as published in this browser (`markPublished` in
+  `src/media-store.js`); the map itself does not change.
+* **A blocked window.** When the browser blocks HashBin's window, the SDK goes
+  by redirect instead (a file over 512 KiB is first saved to the device and
+  chosen again on HashBin). The map travels with the request and comes back to
+  the app's own page (`https://curtcox.github.io/pedway/`, the callback URL to
+  register), which restores it, marks the file and opens its popup. No separate
+  callback page is needed.
+* **Cancelled or failed** publishes leave the file in this browser, with the
+  reason in the popup and the button ready to try again.
+* **Show here.** A popup for a HashBin file this browser does not hold offers
+  **Show photo here** (or sound, video). Only then is the file fetched from
+  256t.us, whole, without credentials or referrer, and checked against its CID;
+  a file that does not match is not shown, and says so. It plays from a `blob:`
+  URL, which also suits Safari (256t.us does not answer `Range` requests). Files
+  over 50 MB open on their host instead. Loading automatically is M4's setting.
+* Limit: **5 MiB per file**, as M2 already enforces. That is a full photo, 10–20
+  minutes of audio, or about a minute of phone video. Longer video goes in as a
+  link.
+* **Left out, for now:**
+  * *Allowance* (`authorize()` with a monthly cap, so several files publish
+    without a window each). It needs HashBin tokens kept in the browser, which
+    the kit deliberately refuses on the app's origin. One approval per file is
+    the only way until the kit offers a safe place for them.
+  * *Thumbnails* (`thumb`). A 256t inline CID carries at most 64 bytes, too few
+    for any JPEG, so a thumbnail would have to be its own published file or a
+    field of its own. Popups show the file itself on request instead.
 
 ### M4. Other shared links
 
@@ -358,7 +382,7 @@ All four services are ours; these make the plan simpler or possible:
 
 | Repository | Change | Needed by |
 | --- | --- | --- |
-| hashbin.org | Register the Pedway client ID and callback URL. | M3 |
+| hashbin.org | Register the Pedway client ID and callback URL (`https://curtcox.github.io/pedway/`). | M3 |
 | hashbin.org | `Range` support on 256t.us (optional: the app works around it). | M3 |
 | subetha | Let a DBA app device set `public_read`, `retention_s` and caps on topics in its own namespace (today policies need an admin credential). Without it, setup sends the user to the console once per channel. | C1 |
 | subetha | The same for `allowed_publishers` on its own topics. | C6 |

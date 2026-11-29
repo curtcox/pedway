@@ -6,6 +6,7 @@ import { createPinLayer } from './pins.js';
 import { createMediaLayer } from './media-layer.js';
 import { createMediaEditor } from './media-editor.js';
 import { openMediaStore } from './media-store.js';
+import { createMediaPublisher, fetchMediaFile } from './hashbin-media.js';
 import { createPinEditor } from './pin-editor.js';
 import { createShare } from './share.js';
 import { pinAt, pinLocation, inChicago, LIMITS, LAYERS, OVERLAYS, LEVELS, BASES } from './doc.js';
@@ -86,13 +87,18 @@ const readout = createReadout(L, map, { latlonFormat, corner: (lat, lon) => corn
 const data = createDataLayers(L, map, { tiles, overlays, readout,
   onChange: ({ layers, level, gps: offer, overlays: on, base }) => setLayers(layers, level, offer, on, base),
   onError: () => setStatus('Some map data could not be loaded. Pins still work.') });
-// Files added here but not yet published are kept in this browser. It opens in the
-// background, so the map never waits for it; it resolves null where it cannot open.
+// Files added here are kept in this browser. It opens in the background, so the map
+// never waits for it; it resolves null where it cannot open.
 const mediaStore = openMediaStore().catch(() => null);
+const store = new HashBinStore({ config, type });
+// Publishing needs Pedway's HashBin client ID (PLAN §8); until then files stay local.
+const publisher = createMediaPublisher({ hashbin: store, store: mediaStore, enabled: Boolean(config.hashbinClientId) && !SELF_CONTAINED });
 const media = createMediaLayer(L, map, data.groups.get('media'), {
   placeName: async id => (await data.feature(id).catch(() => null))?.properties?.name ?? null,
   onRemove: id => { map.closePopup(); setMedia(current.map.media.filter(item => item.id !== id)); },
-  localFile: async cid => (await mediaStore)?.get(cid) ?? null,
+  localFile: async cid => (await mediaStore)?.file(cid) ?? null,
+  fetchFile: SELF_CONTAINED ? null : fetchMediaFile,
+  publisher, onPublish: (item, blob) => publisher.publish(item, blob, snapshot()),
 });
 const gps = createGps(L, map, { setStatus: (...args) => setStatus(...args), onDropPin: (lat, lon) => { gps.stop(); addPin(lat, lon); },
   accessPoints: () => data.features.get('access') });
@@ -126,7 +132,7 @@ function showSearchHit(place) {
 }
 const mediaEditor = createMediaEditor({
   mapCentre: () => { const { lat, lng } = map.getCenter(); return [lat, lng]; },
-  gpsFix: () => gps.fix, places: () => data.places(), store: mediaStore,
+  gpsFix: () => gps.fix, places: () => data.places(), store: mediaStore, canPublish: publisher.enabled,
   existingIds: () => new Set(current.map.media.map(item => item.id)),
   onAdd: item => {
     if (current.map.media.length >= LIMITS.media) return setStatus(`A map can have at most ${LIMITS.media} media items.`);
@@ -240,12 +246,11 @@ function changed() {
 map.on('moveend', changed);
 title.addEventListener('input', changed);
 
-const store = new HashBinStore({ config, type });
 async function navigate(href = location.href) {
   const revision = ++loadRevision; urlState.cancel(); setStatus(''); libraryPanel?.cancelLoad();
   try {
     const intent = urlState.parse(href);
-    let doc;
+    let doc, published = null;
     if (intent.kind === 'source') doc = intent.doc;
     else if (intent.kind === 'example') {
       const example = examples.find(value => value.id === intent.id);
@@ -255,7 +260,13 @@ async function navigate(href = location.href) {
       if (SELF_CONTAINED) throw new Error('This copy of Pedway Tools contacts no other server, so it cannot open maps saved to HashBin. Open the link on curtcox.github.io/pedway instead.');
       setStatus('Loading saved map…');
       doc = await store.load(intent.cid);
-    } else if (intent.kind === 'publish') throw new Error('Saving to HashBin is not set up for Pedway Tools yet.');
+    } else if (intent.kind === 'publish') {
+      // HashBin answered by redirect, because the browser blocked its window.
+      if (!publisher.enabled) throw new Error('Saving to HashBin is not set up for Pedway Tools yet.');
+      published = await publisher.callback(intent.hash);
+      if (!published.snapshot) throw new Error(published.error);
+      doc = published.snapshot;
+    }
     else doc = blankMap();
     if (revision !== loadRevision) return;
     apply(doc); setStatus('');
@@ -268,7 +279,12 @@ async function navigate(href = location.href) {
       show.onclick = () => gps.start();
       setStatus('This map suggests showing where you are. ', show);
     }
-    if (intent.kind === 'example') history.replaceState(null, '', urlState.build(current).href);
+    if (published) {
+      setStatus(published.error ?? 'Published to HashBin. Anyone with this map can now open the file.');
+      const item = current.map.media.find(value => value.src?.cid && value.src.cid === published.cid);
+      if (item && current.map.layers.media) media.open(item.id);
+    }
+    if (intent.kind === 'example' || intent.kind === 'publish') history.replaceState(null, '', urlState.build(current).href);
     else if (href !== location.href) {
       const incoming = new URL(href), here = new URL(location.href);
       here.search = incoming.search; here.hash = incoming.hash;
@@ -339,7 +355,7 @@ menuButton('Open file…', 'file-open', () => files.pick());
 menuButton('Export…', 'export-open', () => files.openExport());
 
 const offline = startOffline({ shell, setStatus, menuButton });
-const about = createAbout();
+const about = createAbout({ publishing: publisher.enabled });
 void data.loaded.then(() => {
   about.setData(data.snapshot);
   // Corner labels and the nearest corner need the intersections data.
@@ -349,6 +365,6 @@ menuButton('About', 'about-open', () => about.open());
 await navigate();
 
 // Exposed for browser tests and debugging.
-globalThis.pedway = { map, shell, urlState, snapshot, examples, pins, media, mediaStore, mediaEditor, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
+globalThis.pedway = { map, shell, urlState, snapshot, examples, pins, media, mediaStore, mediaEditor, publisher, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
 document.body.dataset.ready = 'true';
 document.documentElement.dataset.ready = 'true';

@@ -126,7 +126,7 @@ test('a photo takes the camera’s time, offers its position, loses its camera d
   const local = popup(page).locator('.media-popup .media-local');
   await expect(local.locator('img')).toBeVisible();
   await expect(local).toContainText('Kept only in this browser');
-  await expect(popup(page).locator('.media-popup a.media-link')).toHaveCount(0);
+  await expect(popup(page).locator('.media-popup a.media-link')).toBeHidden();
   expect(contacted).toEqual([]);
 });
 

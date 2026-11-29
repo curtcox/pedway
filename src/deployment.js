@@ -7,5 +7,7 @@ export const SELF_CONTAINED = false;
 export const EXTERNAL_HOSTS = Object.freeze([
   { host: 'tile.openstreetmap.org', use: 'Map tiles outside downtown, or everywhere with the OpenStreetMap base map.' },
   { host: 'nominatim.openstreetmap.org', use: 'Addresses the app cannot work out itself, only when you press Go.' },
-  { host: '256t.us', use: 'Opening a map someone saved to HashBin.' },
+  { host: '256t.us', use: 'Opening a map someone saved to HashBin, and showing a photo, sound or video from HashBin when you press Show here.' },
+  // Only once Pedway has a HashBin client ID (src/config.js); About leaves it out until then.
+  { host: 'hashbin.org', use: 'Publishing a file you added to a map, only when you press Publish to HashBin. It opens in its own window, where you approve and pay.', publishing: true },
 ]);

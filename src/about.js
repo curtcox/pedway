@@ -14,7 +14,8 @@ function list(items) {
   return ul;
 }
 
-export function createAbout() {
+/** publishing: whether files can be published to HashBin (Pedway has a client ID). */
+export function createAbout({ publishing = false } = {}) {
   const ui = createDialog('About Pedway Tools', { id: 'about-dialog' });
   const dataLine = element('p', 'Loading data…', { id: 'about-data' });
   ui.body.classList.add('about-body');
@@ -37,7 +38,7 @@ export function createAbout() {
     ...(SELF_CONTAINED
       ? [element('p', 'This copy contacts no server but the one it came from: the downtown map, the data and search all come with it. Map tiles beyond downtown, address lookup and HashBin links are not available.', { id: 'about-servers' })]
       : [element('p', 'Besides the site itself, Pedway Tools may contact:', { id: 'about-servers' }),
-        list(EXTERNAL_HOSTS.map(({ host, use }) => [element('code', host), ` — ${use}`]))]),
+        list(EXTERNAL_HOSTS.filter(host => publishing || !host.publishing).map(({ host, use }) => [element('code', host), ` — ${use}`]))]),
     paragraph('Links under “Open in…” go to Google Maps, Apple Maps or OpenStreetMap only when you follow them.'),
     element('h3', 'Keyboard'),
     list([
