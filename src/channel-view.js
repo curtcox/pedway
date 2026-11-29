@@ -235,7 +235,7 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
       if (mine && result.status === 'private') showSetup(result.topic);
     });
     render();
-    if (!live.length) { state.textContent = posts.size ? '' : 'Nothing to show yet.'; return; }
+    if (!live.length) { state.textContent = ''; return; }
     const lastId = [...posts.keys()].sort().at(-1) ?? null;
     void streamTopics(live, { lastId, signal: current.signal,
       onEnvelope: envelope => { if (add(envelope)) { keep([envelope]); render(); } },
@@ -254,6 +254,7 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
     who.textContent = handle ? `Posting as ${at(handle)}` : 'Posting needs a SubEtha account linked to devicebasedauth.org. Reading never does.';
     // Once known, the handle needs no Connect: posting connects. Posts that wait do need one.
     connect.hidden = Boolean(handle) && !(summary().waiting && !connected);
+    connect.textContent = handle ? 'Connect to send' : 'Connect to post';
     connectNote.textContent = handle ? '' : 'devicebasedauth.org asks you to approve this browser, with a $1 monthly cap. Your SubEtha account pays for your posts and for people reading them.';
     writing.hidden = !handle;
     textLabel.textContent = `Post about ${place?.title ?? 'this place'}`;
