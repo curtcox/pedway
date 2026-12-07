@@ -76,6 +76,23 @@ export function createPostLayer(L, map, group, { store, placeName, files, onView
     recompute();
   }
 
+  // Declared before the return: a const after it would never be initialized.
+  function readers() {
+    const muted = new Set(getMutes()), mine = getHandle();
+    return [...new Set([...getFollows(), ...(mine ? [mine] : [])])].filter(handle => !muted.has(handle));
+  }
+  const newestKept = topic => [...envelopes.values()].filter(envelope => envelope.topic === topic).map(envelope => envelope.id).sort().at(-1) ?? null;
+  async function ask(topics) {
+    for (const topic of topics) refreshed.add(topic);
+    const results = await Promise.all(topics.map(topic => pollTopic(topic, { since: newestKept(topic), fetch }).catch(() => null)));
+    const fresh = results.filter(result => result?.status === 'ok').flatMap(result => result.envelopes);
+    // A channel that could not be reached is asked again next time.
+    results.forEach((result, index) => { if (!result || result.status === 'error') refreshed.delete(topics[index]); });
+    if (!fresh.length) return;
+    void (await store)?.keep(fresh).catch(() => {});
+    await remember(fresh);
+  }
+
   return {
     /** Shows what this browser kept, then asks the channels in view for anything newer. */
     async load() {
@@ -123,20 +140,4 @@ export function createPostLayer(L, map, group, { store, placeName, files, onView
       await ask(topics.slice(0, MAX_FOLLOWED));
     },
   };
-
-  function readers() {
-    const muted = new Set(getMutes()), mine = getHandle();
-    return [...new Set([...getFollows(), ...(mine ? [mine] : [])])].filter(handle => !muted.has(handle));
-  }
-  const newestKept = topic => [...envelopes.values()].filter(envelope => envelope.topic === topic).map(envelope => envelope.id).sort().at(-1) ?? null;
-  async function ask(topics) {
-    for (const topic of topics) refreshed.add(topic);
-    const results = await Promise.all(topics.map(topic => pollTopic(topic, { since: newestKept(topic), fetch }).catch(() => null)));
-    const fresh = results.filter(result => result?.status === 'ok').flatMap(result => result.envelopes);
-    // A channel that could not be reached is asked again next time.
-    results.forEach((result, index) => { if (!result || result.status === 'error') refreshed.delete(topics[index]); });
-    if (!fresh.length) return;
-    void (await store)?.keep(fresh).catch(() => {});
-    await remember(fresh);
-  }
 }
