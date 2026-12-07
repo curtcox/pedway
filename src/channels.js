@@ -41,7 +41,7 @@ export const areaChannel = geohash => { if (!GEOHASH7.test(geohash)) throw new E
 /** A spot: a point with no place in the data, about 5 m across (docs/services-plan.md, C8). */
 export const spotChannel = geohash => { if (!GEOHASH9.test(geohash)) throw new Error('A spot channel needs a 9-character geohash.'); return `s-${geohash}`; };
 export const topicChannel = name => { const slug = slugify(name); if (!slug) throw new Error('A topic channel needs a name.'); return `t-${slug}`; };
-export const PROFILE = 'profile', REMINDERS = 'reminders';
+export const PROFILE = 'profile', REMINDERS = 'reminders', SHARED = 'shared';
 
 /** '@alice/pedway_p-w114824291'. */
 export function topicName(handle, channel) {
@@ -53,13 +53,13 @@ export function topicName(handle, channel) {
 
 /**
  * '@alice/pedway_p-w114824291' → { handle: 'alice', channel: 'p-w114824291', kind: 'place', key: 'w114824291' }.
- * kind is 'place', 'area', 'topic', 'profile' or 'reminders'. Null for any other topic.
+ * kind is 'place', 'area', 'spot', 'topic', 'profile', 'reminders' or 'shared'. Null for any other topic.
  */
 export function parseTopic(topic) {
   const match = TOPIC.exec(String(topic));
   if (!match || !match[2].startsWith(PREFIX)) return null;
   const handle = match[1], channel = match[2].slice(PREFIX.length);
-  if (channel === PROFILE || channel === REMINDERS) return { handle, channel, kind: channel, key: null };
+  if (channel === PROFILE || channel === REMINDERS || channel === SHARED) return { handle, channel, kind: channel, key: null };
   const parsed = parseChannel(channel);
   return parsed ? { handle, channel, ...parsed } : null;
 }

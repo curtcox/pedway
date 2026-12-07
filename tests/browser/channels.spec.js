@@ -100,8 +100,9 @@ async function openChannel(page) {
   await page.evaluate(place => pedway.channels.open(place), MACYS);
   await expect(page.locator('#channel-dialog')).toBeVisible();
 }
-// What was asked of channel topics; profiles (C2) are read alongside them.
-const channelPolls = log => log.polls.filter(topic => !topic.endsWith('/pedway_profile'));
+// What was asked of channel topics; profiles (C2) and what followed people shared with their
+// followers (SH) are read alongside them.
+const channelPolls = log => log.polls.filter(topic => !topic.endsWith('/pedway_profile') && !topic.endsWith('/pedway_shared'));
 // The posts sent to channel topics, and the id the stand-in gave the nth of them.
 const channelPosts = log => log.posts.filter(post => !post.body.topic.endsWith('/pedway_profile'));
 const postedId = (log, n = 0) => ULID(91 + log.posts.indexOf(channelPosts(log)[n]));
@@ -409,6 +410,83 @@ test('a pin opens a channel at its spot, which the map then carries with its unr
   await expect(page.locator('.unread-badge')).toHaveAttribute('aria-label', '1 unread post at Bench');
   await openPin(page, 'p1');
   await expect(popup(page).getByRole('button', { name: 'Channel: Bench' })).toBeVisible();
+});
+
+test.describe('sharing maps and pins', () => {
+  const PIN = { id: 'p1', at: 'dp3wq08p0', label: 'Bench', md: 'Shade after 3.' };
+  const shareEnvelope = (id, handle, channel, share) => ({ id, time: Math.floor(Date.now() / 1000) - 600, event: 'message', topic: `@${handle}/pedway_${channel}`,
+    title: 'x', message: JSON.stringify({ pedway: 'share', v: 1, ...share }) });
+
+  test('a pin is shared with the people who follow you, from its popup', async ({ page, context }) => {
+    await fakeFrame(context);
+    const log = await fakeSubEtha(context);
+    await setViewer(page, { handle: 'me', publisher: 'Pat' });
+    await open(page);
+    await open(page, await build(page, { src: 'Benches', map: { view: { c: [41.88386, -87.62693], z: 17 }, pins: [PIN] } }));
+    await openPin(page, 'p1');
+    await popup(page).getByRole('button', { name: 'Share Bench on SubEtha' }).click();
+    await expect(page.locator('#share-post-what')).toHaveText('Pin: Bench');
+    await expect(page.locator('#share-post-where option').first()).toHaveText('The people who follow you');
+    await page.locator('#share-post-comment').fill('Good for lunch');
+    await page.locator('#share-post-send').click();
+    await expect(page.locator('#channel-dialog h2')).toHaveText('Shared with you');
+    await page.frameLocator('#fk-dba-frame iframe.fk-dba-frame').locator('#approve').click();
+    await expect.poll(() => log.posts.filter(post => post.body.topic === '@me/pedway_shared').length).toBe(1);
+    const sent = log.posts.find(post => post.body.topic === '@me/pedway_shared').body;
+    expect(sent.title).toBe('Pat shared Pin: Bench');
+    expect(JSON.parse(sent.message)).toMatchObject({ pedway: 'share', v: 1, kind: 'pin', comment: 'Good for lunch', by: { name: 'Pat' },
+      pin: { at: 'dp3wq08p0', label: 'Bench', md: 'Shade after 3.' } });
+    expect(JSON.parse(sent.message).link).toBeUndefined();
+  });
+
+  test('a map is posted to a channel from Share', async ({ page, context }) => {
+    await fakeFrame(context);
+    const log = await fakeSubEtha(context);
+    await setViewer(page, { handle: 'me', channels: [MACYS.channel] });
+    await open(page);
+    await open(page, await build(page, { src: 'Lunch route', map: { pins: [PIN] } }));
+    await page.locator('#share-open').click();
+    await page.locator('#share-post').click();
+    await page.locator('#share-post-where').selectOption(MACYS.channel);
+    await page.locator('#share-post-send').click();
+    await expect(page.locator('#channel-dialog h2')).toHaveText("Macy's: channel");
+    await page.frameLocator('#fk-dba-frame iframe.fk-dba-frame').locator('#approve').click();
+    await expect.poll(() => channelPosts(log).length).toBe(1);
+    const body = JSON.parse(channelPosts(log)[0].body.message);
+    expect(channelPosts(log)[0].body.topic).toBe('@me/pedway_p-w114824291');
+    expect(body).toMatchObject({ kind: 'map', title: 'Lunch route' });
+    expect(body.link).toMatch(/^#/);
+    // It shows in the channel as a card that opens the map.
+    await expect(page.locator('#channel-posts .channel-share[data-share="map"]')).toContainText('Map: Lunch route');
+  });
+
+  test('what the people you follow shared shows under Shared with you, and pins on the map', async ({ page, context }) => {
+    const mapLink = await (async () => { await open(page); return new URL(await build(page, { src: 'Alice’s map', map: { pins: [{ id: 'q1', at: 'dp3wq0bp0', label: 'Fountain' }] } })).hash; })();
+    await fakeSubEtha(context, { topics: { '@alice/pedway_shared': { posts: [
+      shareEnvelope(ULID(11), 'alice', 'shared', { kind: 'map', id: 'm1', title: 'Alice’s map', link: mapLink, by: { name: 'Alice' } }),
+      shareEnvelope(ULID(12), 'alice', 'shared', { kind: 'pin', id: 'm2', pin: { at: 'dp3wq08p0', label: 'Bench', icon: 'star', color: '#2563eb', md: '' } }),
+    ] } } });
+    await setViewer(page, { follows: ['alice'] });
+    await page.reload();
+    await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+    const marker = page.locator(`.shared-pin-marker[data-share="${ULID(12)}"]`);
+    await expect(marker).toHaveCount(1);
+    await expect(page.locator('#channels-open')).toHaveAttribute('aria-label', 'Channels, 2 unread');
+    await page.evaluate(() => pedway.channelList.open());
+    await expect(page.locator('#channels-shared')).toHaveText('Shared with you (2 new)');
+    await page.locator('#channels-shared').click();
+    await expect(page.locator('#channel-dialog h2')).toHaveText('Shared with you');
+    await expect(page.locator('#channel-compose .channel-writing')).toBeHidden();
+    await page.locator(`[data-post="${ULID(12)}"] .channel-share-add`).click();
+    await expect(page.locator(`[data-post="${ULID(12)}"] .channel-share-add`)).toHaveText('Added to the map');
+    expect((await snapshot(page)).map.pins.map(pin => pin.label)).toEqual(['Bench']);
+    await page.locator(`[data-post="${ULID(11)}"] .channel-share-open`).click();
+    await expect.poll(async () => (await snapshot(page)).src).toBe('Alice’s map');
+    await expect(page.locator('#channels-open')).not.toHaveAttribute('aria-label', /unread/);
+    // Back returns to the map it was opened from.
+    await page.goBack();
+    await expect.poll(async () => (await snapshot(page)).map.pins.map(pin => pin.label)).toEqual(['Bench']);
+  });
 });
 
 test.describe('posts on the map', () => {

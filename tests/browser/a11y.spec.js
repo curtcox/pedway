@@ -89,6 +89,34 @@ test('a place channel has no WCAG A/AA problems', async ({ page, context }) => {
   await audit(page, '#channel-dialog');
 });
 
+test('sharing on SubEtha, its shared view, unread badges and shared pins have no WCAG A/AA problems', async ({ page, context }) => {
+  const cors = { 'Access-Control-Allow-Origin': '*' };
+  const share = { id: '01JD5Z8W3V6X0M3K9Q2T4R7B1D', time: Math.floor(Date.now() / 1000) - 60, event: 'message', topic: '@alice/pedway_shared',
+    message: JSON.stringify({ pedway: 'share', v: 1, kind: 'pin', id: 'm2', comment: 'Shade', pin: { at: 'dp3wq0bp0', label: 'Bench', icon: 'star', color: '#2563eb', md: 'After 3' } }) };
+  const post = { id: '01JD5Z8W3V6X0M3K9Q2T4R7B1C', time: Math.floor(Date.now() / 1000) - 60, event: 'message', topic: '@alice/pedway_p-w114824291',
+    message: JSON.stringify({ id: 'a1', kind: 'text', at: 'dp3wq08p0', place: 'w114824291', time: '2026-11-28T17:05:00-06:00', text: 'Windows are up' }) };
+  await context.route('https://subetha.us/**', route => {
+    const url = route.request().url(), body = url.includes('pedway_shared') ? share : url.includes('pedway_p-w114824291') ? post : null;
+    if (url.includes('poll=1') && !body) return route.fulfill({ status: 404, headers: cors, body: '{}' });
+    return route.fulfill({ headers: cors, contentType: 'application/x-ndjson', body: url.includes('poll=1') ? JSON.stringify(body) + '\n' : '' });
+  });
+  await page.addInitScript(key => localStorage.setItem(key, JSON.stringify({ follows: ['alice'], channels: ['p-w114824291'] })), 'pedway.viewer.v1');
+  await open(page, './?example=meet');
+  await expect(page.locator('.unread-badge')).toHaveCount(1);
+  await expect(page.locator('.shared-pin-marker')).toHaveCount(1);
+  await audit(page, '.leaflet-marker-pane');
+  await page.evaluate(() => pedway.channelList.open());
+  await audit(page, '#channels-dialog');
+  await page.locator('#channels-shared').click();
+  await expect(page.locator('#channel-posts .channel-share')).toHaveCount(1);
+  await audit(page, '#channel-dialog');
+  await page.keyboard.press('Escape');
+  await page.locator('#share-open').click();
+  await page.locator('#share-post').click();
+  await expect(page.locator('#share-post-dialog')).toBeVisible();
+  await audit(page, '#share-post-dialog');
+});
+
 test('the Add media dialog has no WCAG A/AA problems at either step', async ({ page }) => {
   await open(page);
   await page.evaluate(() => pedway.data.loaded);

@@ -53,7 +53,7 @@ export function getHandle() { const { handle } = read(); return typeof handle ==
 export function setHandle(handle) { write({ handle: HANDLE.test(handle ?? '') ? handle : null }); }
 
 // Channels this viewer follows and posts to (C2), oldest first. Both go into their profile.
-const CHANNEL = /^(?:p-[nwr][1-9][0-9]{0,12}|g-[0-9b-hjkmnp-z]{7}|s-[0-9b-hjkmnp-z]{9}|t-[a-z0-9](?:[a-z0-9-]{0,53}[a-z0-9])?)$/;
+const CHANNEL = /^(?:shared|p-[nwr][1-9][0-9]{0,12}|g-[0-9b-hjkmnp-z]{7}|s-[0-9b-hjkmnp-z]{9}|t-[a-z0-9](?:[a-z0-9-]{0,53}[a-z0-9])?)$/;
 export const getChannels = () => list(read().channels, CHANNEL, 100);
 export const setChannels = channels => write({ channels: list(channels, CHANNEL, 100) });
 export const getPosted = () => list(read().posted, CHANNEL, 100);

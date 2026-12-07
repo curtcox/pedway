@@ -2,6 +2,7 @@
 // each channel, the newest message id the viewer has seen there, and the posts kept since
 // from the people they follow. Pure functions, shared by the app and tests.
 import { decodePost, parseChannel } from './channels.js';
+import { decodeShare } from './shares.js';
 
 /** A channel never opened counts only its posts from this long ago, so following someone does not light up a month. */
 export const FIRST_WINDOW_MS = 7 * 86400e3;
@@ -18,9 +19,10 @@ export const MAX_WATCHED = 50;
 export function unreadCounts(envelopes, { lastRead = {}, follows = [], mutes = [], hidden = [], handle = null, now = Date.now() } = {}) {
   const people = new Set(follows), muted = new Set(mutes), gone = new Set(hidden), seen = new Set(), counts = new Map();
   for (const envelope of envelopes) {
-    const post = decodePost(envelope);
+    // Posts and shares (SH) count alike; a share sent to followers counts in 'shared'.
+    const post = decodePost(envelope) ?? decodeShare(envelope);
     if (!post || !people.has(post.handle) || muted.has(post.handle) || post.handle === handle || gone.has(post.id)) continue;
-    const key = `${post.handle}/${post.item.id}`;
+    const key = `${post.handle}/${post.item?.id ?? post.share.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
     const read = lastRead[post.channel];

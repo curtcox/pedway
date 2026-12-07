@@ -9,7 +9,7 @@ import { createMediaPanel } from './media-panel.js';
 import { createMediaViewer } from './media-viewer.js';
 import { createChannelView, setupView } from './channel-view.js';
 import { openServices } from './services.js';
-import { placeChannel, spotChannel, parseChannel, parseShareFragment, channelLabel, parseTopic } from './channels.js';
+import { placeChannel, areaChannel, spotChannel, parseChannel, parseShareFragment, channelLabel, parseTopic, SHARED } from './channels.js';
 import { createProfiles } from './profiles.js';
 import { createPersonView } from './person-view.js';
 import { createChannelList } from './channel-list.js';
@@ -18,10 +18,14 @@ import { locateChannel, channelSuggestions, personSuggestions } from './channel-
 import { openChannelStore } from './channel-store.js';
 import { createPostLayer } from './post-layer.js';
 import { createUnreadLayer } from './unread-layer.js';
+import { createSharedPins, sharedPinsToShow } from './shared-pins.js';
+import { createSharePost } from './share-post.js';
+import { SHARE_NOTE } from './shares.js';
 import { unreadCounts, watchedChannels, totalUnread } from './unread.js';
 import { filterMedia, isFiltering, matches } from './media-filter.js';
 import { openMediaStore } from './media-store.js';
 import { createMediaPublisher, fetchMediaFile, autoLoadable } from './hashbin-media.js';
+import { newMediaId } from './media.js';
 import { createPinEditor } from './pin-editor.js';
 import { createShare } from './share.js';
 import { pinAt, pinLocation, inChicago, LIMITS, LAYERS, OVERLAYS, LEVELS, BASES } from './doc.js';
@@ -36,7 +40,7 @@ import { createGps } from './gps.js';
 import { createSearch } from './search.js';
 import { locationView } from './location-view.js';
 import { externalLinks } from './external.js';
-import { getLayerDefaults, setLayerDefaults, getFormat, getAutoLoad, getFollows, setFollows, getChannels, getHandle, getMutes, getHidden, getLastRead, markRead, getSpotNames, setSpotName } from './viewer-settings.js';
+import { getLayerDefaults, setLayerDefaults, getFormat, getAutoLoad, getFollows, setFollows, getChannels, getHandle, getMutes, getHidden, setHidden, getLastRead, markRead, getSpotNames, setSpotName } from './viewer-settings.js';
 import { createFileActions } from './file-actions.js';
 import { startOffline } from './offline.js';
 import { createAbout } from './about.js';
@@ -106,6 +110,15 @@ const pins = createPinLayer(L, map, {
     if (pin.label && parseChannel(channel)?.kind === 'spot' && setSpotName(channel, pin.label)) void channels?.publishProfile({ click: Boolean(getHandle()) }).catch(() => {});
     pins.close();
     void openChannel(channel);
+  },
+  onShare: SELF_CONTAINED ? null : id => {
+    const pin = findPin(id);
+    if (!pin) return;
+    pins.close();
+    const { id: _, ...rest } = pin;
+    // The map's link goes along only when the note is cut, so the rest can be read there.
+    const link = [...pin.md].length > SHARE_NOTE ? { link: urlState.build(snapshot()).hash } : {};
+    void sharePost?.open({ share: { kind: 'pin', id: newMediaId(), pin: rest, ...link }, context: { pin } });
   },
 });
 createPanes(map);
@@ -194,6 +207,7 @@ const channels = SELF_CONTAINED ? null : createChannelView({ services, store: ch
   onSuggest: handles => { current = type.normalize({ ...current, src: title.value, map: { ...current.map, follow: handles } }); changed(); },
   onSave: item => savePost(item),
   onKept: envelopes => posts.add(envelopes), onSettings: () => channelSettings({ from: 'channel' }),
+  onOpenMap: link => openSharedMap(link), onAddPin: pin => addSharedPin(pin),
   onRead: (channel, id) => { if ((getLastRead()[channel] ?? '') < id) { markRead(channel, id); showUnread(); } },
   onProfile: value => channelList?.profileStatus(value), onSentProfile: (handle, envelope) => profiles.sent(handle, envelope),
   complete: async (kind, query, place) => {
@@ -212,6 +226,11 @@ const channelName = async channel => parseChannel(channel)?.kind === 'spot' ? sp
 const locate = async channel => { const found = await locateChannel(channel, id => data.feature(id).catch(() => null)); return found ? [found.lat, found.lon] : null; };
 /** Opens any channel by name: a place's (named from the data), an area's or a topic's. move: centre the map on it. */
 async function openChannel(channel, { move = false } = {}) {
+  if (channel === SHARED && channels) {
+    personView?.close(); channelList?.close(); map.closePopup();
+    const [lat, lon] = mapCentre();
+    return channels.open({ channel: SHARED, title: 'Shared with you', place: null, lat, lon });
+  }
   const parsed = parseChannel(channel);
   if (!parsed || !channels) return;
   await data.loaded.catch(() => {});
@@ -225,6 +244,7 @@ async function openChannel(channel, { move = false } = {}) {
 }
 const personView = SELF_CONTAINED ? null : createPersonView({ profiles, onSettings: () => channelSettings() });
 const channelList = SELF_CONTAINED ? null : createChannelList({ onOpen: channel => openChannel(channel), nameOf: channelName, unreadOf: channel => unread.get(channel) ?? 0,
+  onShared: () => openChannel(SHARED),
   publish: () => channels.publishProfile({ click: true, force: true }), setupView, onSettings: () => channelSettings() });
 // @people and #channels in any text open here; elsewhere they are ordinary links.
 if (!SELF_CONTAINED) setMentionHandlers({ person: handle => { channelList.close(); personView.open(handle); }, channel: channel => void openChannel(channel), name: channelName });
@@ -237,7 +257,43 @@ function savePost(item) {
 // Channel posts from the people this viewer follows, on the map beside its own media (C3).
 const posts = SELF_CONTAINED ? null : createPostLayer(L, map, data.groups.get('posts'), {
   store: channelStore, placeName: mediaPlaceName, files: mediaFiles, onSave: item => savePost(item), profiles, locate,
-  onView: id => viewer.open(viewable(), id), onChannel: place => channels.open(place), onChange: () => { showMedia(); showUnread(); } });
+  onView: id => viewer.open(viewable(), id), onChannel: place => channels.open(place), onChange: () => { showMedia(); showUnread(); showSharedPins(); } });
+// Pins shared with followers or in channels (SH), beside channel posts and switched with them.
+const sharedPins = SELF_CONTAINED ? null : createSharedPins(L, map, data.groups.get('posts'), {
+  onAdd: pin => addSharedPin(pin), onOpenMap: link => openSharedMap(link),
+  onHide: id => { setHidden([...getHidden(), id]); showSharedPins(); showUnread(); } });
+function showSharedPins() {
+  sharedPins?.render(sharedPinsToShow(posts.envelopes(), { follows: getFollows(), mutes: getMutes(), hidden: getHidden(), handle: getHandle() }));
+}
+/** A shared pin becomes this map's own; false when the map has it already. */
+function addSharedPin(shared) {
+  if (current.map.pins.some(pin => pin.at === shared.at && pin.label === shared.label)) return false;
+  if (current.map.pins.length >= LIMITS.pins) { setStatus(`A map can have at most ${LIMITS.pins} pins.`); return false; }
+  setPins([...current.map.pins, { ...shared, id: nextId() }]);
+  return true;
+}
+/** A shared map opens as a new history entry, as opening a file does. */
+function openSharedMap(link) {
+  const href = new URL(link, location.href).href;
+  // The map open now keeps its latest state in its history entry, so Back returns to it.
+  urlState.cancel();
+  history.replaceState(null, '', urlState.build(snapshot()).href);
+  history.pushState(null, '', href);
+  lastNavigationEvent = href;
+  void navigate(href);
+}
+// Where a map or pin can be posted: its own channel and area, then the channels followed.
+const sharePost = SELF_CONTAINED ? null : createSharePost({
+  async choices({ pin = null }) {
+    const [lat, lon] = pin ? pinLocation(pin) : mapCentre();
+    const near = [...(pin?.ch ? [pin.ch] : []), areaChannel(encodeGeohash(lat, lon, 7))];
+    return Promise.all([...near, ...getChannels().filter(channel => channel !== SHARED)].map(async channel => ({ channel, label: channelLabel(channel, await channelName(channel)) })));
+  },
+  async onPost(channel, comment, shared) {
+    await openChannel(channel);
+    await channels.share({ ...shared, ...(comment ? { comment } : {}) });
+  },
+});
 // Unread posts in channels (U): a count at each channel's place, on the Channels button and on
 // the app's icon. Read means shown in the channel's dialog (src/channel-view.js onRead).
 const unreadLayer = SELF_CONTAINED ? null : createUnreadLayer(L, map, data.groups.get('unread'), { locate, nameOf: channelName, onOpen: channel => void openChannel(channel) });
@@ -261,7 +317,7 @@ function watchUnread() {
   if (!posts) return;
   const kept = posts.envelopes().slice().sort((a, b) => (a.id < b.id ? 1 : -1)).map(envelope => parseTopic(envelope.topic)?.channel).filter(Boolean);
   const named = current.map.pins.map(pin => pin.ch).filter(Boolean);
-  void posts.watch(watchedChannels({ named, followed: getChannels(), kept }));
+  void posts.watch([...watchedChannels({ named, followed: getChannels(), kept }), SHARED]);
 }
 const viewer = createMediaViewer({ placeName: mediaPlaceName, files: mediaFiles, isPost, onShowOnMap: id => showMediaOnMap(id) });
 function showMediaOnMap(id) {
@@ -511,7 +567,8 @@ async function navigate(href = location.href) {
   }
 }
 
-const share = createShare({ urlState, getSnapshot: snapshot, onQr: href => qr.open(href) });
+const share = createShare({ urlState, getSnapshot: snapshot, onQr: href => qr.open(href),
+  onPost: SELF_CONTAINED ? null : href => void sharePost.open({ share: { kind: 'map', id: newMediaId(), title: current.src, link: new URL(href).hash }, context: {} }) });
 const qr = createQrDialog({ config, urlState,
   onLoad: outcome => outcome.kind === 'cid' ? navigate(new URL('#' + outcome.cid, location.href).href) : navigate(outcome.href) });
 

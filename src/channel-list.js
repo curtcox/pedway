@@ -11,7 +11,7 @@ import { formatTime } from './media.js';
  * publish() sends the profile now (from a click); setupView(topic) explains the console
  * step; onSettings() says follows or channels changed.
  */
-export function createChannelList({ onOpen, nameOf, publish, setupView, onSettings = () => {}, unreadOf = () => 0 }) {
+export function createChannelList({ onOpen, nameOf, publish, setupView, onSettings = () => {}, unreadOf = () => 0, onShared = null }) {
   const ui = createDialog('Channels', { id: 'channels-dialog' });
   ui.body.classList.add('channels-body');
 
@@ -65,7 +65,10 @@ export function createChannelList({ onOpen, nameOf, publish, setupView, onSettin
     try { await publish(); } catch (error) { profileState.textContent = error.message; } finally { publishNow.disabled = false; }
   };
 
-  ui.body.append(offer, mineHeading, mine, none, why, form, formNote, shareHeading, shareForm, profile);
+  // Maps and pins the people you follow shared with their followers (SH).
+  const sharedButton = onShared ? element('button', 'Shared with you', { type: 'button', id: 'channels-shared' }) : null;
+  if (sharedButton) sharedButton.onclick = () => onShared();
+  ui.body.append(offer, ...(sharedButton ? [sharedButton] : []), mineHeading, mine, none, why, form, formNote, shareHeading, shareForm, profile);
 
   // Place channels' names, resolved once.
   const names = new Map();
@@ -81,7 +84,11 @@ export function createChannelList({ onOpen, nameOf, publish, setupView, onSettin
   shareTitle.oninput = withPeople.onchange = () => void updateShare();
 
   function renderMine() {
-    const channels = getChannels();
+    if (sharedButton) {
+      const count = unreadOf('shared');
+      sharedButton.textContent = count ? `Shared with you (${count} new)` : 'Shared with you';
+    }
+    const channels = getChannels().filter(channel => channel !== 'shared');
     mineHeading.textContent = `Channels you follow (${channels.length})`;
     none.hidden = channels.length > 0;
     shareHeading.hidden = shareForm.hidden = !channels.length && !getFollows().length;

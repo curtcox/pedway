@@ -110,7 +110,8 @@ export function createPostLayer(L, map, group, { store, placeName, files, onView
      */
     async watch(channels) {
       const handles = readers(), topics = [];
-      for (const channel of channels) for (const handle of profiles ? profiles.postersOf(channel, handles) : handles) topics.push(topicName(handle, channel));
+      // Shares to followers ('shared') are not listed in profiles: every followed handle is asked.
+      for (const channel of channels) for (const handle of profiles && channel !== 'shared' ? profiles.postersOf(channel, handles) : handles) topics.push(topicName(handle, channel));
       const list = [...new Set(topics)].slice(0, MAX_STREAMED);
       const key = [...list].sort().join(',');
       if (watching?.key === key) return;

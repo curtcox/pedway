@@ -1,7 +1,7 @@
 // Share dialog: the current map's link, ready to copy or hand to the system share sheet.
 import { createDialog, element } from './kit.js';
 
-export function createShare({ urlState, getSnapshot, onQr, navigator = globalThis.navigator }) {
+export function createShare({ urlState, getSnapshot, onQr, onPost = null, navigator = globalThis.navigator }) {
   const ui = createDialog('Share this map', { id: 'share-dialog' });
   const field = element('textarea', null, { readonly: '', 'aria-label': 'Share link', id: 'share-link', rows: 4 });
   const copy = element('button', 'Copy link', { type: 'button', id: 'share-copy' });
@@ -20,6 +20,9 @@ export function createShare({ urlState, getSnapshot, onQr, navigator = globalThi
     catch (error) { if (error?.name !== 'AbortError') status.textContent = error.message; }
   };
   qr.onclick = () => { ui.dialog.close(); onQr(href); };
-  ui.body.append(note, field, copy, system, qr, status);
+  // SubEtha (docs/services-plan.md, SH): the map's link as a post in a channel, or to followers.
+  const post = element('button', 'Post to a channel', { type: 'button', id: 'share-post' });
+  post.onclick = () => { ui.dialog.close(); onPost(href); };
+  ui.body.append(note, field, copy, system, qr, ...(onPost ? [post] : []), status);
   return { ...ui, open() { href = urlState.build(getSnapshot()).href; field.value = href; status.textContent = ''; ui.open(); } };
 }
