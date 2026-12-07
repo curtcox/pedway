@@ -83,16 +83,16 @@ test('staging ships one data snapshot: the current one or the one asked for', as
     await writeSnapshot(dataDir, texts, { id: manifest.id });
     const poi = JSON.parse(texts.poi);
     poi.features.pop();
-    const newer = await writeSnapshot(dataDir, { ...texts, poi: JSON.stringify(poi) }, { id: '2026-12-03' });
+    const newer = await writeSnapshot(dataDir, { ...texts, poi: JSON.stringify(poi) }, { id: '2099-06-01' });
     const listing = async () => (await walkData(path.join(root, out, 'data'))).sort();
 
     await stage(out, { dataDir });
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, out, 'data/current.json'), 'utf8')).snapshot, '2026-12-03');
-    assert.deepEqual(await listing(), ['current.json', 'snapshots/2026-12-03.json', ...Object.values(newer.files).map(f => f.path)].sort());
+    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, out, 'data/current.json'), 'utf8')).snapshot, '2099-06-01');
+    assert.deepEqual(await listing(), ['current.json', 'snapshots/2099-06-01.json', ...Object.values(newer.files).map(f => f.path)].sort());
 
     await stage(out, { dataDir, data: manifest.id });
     assert.equal(JSON.parse(await fs.readFile(path.join(root, out, 'data/current.json'), 'utf8')).snapshot, manifest.id);
-    assert.ok(!(await listing()).includes('snapshots/2026-12-03.json'), 'other snapshots stay out of the site');
+    assert.ok(!(await listing()).includes('snapshots/2099-06-01.json'), 'other snapshots stay out of the site');
 
     await assert.rejects(stage(out, { dataDir, data: '2020-01-01' }), /no data snapshot 2020-01-01/);
     // A snapshot this app cannot read is refused, and the last staged site is left alone.
