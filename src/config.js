@@ -1,4 +1,5 @@
 import { createConfig } from './kit.js';
+import { SERVICES_CONFIG } from './services.js';
 
 export const config = createConfig({
   slug: 'pedway',
@@ -11,4 +12,6 @@ export const config = createConfig({
   gallery: 'examples.html',
   hashbinClientId: '',
   documentType: 'pedway-map',
+  // SubEtha and cronly through devicebasedauth.org (docs/services-plan.md, D).
+  services: SERVICES_CONFIG,
 });

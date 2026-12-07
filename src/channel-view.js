@@ -1,12 +1,13 @@
 // A channel (docs/media-and-chat.md, C2, C3 and C5): the posts about one place, area or
 // topic from the people this viewer follows, live while open, with replies, and posting
-// through the devicebasedauth.org frame. Reading public channels needs no account. Posts
-// and this viewer's profile (C2) are sent through the outbox (C4).
+// through Fragment Kit's services and the devicebasedauth.org frame (src/services.js).
+// Reading public channels needs no account. Posts and this viewer's profile (C2) are sent
+// through the outbox (C4).
 import { createDialog, element } from './kit.js';
 import { encodeGeohash } from './geo/geohash.js';
-import { SUBETHA_ORIGIN, HANDLE, topicName, encodePost, decodePost, parseTopic, parseChannel, PROFILE } from './channels.js';
+import { SUBETHA_ORIGIN, HANDLE, ulidAt, topicName, encodePost, decodePost, parseTopic, parseChannel, PROFILE } from './channels.js';
 import { pollTopic, streamTopics } from './subetha.js';
-import { sendOutcome } from './channel-store.js';
+import { errorOutcome } from './services.js';
 import { KIND_NAMES, formatTime, fromChicagoWall, toChicagoWall, newMediaId, publisherName, mediaUrl } from './media.js';
 import { renderRich, personLink, linkRow, shareHref } from './mentions.js';
 import { ownProfile, profileDue } from './profiles.js';
@@ -16,20 +17,21 @@ import { getFollows, setFollows, getMutes, setMutes, getHidden, setHidden, getHa
 import { copyText } from './location-view.js';
 
 export const CONSOLE_URL = `${SUBETHA_ORIGIN}/console/`;
-/** What Pedway asks devicebasedauth.org for: its own namespace on SubEtha, with a monthly cap. */
-export const GRANTS = Object.freeze([{ audience: 'subetha.us', actions: ['subetha:publish', 'subetha:subscribe'],
-  resources: ['@me/pedway_*'], limits: { spend_usd_per_month: 1 } }]);
 /** The policy a public channel topic needs, set once per topic in SubEtha's console. */
 export const PUBLIC_POLICY = Object.freeze({ public_read: true, retention_s: 30 * 86400, daily_cap_micros: 100000, monthly_cap_micros: 1000000 });
 const ERRORS = {
-  insufficient_balance: 'Your SubEtha balance is too low to post. Add funds in the SubEtha console.',
-  no_funded_owner: 'Your SubEtha balance is too low to post. Add funds in the SubEtha console.',
-  spend_cap_exceeded: 'This month’s spending cap for Pedway Tools is reached.',
+  payment_required: 'Your SubEtha balance is too low to post. Add funds in the SubEtha console.',
+  budget: 'This month’s spending cap for Pedway Tools is reached.',
   forbidden: 'SubEtha refused: your devicebasedauth.org device may not post here.',
-  topic_paused: 'This channel is paused in your SubEtha console.',
   rate_limited: 'Posting too fast. Wait a moment and try again.',
-  message_too_large: 'This post is too long for a channel.',
+  too_large: 'This post is too long for a channel.',
 };
+// A button opening the service's own page, for errors that need the person there (fixed kit URLs).
+function errorText(error) {
+  const url = error?.code === 'payment_required' ? error.depositUrl : error?.linkUrl;
+  if (!url) return [ERRORS[error?.code] ?? error?.message ?? 'Something went wrong.'];
+  return [`${error.message} `, element('a', `Open ${new URL(url).hostname}`, { href: url, target: '_blank', rel: 'noopener noreferrer' })];
+}
 const at = handle => `@${handle}`;
 const isProfile = entry => entry.kind === 'profile';
 
@@ -46,13 +48,13 @@ export function setupView(topic) {
 }
 
 /**
- * createFrame({ container }) makes the devicebasedauth.org frame (src/dba-frame.js), or is
- * null where posting is unavailable. onSave(item) adds a post to the map; onSuggest(handles)
+ * services is Pedway's view of Fragment Kit's services (src/services.js), or null where
+ * posting is unavailable. onSave(item) adds a post to the map; onSuggest(handles)
  * puts a community list into it. onProfile({ state, error }) reports this viewer's profile;
  * onSentProfile(handle, envelope) passes on one SubEtha took. complete(kind, query, place)
  * resolves [{ text, label }] completing a # or @ word being typed.
  */
-export function createChannelView({ createFrame = null, store = Promise.resolve(null), files, onSave, onSuggest = null, onOutbox = () => {}, onKept = () => {}, onSettings = () => {},
+export function createChannelView({ services = null, store = Promise.resolve(null), files, onSave, onSuggest = null, onOutbox = () => {}, onKept = () => {}, onSettings = () => {},
   onProfile = () => {}, onSentProfile = () => {}, complete = null }) {
   // The close event comes a moment after closing; a channel opened again by then keeps going.
   const ui = createDialog('Channel', { id: 'channel-dialog', onClose: () => { if (!ui.dialog.open) stop(); } });
@@ -102,9 +104,8 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
   const writing = element('div', null, { className: 'channel-writing' });
   writing.append(replying, textLabel, text, send);
   compose.append(who, connect, connectNote, writing, sendState, setup);
-  // The frame's own panel (approving this browser) shows in the dialog: outside a modal
-  // dialog the page is inert, so it could not be used.
-  const frame = createFrame?.({ container: compose }) ?? null;
+  // Posting needs the kit's services; the frame's approval panel is the kit's own dialog.
+  const frame = services?.available ? services : null;
   // Completing a # or @ word being typed (C2): nearby places, followed channels and people.
   const suggestions = element('ul', null, { className: 'channel-suggestions', id: 'channel-suggestions', hidden: '', 'aria-label': 'Suggestions' });
   writing.insertBefore(suggestions, send);
@@ -113,7 +114,7 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
   let place = null, controller = null, replyTo = null;
   // Whether the frame has connected in this page: its credential outlives the page, but each
   // page asks it again (from a click; it answers at once when nothing new is asked).
-  let connected = false;
+  const isConnected = () => Boolean(frame?.connected);
   // The outbox (C4): posts written here, oldest first, until SubEtha takes them.
   let waiting = [], flushing = null;
   const memoryOutbox = new Map();   // where IndexedDB is unavailable, for as long as the page is open
@@ -230,6 +231,8 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
   function add(envelope) {
     const post = decodePost(envelope);
     if (!post || post.topic !== topicOf(post.handle) || posts.has(post.id)) return false;
+    // A post sent twice (its first answer lost) shows once.
+    if ([...posts.values()].some(other => other.handle === post.handle && other.item.id === post.item.id)) return false;
     if (getMutes().includes(post.handle) || getHidden().includes(post.id)) return false;
     posts.set(post.id, post);
     return true;
@@ -342,34 +345,44 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
     const handle = getHandle();
     who.textContent = handle ? `Posting as ${at(handle)}` : 'Posting needs a SubEtha account linked to devicebasedauth.org. Reading never does.';
     // Once known, the handle needs no Connect: posting connects. Posts that wait do need one.
-    connect.hidden = Boolean(handle) && !(summary().waiting && !connected);
+    connect.hidden = Boolean(handle) && !(summary().waiting && !isConnected());
     connect.textContent = handle ? 'Connect to send' : 'Connect to post';
-    connectNote.textContent = handle ? '' : 'devicebasedauth.org asks you to approve this browser, with a $1 monthly cap. Your SubEtha account pays for your posts and for people reading them.';
+    connectNote.textContent = handle ? '' : consentText();
     writing.hidden = !handle;
     textLabel.textContent = place?.kind === 'topic' ? `Post in ${place.title}` : `Post about ${place?.title ?? 'this place'}`;
   }
+  // What connecting agrees to, from the kit's own description of the request.
+  function consentText() {
+    const info = frame.describe();
+    const sites = info.destinations.map(d => `${new URL(d.origin).hostname} (${d.names})`).join(' and ');
+    return `Connecting asks devicebasedauth.org to approve this browser for ${sites}, with caps of $${info.budget.day.toFixed(2)} a day and $${info.budget.month.toFixed(2)} a month.`
+      + ` Posts of 1¢ or less go without asking each time. Your SubEtha account pays for your posts and for people reading them.${info.sharedOrigin ? ' This address is shared with other sites on github.io.' : ''}`;
+  }
   async function ensureConnected() {
-    if (connected) return;
-    await frame.connect(GRANTS, 'Pedway Tools');
-    connected = true;
+    if (isConnected()) return;
+    if (!(await frame.reconnect())) await frame.connect();
   }
   async function linkAccount() {
     connect.disabled = true;
     sendState.textContent = 'Waiting for devicebasedauth.org…';
     try {
       await ensureConnected();
-      const response = await frame.fetch(`${SUBETHA_ORIGIN}/v1/whoami`);
-      if (!response.ok) {
-        sendState.replaceChildren('SubEtha does not know this device yet. Link devicebasedauth.org once in the ',
-          element('a', 'SubEtha console', { href: CONSOLE_URL, target: '_blank', rel: 'noopener noreferrer' }), ' (Devices → Link devicebasedauth.org), then connect again.');
-        return;
+      let handle;
+      try { handle = await frame.whoami(); }
+      catch (error) {
+        if (error?.code === 'not_linked' || error?.code === 'unauthorized') {
+          sendState.replaceChildren('SubEtha does not know this device yet. Link devicebasedauth.org once in the ',
+            element('a', 'SubEtha console', { href: CONSOLE_URL, target: '_blank', rel: 'noopener noreferrer' }), ' (Devices → Link devicebasedauth.org), then connect again.');
+          return;
+        }
+        if (error?.code === 'no_handle') {
+          sendState.replaceChildren('Your SubEtha account has no handle yet. Choose one in the ',
+            element('a', 'SubEtha console', { href: CONSOLE_URL, target: '_blank', rel: 'noopener noreferrer' }), ', then connect again.');
+          return;
+        }
+        throw error;
       }
-      const { handle } = await response.json();
-      if (!handle || !HANDLE.test(handle)) {
-        sendState.replaceChildren('Your SubEtha account has no handle yet. Choose one in the ',
-          element('a', 'SubEtha console', { href: CONSOLE_URL, target: '_blank', rel: 'noopener noreferrer' }), ', then connect again.');
-        return;
-      }
+      if (!HANDLE.test(handle ?? '')) throw new Error('SubEtha sent a handle Pedway cannot use.');
       setHandle(handle);
       onSettings();
       sendState.textContent = `Connected as ${at(handle)}.`;
@@ -378,7 +391,7 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
       await publishProfile();
       void flush();
     } catch (error) {
-      sendState.textContent = error.message;
+      sendState.replaceChildren(...errorText(error));
     } finally { connect.disabled = false; }
   }
   connect.onclick = () => linkAccount();
@@ -390,8 +403,8 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
   }
 
   // The outbox: every post waits here until SubEtha takes it, so one written underground is
-  // sent when the connection comes back. Its Idempotency-Key makes a retry after a lost
-  // answer return the post SubEtha already has instead of a second one.
+  // sent when the connection comes back. A send whose answer was lost is checked before it is
+  // tried again (sentBefore), and readers drop a second copy of one item (src/channels.js).
   async function refreshOutbox() {
     const kept = await store.catch(() => null);
     waiting = kept ? await kept.outbox().catch(() => [...memoryOutbox.values()]) : [...memoryOutbox.values()];
@@ -443,35 +456,52 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
     if (!send) return true;
     // The frame's approval panel shows only in this dialog; elsewhere, connect only a browser
     // that needs no approval (it answers at once).
-    if (click && !connected && (ui.dialog.open || (await frame.status().catch(() => null))?.state === 'active')) await ensureConnected();
-    if (connected) await flush();
+    if (click && !isConnected() && frame.consented) await frame.reconnect().catch(() => false);
+    if (isConnected()) await flush();
     return true;
   }
 
-  /** Sends what waits, oldest first, until something stops it. */
-  function flush() {
+  /**
+   * Whether an entry whose last send lost its answer reached SubEtha after all: its topic is
+   * read (publicly when it can be) for the same item, or the same profile text.
+   */
+  async function sentBefore(entry) {
+    if (!entry.attempted) return null;
+    const found = await pollTopic(entry.topic, { since: entry.before ?? null }).catch(() => null);
+    if (found?.status !== 'ok') return null;
+    return found.envelopes.find(envelope => isProfile(entry) ? envelope.message === entry.body.message
+      : decodePost(envelope)?.item.id === entry.item.id) ?? null;
+  }
+  /** Sends what waits, oldest first, until something stops it. confirm(cost): from a click, asks before a dear post. */
+  function flush({ confirm = null } = {}) {
     if (!frame) return Promise.resolve();
     flushing ??= (async () => {
       // Each entry once, oldest first, including any queued meanwhile (a profile after a post).
       const tried = new Set();
       for (let entry; (entry = (await refreshOutbox()).find(value => value.state !== 'failed' && !tried.has(value.id)));) {
         tried.add(entry.id);
-        let outcome, answer = {};
+        let outcome, answer = {}, failure = null;
         try {
-          const response = await frame.fetch(`${SUBETHA_ORIGIN}/`, { method: 'POST', body: JSON.stringify(entry.body),
-            headers: { 'Content-Type': 'application/json', 'Idempotency-Key': `pedway-${entry.id}` } });
-          answer = await response.json().catch(() => ({}));
-          outcome = sendOutcome({ status: response.status });
-          if (outcome === 'sent') connected = true;
+          const earlier = await sentBefore(entry);
+          if (earlier) answer = earlier;
+          else {
+            // Marked first: if the answer is lost, the next try looks for the post before sending again.
+            await updateEntry(entry.id, { attempted: true, before: ulidAt(Date.now() - 60e3) });
+            const sent = await frame.publish(entry.topic, entry.body, { confirm });
+            if (!sent.id) throw Object.assign(new Error('SubEtha took the post without saying its id.'), { code: 'unavailable' });
+            answer = { id: sent.id, time: Math.floor(Date.now() / 1000), event: 'message', title: entry.body.title, message: entry.body.message, tags: entry.body.tags };
+          }
+          outcome = 'sent';
         } catch (error) {
-          outcome = sendOutcome({ error: error.code ?? 'network_error' });
+          failure = error;
+          outcome = errorOutcome(error);
           answer = { message: error.message };
         }
         if (outcome === 'sent' && isProfile(entry)) {
           await removeEntry(entry.id);
           setProfileSent({ message: entry.body.message, at: Date.now() });
           onSentProfile(entry.handle, { ...answer, topic: entry.topic, content_type: 'application/json', message: entry.body.message });
-          const check = answer.id ? await pollTopic(entry.topic, { since: answer.id }).catch(() => null) : null;
+          const check = await pollTopic(entry.topic, { since: answer.id }).catch(() => null);
           onProfile({ state: check?.status === 'private' ? 'private' : 'sent' });
           continue;
         }
@@ -486,18 +516,20 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
           if (place && entry.topic === topicOf(entry.handle)) {
             sendState.textContent = 'Posted.';
             // A topic is private until its owner opens it up in SubEtha's console.
-            const check = await pollTopic(entry.topic, { since: answer.id });
-            if (check.status === 'private') showSetup(entry.topic);
+            const check = await pollTopic(entry.topic, { since: answer.id }).catch(() => null);
+            if (check?.status === 'private') showSetup(entry.topic);
           }
           continue;
         }
-        if (outcome === 'failed') { await updateEntry(entry.id, { state: 'failed', error: ERRORS[answer.error] ?? answer.message ?? 'SubEtha refused it.' }); reportProfile(); render(); continue; }
-        if (outcome === 'connect') connected = false;
+        if (outcome === 'failed') { await updateEntry(entry.id, { state: 'failed', error: ERRORS[failure?.code] ?? answer.message ?? 'SubEtha refused it.' }); reportProfile(); render(); continue; }
         await updateEntry(entry.id, { error: answer.message ?? null });
         if (isProfile(entry) && !summary().waiting) { reportProfile(); break; }
         const count = summary().waiting;
-        sendState.textContent = outcome === 'connect' ? `${count === 1 ? 'Your post waits' : `${count} posts wait`} on this device. Connect to send.`
-          : `Offline? ${count === 1 ? 'Your post waits' : `${count} posts wait`} on this device and will be sent when SubEtha can be reached.`;
+        const waits = count === 1 ? 'Your post waits' : `${count} posts wait`;
+        if (failure?.code === 'price') sendState.textContent = `${failure.message} ${waits} on this device: Send now asks you first.`;
+        else if (failure?.depositUrl || failure?.linkUrl) sendState.replaceChildren(...errorText(failure), ` ${waits} on this device.`);
+        else sendState.textContent = outcome === 'connect' ? `${waits} on this device. Connect to send.`
+          : `Offline? ${waits} on this device and will be sent when SubEtha can be reached.`;
         renderCompose();
         break;
       }
@@ -506,8 +538,8 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
     return flushing;
   }
   // Coming back online, and every minute while posts wait, try again.
-  addEventListener('online', () => { if (connected) void flush(); if (ui.dialog.open) void load(); });
-  setInterval(() => { if (connected && (summary().waiting || profileWaiting()) && navigator.onLine !== false) void flush(); }, 60e3);
+  addEventListener('online', () => { if (isConnected()) void flush(); if (ui.dialog.open) void load(); });
+  setInterval(() => { if (isConnected() && (summary().waiting || profileWaiting()) && navigator.onLine !== false) void flush(); }, 60e3);
 
   compose.onsubmit = async event => {
     event.preventDefault();
@@ -527,7 +559,7 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
     sendState.textContent = 'Posting…';
     send.disabled = true;
     try { await ensureConnected(); }
-    catch (error) { sendState.textContent = `${error.message} Your post waits on this device.`; send.disabled = false; return; }
+    catch (error) { sendState.replaceChildren(...errorText(error), ' Your post waits on this device.'); send.disabled = false; return; }
     await flush();
     send.disabled = false;
   };
@@ -567,8 +599,8 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
       if (!first) return;
       if (!ui.dialog.open || place?.channel !== first.place.channel) this.open(first.place);
       if (!first || first.state === 'failed') return;
-      try { await ensureConnected(); } catch (error) { sendState.textContent = error.message; return; }
-      await flush();
+      try { await ensureConnected(); } catch (error) { sendState.replaceChildren(...errorText(error)); return; }
+      await flush({ confirm: async cost => globalThis.confirm(`Sending costs $${cost.toFixed(4)} a post. Send?`) });
     },
   };
 }

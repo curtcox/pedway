@@ -18,6 +18,17 @@ const PREFIX = `${NAMESPACE}_`;
 // The longest slug that still fits SubEtha's 64-character topic names.
 const SLUG_MAX = 64 - PREFIX.length - 2;
 
+const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+/**
+ * The smallest message id (a ULID) SubEtha could give at time ms, for reading only what
+ * arrived after a moment (since=) without knowing an id.
+ */
+export function ulidAt(ms) {
+  let time = Math.max(0, Math.floor(ms)), head = '';
+  for (let i = 0; i < 10; i++) { head = CROCKFORD[time % 32] + head; time = Math.floor(time / 32); }
+  return head + '0'.repeat(16);
+}
+
 /** 'Lost & Found!' → 'lost-found'; "Macy's" → 'macys'. */
 export function slugify(text) {
   return String(text).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/['’]/g, '')
@@ -68,6 +79,10 @@ export function channelOf(item) {
 }
 
 const bytes = text => new TextEncoder().encode(text).length;
+// Posts sent through Fragment Kit's services carry no content type (its send takes only a
+// title, message and tags); older ones say application/json. Either way the body is checked.
+const jsonBody = envelope => (envelope.content_type === undefined || envelope.content_type === 'application/json')
+  && typeof envelope.message === 'string' && envelope.message.startsWith('{') && MESSAGE_ID.test(envelope.id ?? '');
 
 /**
  * The SubEtha message for an item: its JSON as the body, plus a plain title and tags so
@@ -103,7 +118,7 @@ export function decodePost(envelope) {
   if (!envelope || typeof envelope !== 'object' || (envelope.event && envelope.event !== 'message')) return null;
   const topic = parseTopic(envelope.topic);
   if (!topic || topic.kind === PROFILE || topic.kind === REMINDERS) return null;
-  if (envelope.content_type !== 'application/json' || typeof envelope.message !== 'string' || !MESSAGE_ID.test(envelope.id ?? '')) return null;
+  if (!jsonBody(envelope)) return null;
   let body;
   try { body = JSON.parse(envelope.message); } catch { return null; }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
@@ -223,7 +238,7 @@ export function encodeProfile({ name = '', posts = [], follows = [] } = {}) {
 export function decodeProfile(envelope) {
   if (!envelope || typeof envelope !== 'object' || (envelope.event && envelope.event !== 'message')) return null;
   const topic = parseTopic(envelope.topic);
-  if (topic?.kind !== PROFILE || envelope.content_type !== 'application/json' || typeof envelope.message !== 'string' || !MESSAGE_ID.test(envelope.id ?? '')) return null;
+  if (topic?.kind !== PROFILE || !jsonBody(envelope)) return null;
   let body;
   try { body = JSON.parse(envelope.message); } catch { return null; }
   if (!body || body.pedway !== 'profile' || body.v !== 1) return null;

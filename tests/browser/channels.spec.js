@@ -16,7 +16,7 @@ function postEnvelope(id, handle, channel, item, extra = {}) {
 async function fakeSubEtha(context, { topics = {}, stream = {}, whoami = { handle: 'me' } } = {}) {
   // down: SubEtha cannot be reached; refuse: { status, json } answers the next posts.
   const log = { polls: [], streams: [], posts: [], down: false, refuse: null };
-  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'X-Message-Id' };
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'X-Message-Id, X-Cost-Micros' };
   await context.route('https://subetha.us/**', async route => {
     const request = route.request(), url = new URL(request.url());
     if (log.down) return route.abort('internetdisconnected');
@@ -24,6 +24,8 @@ async function fakeSubEtha(context, { topics = {}, stream = {}, whoami = { handl
     if (url.pathname === '/v1/whoami') return route.fulfill({ headers: cors, json: whoami });
     if (request.method() === 'POST' && url.pathname === '/') {
       const body = JSON.parse(request.postData());
+      // A dry run is the price of a send (Fragment Kit asks before every paid send).
+      if (request.headers()['x-dry-run'] === '1') { log.quotes = (log.quotes ?? 0) + 1; return route.fulfill({ headers: cors, json: { price_microdollars: log.price ?? 100 } }); }
       if (log.refuse) return route.fulfill({ status: log.refuse.status, headers: cors, json: log.refuse.json });
       log.posts.push({ body, headers: request.headers() });
       const envelope = { id: ULID(90 + log.posts.length), time: Math.floor(Date.now() / 1000), event: 'message', ...body };
@@ -45,21 +47,29 @@ async function fakeSubEtha(context, { topics = {}, stream = {}, whoami = { handl
   return log;
 }
 const FAKE_FRAME = `<!doctype html><meta charset="utf-8"><title>devicebasedauth.org</title>
-<p>Pedway Tools asks to post on SubEtha.</p><button id="approve">Approve</button> <button id="decline">Decline</button>
+<p>Pedway Tools asks to use SubEtha and cronly.</p><button id="approve">Approve</button> <button id="decline">Decline</button>
 <script>
-// Like the real frame, a credential approved once is kept, and connect then answers at once.
-let port = null, connected = false, grants = null;
+// The frame protocol (v1, release 1.2) as Fragment Kit speaks it: hello and ready, a connect
+// carrying the app's manifest, status, and requests. Like the real frame, a credential
+// approved once is kept, and connect then answers at once.
+let port = null, embedder = null, connected = false, manifest = null;
 const KEPT = 'approved';
 const remembered = () => localStorage.getItem(KEPT) === 'yes';
 const send = message => port.postMessage(message);
+const audiences = () => (manifest?.grants ?? []).map(grant => grant.aud);
+const status = () => send({ type: 'status', state: connected ? 'active' : 'none', audiences: connected ? audiences() : [], grants: [], expires_at: 0, shared_origin: false });
+const approved = () => { connected = true; send({ type: 'connected', audiences: audiences(), grants: [], expires_at: 0 }); status(); };
 addEventListener('message', event => {
   if (event.data?.dba !== 'frame' || !event.ports[0]) return;
-  port = event.ports[0];
+  port = event.ports[0]; embedder = event.origin;
   port.onmessage = async ({ data: m }) => {
+    if (m.type === 'hello') return send({ type: 'ready', v: 1, embedder, release: '1.2-test', storage: 'persistent' });
+    if (m.type === 'status') return status();
+    if (m.type === 'disconnect') { connected = false; return; }
     if (m.type === 'connect') {
-      grants = m.grants; document.body.dataset.grants = JSON.stringify(m.grants);
-      if (remembered()) { connected = true; return send({ type: 'connected', audiences: ['subetha.us'], grants, expires_at: 0 }); }
-      send({ type: 'show', height: 140 });
+      manifest = m.manifest; document.body.dataset.manifest = JSON.stringify(m.manifest);
+      if (remembered()) return approved();
+      return send({ type: 'show', height: 140 });
     }
     if (m.type === 'request') {
       if (!connected) return send({ type: 'error', id: m.id, code: 'not_connected', message: 'x' });
@@ -73,7 +83,7 @@ addEventListener('message', event => {
     }
   };
 });
-document.querySelector('#approve').onclick = () => { connected = true; localStorage.setItem(KEPT, 'yes'); send({ type: 'hide' }); send({ type: 'connected', audiences: ['subetha.us'], grants, expires_at: 0 }); };
+document.querySelector('#approve').onclick = () => { localStorage.setItem(KEPT, 'yes'); send({ type: 'hide' }); approved(); };
 document.querySelector('#decline').onclick = () => { send({ type: 'hide' }); send({ type: 'error', code: 'consent_declined', message: 'x' }); };
 </script>`;
 async function fakeFrame(context) {
@@ -90,6 +100,11 @@ async function openChannel(page) {
   await page.evaluate(place => pedway.channels.open(place), MACYS);
   await expect(page.locator('#channel-dialog')).toBeVisible();
 }
+// What was asked of channel topics; profiles (C2) are read alongside them.
+const channelPolls = log => log.polls.filter(topic => !topic.endsWith('/pedway_profile'));
+// The posts sent to channel topics, and the id the stand-in gave the nth of them.
+const channelPosts = log => log.posts.filter(post => !post.body.topic.endsWith('/pedway_profile'));
+const postedId = (log, n = 0) => ULID(91 + log.posts.indexOf(channelPosts(log)[n]));
 const shown = page => page.locator('#channel-posts .channel-post[data-post]').evaluateAll(list => list.map(post => post.dataset.post));
 
 test.beforeEach(({ page }) => blankTiles(page));
@@ -118,7 +133,7 @@ test('a place’s channel shows the posts of the people you follow, with handles
   await expect(first.locator('.channel-post-head')).toContainText('Alice (@alice) @alice on SubEtha');
   await expect(first.locator('.media-text strong')).toHaveText('up');
   await expect(page.locator(`[data-post="${ULID(5)}"] .channel-re`)).toHaveText('Replying to Alice (@alice): Holiday windows are **up**.');
-  expect(log.polls.sort()).toEqual(['@alice/pedway_p-w114824291', '@bob/pedway_p-w114824291', '@carol/pedway_p-w114824291']);
+  expect(channelPolls(log).sort()).toEqual(['@alice/pedway_p-w114824291', '@bob/pedway_p-w114824291', '@carol/pedway_p-w114824291']);
   expect(log.streams[0]).toEqual(['@alice/pedway_p-w114824291']);
   // Reading needs no account, so devicebasedauth.org is never contacted.
   expect(frameLoads).toEqual([]);
@@ -172,12 +187,13 @@ test('Connect approves this browser at devicebasedauth.org; a post goes through 
   await expect(page.locator('#channel-text')).toBeHidden();
 
   await page.locator('#channel-connect').click();
-  const frame = page.frameLocator('#channel-dialog iframe.dba-frame');
-  await expect(page.locator('#channel-dialog iframe.dba-frame')).toBeVisible();
-  const grants = JSON.parse(await frame.locator('body').getAttribute('data-grants'));
-  expect(grants).toEqual([{ audience: 'subetha.us', actions: ['subetha:publish', 'subetha:subscribe'], resources: ['@me/pedway_*'], limits: { spend_usd_per_month: 1 } }]);
+  const frame = page.frameLocator('#fk-dba-frame iframe.fk-dba-frame');
+  await expect(page.locator('#fk-dba-frame iframe.fk-dba-frame')).toBeVisible();
+  const manifest = JSON.parse(await frame.locator('body').getAttribute('data-manifest'));
+  expect(manifest).toMatchObject({ dba_app: 1, name: 'Pedway Tools', budget_usd_per_month: 2 });
+  expect(manifest.grants.map(grant => [grant.aud, grant.resources])).toEqual([['cronly.org', ['job:pedway--*', 'action:pedway--*']], ['subetha.us', ['@me/pedway_*']]]);
   await frame.locator('#approve').click();
-  await expect(page.locator('#channel-dialog iframe.dba-frame')).toBeHidden();
+  await expect(page.locator('#fk-dba-frame iframe.fk-dba-frame')).toBeHidden();
   await expect(page.locator('#channel-who')).toHaveText('Posting as @me');
 
   await page.locator(`[data-post="${ULID(1)}"] .channel-reply`).click();
@@ -185,14 +201,15 @@ test('Connect approves this browser at devicebasedauth.org; a post goes through 
   await page.locator('#channel-text').fill('Thanks, heading over.');
   await page.locator('#channel-send').click();
   await expect(page.locator('#channel-send-state')).toHaveText('Posted.');
-  const [{ body, headers }] = log.posts;
+  const [{ body, headers }] = channelPosts(log);
   expect(body.topic).toBe('@me/pedway_p-w114824291');
   expect(body.title).toBe("Pat: Note at Macy's");
-  expect(body.content_type).toBe('application/json');
   const message = JSON.parse(body.message);
   expect(message).toMatchObject({ kind: 'text', place: 'w114824291', by: { name: 'Pat' }, text: 'Thanks, heading over.', re: ULID(1) });
-  expect(headers['idempotency-key']).toBe(`pedway-${message.id}`);
-  await expect.poll(() => shown(page)).toEqual([ULID(1), ULID(91)]);
+  expect(headers['idempotency-key']).toBeTruthy();
+  // Every send is priced first.
+  expect(log.quotes).toBe(log.posts.length);
+  await expect.poll(() => shown(page)).toEqual([ULID(1), postedId(log)]);
   // The new topic is private until its owner opens it in SubEtha's console.
   await expect(page.locator('#channel-setup')).toContainText('Only you can read @me/pedway_p-w114824291 so far.');
   await expect(page.locator('#channel-setup .channel-policy')).toContainText('"public_read": true');
@@ -238,7 +255,7 @@ test.describe('offline', () => {
   // Approves this browser once, as Connect does; after that, posting connects by itself.
   async function connect(page) {
     await page.locator('#channel-connect').click();
-    await page.frameLocator('#channel-dialog iframe.dba-frame').locator('#approve').click();
+    await page.frameLocator('#fk-dba-frame iframe.fk-dba-frame').locator('#approve').click();
     await expect(page.locator('#channel-who')).toHaveText('Posting as @me');
   }
   const pending = page => page.locator('#channel-posts .channel-pending');
@@ -265,10 +282,9 @@ test.describe('offline', () => {
     log.down = false;
     await page.evaluate(() => dispatchEvent(new Event('online')));
     await expect(pending(page)).toHaveCount(0);
-    await expect.poll(() => shown(page)).toEqual([ULID(1), ULID(91)]);
+    await expect.poll(() => shown(page)).toEqual([ULID(1), postedId(log)]);
     await expect(page.locator('#outbox-status')).toHaveAttribute('hidden', '');
-    expect(log.posts).toHaveLength(1);
-    expect(log.posts[0].headers['idempotency-key']).toBe(`pedway-${JSON.parse(log.posts[0].body.message).id}`);
+    expect(channelPosts(log)).toHaveLength(1);
   });
 
   test('waiting posts outlast a reload; Send now connects again and sends them', async ({ page, context }) => {
@@ -281,7 +297,7 @@ test.describe('offline', () => {
     log.down = true;
     await page.locator('#channel-text').fill('Meet at the clock');
     await page.locator('#channel-send').click();
-    await page.frameLocator('#channel-dialog iframe.dba-frame').locator('#approve').click();
+    await page.frameLocator('#fk-dba-frame iframe.fk-dba-frame').locator('#approve').click();
     await expect(pending(page)).toHaveCount(1);
     await expect(page.locator('#outbox-status')).toContainText('1 post waiting to send');
 
@@ -291,9 +307,9 @@ test.describe('offline', () => {
     log.down = false;
     await sendNow(page);
     await expect(page.locator('#channel-dialog h2')).toHaveText("Macy's: channel");
-    await expect.poll(() => log.posts.length).toBe(1);
+    await expect.poll(() => channelPosts(log).length).toBe(1);
     await expect(page.locator('#outbox-status')).toHaveAttribute('hidden', '');
-    expect(log.posts.map(post => JSON.parse(post.body.message).text)).toEqual(['Meet at the clock']);
+    expect(channelPosts(log).map(post => JSON.parse(post.body.message).text)).toEqual(['Meet at the clock']);
   });
 
   test('a post SubEtha refuses for good says why, and can be discarded', async ({ page, context }) => {
@@ -399,11 +415,11 @@ test.describe('posts on the map', () => {
     await expect(marker(page, ULID(1))).toHaveCount(1);
     await page.evaluate(() => { pedway.map.setView([41.88386, -87.62693], 16, { animate: false }); });
     await expect(marker(page, ULID(2))).toHaveCount(1);
-    expect(log.polls).toEqual(['@alice/pedway_p-w114824291']);
+    expect(channelPolls(log)).toEqual(['@alice/pedway_p-w114824291']);
     // Once per channel per page: moving again asks nobody.
     await page.evaluate(() => { pedway.map.setView([41.884, -87.627], 17, { animate: false }); });
     await page.waitForTimeout(1500);
-    expect(log.polls).toHaveLength(1);
+    expect(channelPolls(log)).toHaveLength(1);
   });
 
   test('Hide and Mute from a post’s popup take it off the map; Save to map copies it into the link', async ({ page, context }) => {

@@ -8,7 +8,7 @@ import { createMediaEditor } from './media-editor.js';
 import { createMediaPanel } from './media-panel.js';
 import { createMediaViewer } from './media-viewer.js';
 import { createChannelView, setupView } from './channel-view.js';
-import { createDbaFrame } from './dba-frame.js';
+import { openServices } from './services.js';
 import { placeChannel, parseChannel, parseShareFragment, channelLabel } from './channels.js';
 import { createProfiles } from './profiles.js';
 import { createPersonView } from './person-view.js';
@@ -143,6 +143,9 @@ const mediaPanel = createMediaPanel(L, map, { container: document.getElementById
 // The viewer steps through the items the map shows, channel posts with them, in the filter's order (oldest first).
 const viewable = () => filterMedia([...current.map.media, ...(posts?.items() ?? [])], current.map.filter ?? {}, { inView: null });
 const isPost = id => Boolean(posts?.post(id));
+// SubEtha and cronly through Fragment Kit's services (docs/services-plan.md, D). Creating them
+// contacts nothing; devicebasedauth.org loads only when the person connects.
+const services = SELF_CONTAINED ? null : await openServices({ config, type }).catch(() => null);
 // Place channels on SubEtha (C): reading needs nothing; posting goes through devicebasedauth.org's frame.
 // The status bar says when posts wait to be sent (C4).
 const outboxStatus = element('span', '', { id: 'outbox-status', hidden: '' });
@@ -165,7 +168,7 @@ function channelSettings({ from = null } = {}) {
   void posts?.refreshFollowed();
   if (from !== 'channel') void channels?.publishProfile({ click: Boolean(getHandle()) }).catch(() => {});
 }
-const channels = SELF_CONTAINED ? null : createChannelView({ createFrame: createDbaFrame, store: channelStore, onOutbox: showOutbox, files: mediaFiles,
+const channels = SELF_CONTAINED ? null : createChannelView({ services, store: channelStore, onOutbox: showOutbox, files: mediaFiles,
   // Puts the people this viewer follows into the map, for whoever opens its link.
   onSuggest: handles => { current = type.normalize({ ...current, src: title.value, map: { ...current.map, follow: handles } }); changed(); },
   onSave: item => savePost(item),
@@ -540,6 +543,6 @@ if (posts) {
 }
 
 // Exposed for browser tests and debugging.
-globalThis.pedway = { map, shell, urlState, snapshot, examples, pins, media, posts, mediaPanel, viewer, channels, profiles, personView, channelList, mediaStore, mediaEditor, publisher, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
+globalThis.pedway = { services, map, shell, urlState, snapshot, examples, pins, media, posts, mediaPanel, viewer, channels, profiles, personView, channelList, mediaStore, mediaEditor, publisher, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
 document.body.dataset.ready = 'true';
 document.documentElement.dataset.ready = 'true';
