@@ -35,8 +35,9 @@ the plan below, this list wins.
 * **C8.** Spot channels (`s-<geohash9>`) and a pin's or event's `ch` are built,
   and a spot's name travels in the poster's profile. **Setting policy from the
   app is not:** the kit has no `subetha.policy()`, so a new channel still shows
-  the one-time console step. **Open a channel here** is in pin and event popups;
-  the map's long-press menu does not have it yet.
+  the one-time console step. **Open a channel here** is in pin and event popups.
+  A long press on the map still adds a pin, whose popup then opens the spot's
+  channel; there is no separate long-press menu.
 * **E1.** As planned (`src/events.js`, `src/events-layer.js`,
   `src/event-editor.js`). An event is shared with **Share** as an `event` share
   rather than an event post kind.
@@ -44,8 +45,9 @@ the plan below, this list wins.
   (`pedway--r-<id>` for reminders, `pedway--p-<id>` for posts), each POSTing its
   whole SubEtha message, instead of one `pedway--publish` action. The kit cannot
   delete actions, so **Cancel** removes the job and leaves its action, which
-  costs nothing while no job runs it. **Remind me** is on events and pins and in
-  **Scheduled** (More); places, posts and media items do not have it yet.
+  costs nothing while no job runs it. **Remind me** is on events, pins, places, media
+  items and channel posts, and in **Scheduled** (More); it is left out where
+  scheduling is not available.
   **Scheduled** lists jobs with **Run now**, **Pause**/**Resume** and **Cancel**
   (no editing: cancel and schedule again), and turns on notifications for
   reminders. A repeating post is the same message each time, so readers see it

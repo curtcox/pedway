@@ -10,7 +10,7 @@ import { eventTimeText, isPast, eventCalendar, calendarFileName } from './events
  * address for calendar entries. onEdit(id), onMove(id, lat, lon), onChannel(id), onShare(id)
  * and onRemind(id) are the popup's buttons (null leaves one out).
  */
-export function createEventLayer(L, map, group, { placeName = async () => null, link = () => null, onEdit, onMove, onChannel = null, onShare = null, onRemind = null }) {
+export function createEventLayer(L, map, group, { placeName = async () => null, link = () => null, onEdit, onMove, onChannel = null, onShare = null, onRemind = null, canRemind = () => true }) {
   const markers = new Map();
   function icon(event) {
     const node = element('span', '▦', { className: 'event-icon', 'aria-hidden': 'true' });
@@ -40,7 +40,7 @@ export function createEventLayer(L, map, group, { placeName = async () => null, 
       node.onclick = () => { map.closePopup(); handler(event.id); };
       actions.append(node);
     };
-    button('Remind me', 'event-remind', `Remind me: ${event.title}`, isPast(event) ? null : onRemind);
+    button('Remind me', 'event-remind', `Remind me: ${event.title}`, isPast(event) || !canRemind() ? null : onRemind);
     button('Channel', 'event-channel', `Channel: ${event.title}`, onChannel);
     button('Share', 'event-share', `Share ${event.title} on SubEtha`, onShare);
     button('Edit', 'event-edit', `Edit ${event.title}`, onEdit);

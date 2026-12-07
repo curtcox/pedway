@@ -17,7 +17,7 @@ function icon(L, item, markerClass = '') {
 // A channel post's publisher is the account SubEtha published it in; a map item's is a claim.
 export const byLine = (item, verified) => verified ? `By ${publisherName(item.by)}, on SubEtha` : `By ${publisherName(item.by)}, as named in this map`;
 
-function popup(item, { placeName, onRemove, onView, files, view, verified, actions: extra }) {
+function popup(item, { placeName, onRemove, onView, onRemind, canRemind, files, view, verified, actions: extra }) {
   const body = element('div', null, { className: verified ? 'media-popup post-popup' : 'media-popup', 'data-media': item.id });
   const heading = element('h3', KIND_NAMES[item.kind]);
   // This browser's own copy of the file shows here, under the heading.
@@ -46,6 +46,11 @@ function popup(item, { placeName, onRemove, onView, files, view, verified, actio
     open.onclick = () => onView(item.id);
     actions.append(open);
   }
+  if (onRemind && canRemind()) {
+    const remind = element('button', 'Remind me', { type: 'button', className: 'media-remind', 'aria-label': `Remind me: ${mediaTitle(item)}` });
+    remind.onclick = () => { view.close(); onRemind(item); };
+    actions.append(remind);
+  }
   if (extra) actions.append(...extra(item));
   if (onRemove) {
     const remove = element('button', 'Remove from map', { type: 'button', className: 'media-remove' });
@@ -61,9 +66,10 @@ function popup(item, { placeName, onRemove, onView, files, view, verified, actio
  * files: how files are found, loaded and published (showFile in src/media-view.js).
  * onView(id) opens the media viewer at an item (M6). For channel posts (src/post-layer.js):
  * verified says the publisher is SubEtha's, actions(item) adds the post's own buttons, and
- * markerClass styles their markers apart; onRemove is then null.
+ * markerClass styles their markers apart; onRemove is then null. onRemind(item) is Remind me,
+ * shown while canRemind() says scheduling is available.
  */
-export function createMediaLayer(L, map, group, { placeName, onRemove = null, onView = null, files = {}, verified = false, actions = null, markerClass = '' }) {
+export function createMediaLayer(L, map, group, { placeName, onRemove = null, onView = null, onRemind = null, canRemind = () => true, files = {}, verified = false, actions = null, markerClass = '' }) {
   const markers = new Map(), urls = new Set(), controllers = new Set();
   let open = null;
   map.on('popupopen', event => { open = event.popup; });
@@ -73,7 +79,7 @@ export function createMediaLayer(L, map, group, { placeName, onRemove = null, on
     if (!open?.isOpen() || !open._contentNode?.querySelector('.media-popup')) return;
     open._updateLayout(); open._updatePosition(); open._adjustPan();
   };
-  const options = { placeName, onRemove, onView, files, view: { urls, controllers, relayout }, verified, actions };
+  const options = { placeName, onRemove, onView, onRemind, canRemind, files, view: { urls, controllers, relayout, close: () => map.closePopup() }, verified, actions };
   // Object URLs for previews live as long as their popup, and so do downloads.
   map.on('popupclose', () => {
     for (const url of urls) URL.revokeObjectURL(url);

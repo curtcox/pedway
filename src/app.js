@@ -30,7 +30,7 @@ import { unreadCounts, watchedChannels, totalUnread } from './unread.js';
 import { filterMedia, isFiltering, matches } from './media-filter.js';
 import { openMediaStore } from './media-store.js';
 import { createMediaPublisher, fetchMediaFile, autoLoadable } from './hashbin-media.js';
-import { newMediaId, fromChicagoWall, toChicagoWall } from './media.js';
+import { newMediaId, fromChicagoWall, toChicagoWall, KIND_NAMES } from './media.js';
 import { createPinEditor } from './pin-editor.js';
 import { createShare } from './share.js';
 import { pinAt, pinLocation, inChicago, LIMITS, LAYERS, OVERLAYS, LEVELS, BASES } from './doc.js';
@@ -100,7 +100,12 @@ const MaskedTiles = L.TileLayer.extend({
 const tiles = SELF_CONTAINED ? null : new MaskedTiles(TILE_URL, { maxZoom: MAX_ZOOM, attribution: TILE_ATTRIBUTION, crossOrigin: true });
 map.attributionControl.addAttribution(TILE_ATTRIBUTION);
 L.control.scale({ imperial: true, metric: true }).addTo(map);
+// Remind me (E2) from any popup. The dialog needs the services, which open later, so the
+// layers ask canRemind() each time a popup opens and call remindAbout once it exists.
+let remindAbout = null;
+const canRemind = () => Boolean(remindAbout);
 const pins = createPinLayer(L, map, {
+  canRemind,
   onEdit: id => { const pin = findPin(id); if (pin) { pins.close(); editor.open(pin); } },
   onMove: (id, lat, lon) => setPins(current.map.pins.map(p => p.id === id ? pinAt(lat, lon, p) : p)),
   // A pin's channel opens; a pin without one gets a spot channel, kept in the map (C8).
@@ -121,7 +126,7 @@ const pins = createPinLayer(L, map, {
     const pin = findPin(id);
     if (!pin) return;
     pins.close();
-    remindDialog?.open({ text: pin.label || 'Pin', at: pin.at });
+    remindAbout?.({ text: pin.label || 'Pin', at: pin.at });
   },
   onShare: SELF_CONTAINED ? null : id => {
     const pin = findPin(id);
@@ -147,7 +152,9 @@ const data = createDataLayers(L, map, { tiles, overlays, readout,
   // A self-contained copy contacts no other server, so it has nothing to load automatically.
   panelExtras: SELF_CONTAINED ? {} : { media: autoLoadControl() },
   // Channels need SubEtha, so a self-contained copy has none.
-  onChannel: SELF_CONTAINED ? null : place => { map.closePopup(); channels.open({ ...place, channel: placeChannel(place.place) }); } });
+  onChannel: SELF_CONTAINED ? null : place => { map.closePopup(); channels.open({ ...place, channel: placeChannel(place.place) }); },
+  onRemind: SELF_CONTAINED ? null : place => { map.closePopup(); remindAbout?.({ text: place.title, at: encodeGeohash(place.lat, place.lon, 9) }); },
+  canRemind });
 const mapCentre = () => { const { lat, lng } = map.getCenter(); return [lat, lng]; };
 // Files added here are kept in this browser. It opens in the background, so the map
 // never waits for it; it resolves null where it cannot open.
@@ -178,6 +185,7 @@ const media = createMediaLayer(L, map, data.groups.get('media'), {
   placeName: mediaPlaceName, files: mediaFiles,
   onRemove: id => { map.closePopup(); setMedia(current.map.media.filter(item => item.id !== id)); },
   onView: id => viewer.open(viewable(), id),
+  onRemind: SELF_CONTAINED ? null : item => void remindItem(item), canRemind,
 });
 const mediaPanel = createMediaPanel(L, map, { container: document.getElementById('app'),
   placeName: mediaPlaceName,
@@ -270,7 +278,8 @@ function savePost(item) {
 // Channel posts from the people this viewer follows, on the map beside its own media (C3).
 const posts = SELF_CONTAINED ? null : createPostLayer(L, map, data.groups.get('posts'), {
   store: channelStore, placeName: mediaPlaceName, files: mediaFiles, onSave: item => savePost(item), profiles, locate,
-  onView: id => viewer.open(viewable(), id), onChannel: place => channels.open(place), onChange: () => { showMedia(); showUnread(); showSharedPins(); } });
+  onView: id => viewer.open(viewable(), id), onChannel: place => channels.open(place), onChange: () => { showMedia(); showUnread(); showSharedPins(); },
+  onRemind: item => void remindItem(item), canRemind });
 // Pins shared with followers or in channels (SH), beside channel posts and switched with them.
 const sharedPins = SELF_CONTAINED ? null : createSharedPins(L, map, data.groups.get('posts'), {
   onAdd: pin => addSharedPin(pin), onOpenMap: link => openSharedMap(link),
@@ -315,6 +324,14 @@ const remindDialog = scheduler ? createRemindDialog({
     setStatus(`Reminder saved: ${readable}.`);
   },
 }) : null;
+remindAbout = remindDialog ? options => remindDialog.open(options) : null;
+/** Remind me on a media item or post: its note's first line, at its spot, at its time when that is still ahead. */
+async function remindItem(item) {
+  const text = (item.text ?? '').split('\n').find(line => line.trim())?.replace(/[#*_`>[\]]/g, '').trim().slice(0, 120) || KIND_NAMES[item.kind];
+  const time = Date.parse(item.time);
+  const place = item.place ? await mediaPlaceName(item.place) : null;
+  remindAbout?.({ text, at: item.at, place, ...(time > Date.now() + 3600e3 ? { due: time } : {}) });
+}
 let laterPost = null;   // the post Post later is scheduling: { post, resolve }
 const postLater = scheduler ? createPostLaterDialog({
   explain: cron => services.cronly.explainCron(cron, { timezone: 'America/Chicago' }),
@@ -476,11 +493,12 @@ const eventLayer = createEventLayer(L, map, data.groups.get('events'), {
     }
     void openChannel(channel);
   },
-  onRemind: SELF_CONTAINED || !services ? null : async id => {
+  canRemind,
+  onRemind: SELF_CONTAINED ? null : async id => {
     const event = findEvent(id);
     if (!event) return;
     const link = mapFragment();
-    remindDialog?.open({ text: event.title, due: Date.parse(event.start), at: event.at, place: event.place ? await mediaPlaceName(event.place) : null,
+    remindAbout?.({ text: event.title, due: Date.parse(event.start), at: event.at, place: event.place ? await mediaPlaceName(event.place) : null,
       ...(link.length <= 2000 ? { link } : {}) });
   },
   onShare: SELF_CONTAINED ? null : id => {

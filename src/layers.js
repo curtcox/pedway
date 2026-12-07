@@ -29,6 +29,8 @@ function osmLink(id) {
 }
 // A place's channel (docs/media-and-chat.md, C3), set by createDataLayers when the app has channels.
 let openChannel = null;
+// Remind me at a place (docs/services-plan.md, E2), set the same way; shown while canRemind() holds.
+let remindAt = null, canRemind = () => false;
 function card(title, lines, osm, at) {
   const body = element('div', null, { className: 'data-popup' });
   body.append(element('h3', title));
@@ -41,6 +43,11 @@ function card(title, lines, osm, at) {
     const channel = element('button', 'Channel', { type: 'button', className: 'data-channel', 'aria-label': `Channel: posts about ${title}` });
     channel.onclick = () => openChannel({ place: type[0] + number, title, lat: at[1], lon: at[0] });
     body.append(channel);
+  }
+  if (at && remindAt && canRemind()) {
+    const remind = element('button', 'Remind me', { type: 'button', className: 'data-remind', 'aria-label': `Remind me: ${title}` });
+    remind.onclick = () => remindAt({ place: type ? type[0] + number : null, title, lat: at[1], lon: at[0] });
+    body.append(remind);
   }
   if (at) body.append(externalLinks(at[1], at[0], title));
   body.append(source);
@@ -92,9 +99,10 @@ export function createPanes(map) {
 // overlays and readout draw the coordinate overlays (src/overlays/); the panel switches them.
 // panelExtras: { layerKey: element } puts an element under that layer's checkbox in the panel.
 // onChannel({ place, title, lat, lon }) opens a place's channel from its popup.
-export function createDataLayers(L, map, { tiles, overlays, readout, onChange, onError, panelExtras = {}, onChannel = null, baseUrl = new URL('../data/', import.meta.url), snapshotId = null }) {
+export function createDataLayers(L, map, { tiles, overlays, readout, onChange, onError, panelExtras = {}, onChannel = null, onRemind = null, canRemind: remindable = () => true, baseUrl = new URL('../data/', import.meta.url), snapshotId = null }) {
   createPanes(map);
   openChannel = onChannel;
+  remindAt = onRemind; canRemind = remindable;
   const groups = new Map(MAP_LAYERS.map(layer => [layer.key, L.layerGroup()]));
   const features = new Map(DATA_LAYERS.map(layer => [layer.key, []]));
   const built = new Map();   // map layer key → promise that its shapes are in its group

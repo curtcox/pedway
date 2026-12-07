@@ -439,6 +439,23 @@ test.describe('sharing maps and pins', () => {
     expect(JSON.parse(sent.message).link).toBeUndefined();
   });
 
+  test('a pin whose note is too long to share whole carries its map', async ({ page, context }) => {
+    await fakeFrame(context);
+    const log = await fakeSubEtha(context);
+    await approvedBefore(page);
+    await setViewer(page, { handle: 'me' });
+    await open(page);
+    await open(page, await build(page, { src: 'Benches', map: { view: { c: [41.88386, -87.62693], z: 17 }, pins: [{ ...PIN, md: 'Shade. '.repeat(200) }] } }));
+    await openPin(page, 'p1');
+    await popup(page).getByRole('button', { name: 'Share Bench on SubEtha' }).click();
+    await page.locator('#share-post-send').click();
+    await expect.poll(() => log.posts.filter(post => post.body.topic === '@me/pedway_shared').length).toBe(1);
+    const body = JSON.parse(log.posts.find(post => post.body.topic === '@me/pedway_shared').body.message);
+    expect(body.cut).toBe(true);
+    expect([...body.pin.md].length).toBeLessThanOrEqual(1000);
+    expect(body.link).toMatch(/^#v1\./);
+  });
+
   test('a map is posted to a channel from Share', async ({ page, context }) => {
     await fakeFrame(context);
     const log = await fakeSubEtha(context);
@@ -585,6 +602,55 @@ test.describe('reminders and scheduled posts', () => {
     await page.keyboard.press('Escape');
     await page.evaluate(() => document.getElementById('scheduled-open').click());
     await expect(page.locator('#scheduled-list .scheduled-item')).toContainText('Every Mon at 9:00 AM');
+  });
+
+  test('Remind me is on places, media items and posts, and leaves out what has no time', async ({ page, context }) => {
+    await fakeFrame(context);
+    await fakeSubEtha(context);
+    const cronly = await fakeCronly(context);
+    await approvedBefore(page);
+    await setViewer(page, { handle: 'me' });
+    await open(page);
+    const market = item('m1', '**Market** opens\nAll week', { time: '2099-12-12T09:00:00-06:00' });
+    await open(page, await build(page, { src: 'Market', map: { view: { c: [41.88386, -87.62693], z: 17 }, media: [market] } }));
+    // A media item: its note's first line, at its time, an hour ahead.
+    await page.evaluate(() => pedway.media.open('m1'));
+    await popup(page).locator('.media-remind').click();
+    await expect(page.locator('#remind-text')).toHaveValue('Market opens');
+    await expect(page.locator('#remind-when')).toHaveValue('2099-12-12T09:00');
+    await expect(page.locator('#remind-lead')).toHaveValue('1h');
+    await page.keyboard.press('Escape');
+
+    // A place: its name and spot, and a time to choose.
+    await page.evaluate(() => pedway.data.loaded);
+    const name = await page.evaluate(() => {
+      let found = null;
+      pedway.data.groups.get('cta').eachLayer(layer => layer.eachLayer?.(marker => { if (!found && marker.feature?.properties.name) found = marker; }));
+      pedway.map.setView(found.getLatLng(), 17, { animate: false });
+      found.openPopup();
+      return found.feature.properties.name;
+    });
+    await popup(page).getByRole('button', { name: `Remind me: ${name}` }).click();
+    await expect(page.locator('#remind-text')).toHaveValue(name);
+    await expect(page.locator('#remind-when')).toHaveValue('');
+    await page.locator('#remind-when').fill('2099-12-13T08:00');
+    await page.locator('#remind-save').click();
+    await expect(page.locator('#app-status')).toContainText(`Reminder saved: ${name}, 2099-12-13 08:00`);
+    const [job] = Object.keys(cronly.jobs);
+    expect(cronly.jobs[job].cron).toBe('0 8 13 12 *');
+    expect(JSON.parse(JSON.parse(cronly.actions[job].body).message).at).toMatch(/^[0-9b-hjkmnp-z]{9}$/);
+  });
+
+  test('Remind me is left out where scheduling is not available', async ({ page }) => {
+    await page.route('**/src/services.js', async route => {
+      const body = (await (await route.fetch()).text()).replace(/export async function openServices\(/, 'export async function openServices() { throw new Error("off"); }\nasync function unused(');
+      await route.fulfill({ contentType: 'text/javascript', body });
+    });
+    await open(page);
+    await open(page, await build(page, { src: 'Benches', map: { view: { c: [41.88386, -87.62693], z: 17 }, pins: [{ id: 'p1', at: 'dp3wq08p0', label: 'Bench' }] } }));
+    await openPin(page, 'p1');
+    await expect(popup(page).getByRole('button', { name: 'Share Bench on SubEtha' })).toBeVisible();
+    await expect(popup(page).getByRole('button', { name: /^Remind me/ })).toHaveCount(0);
   });
 
   test('a reminder sent while away shows when the app opens, with Show', async ({ page, context }) => {

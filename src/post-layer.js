@@ -37,7 +37,7 @@ const MAX_STREAMED = 50;  // topics one live stream carries for unread counts (s
  * profiles: src/profiles.js; locate(channel) resolves where a place or area channel is
  * ([lat, lon], or null).
  */
-export function createPostLayer(L, map, group, { store, placeName, files, onView, onChannel, onSave, onChange, profiles = null, locate = async () => null, fetch = globalThis.fetch }) {
+export function createPostLayer(L, map, group, { store, placeName, files, onView, onChannel, onSave, onChange, onRemind = null, canRemind = () => true, profiles = null, locate = async () => null, fetch = globalThis.fetch }) {
   const envelopes = new Map();
   let posts = new Map();
   const refreshed = new Set(), present = new Set();
@@ -70,7 +70,7 @@ export function createPostLayer(L, map, group, { store, placeName, files, onView
     }
     return buttons;
   }
-  const layer = createMediaLayer(L, map, group, { placeName, files: { ...files, localFile: null }, onView, verified: true, actions, markerClass: 'post-marker' });
+  const layer = createMediaLayer(L, map, group, { placeName, files: { ...files, localFile: null }, onView, onRemind, canRemind, verified: true, actions, markerClass: 'post-marker' });
 
   async function remember(list) {
     if (!list.length) return;
