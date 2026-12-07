@@ -8,9 +8,9 @@ permissions:
   contents: read
 jobs:
   test:
-    uses: curtcox/Tools-for-pages-with-state-in-URL-fragments/.github/workflows/test.yml@v4
+    uses: curtcox/Tools-for-pages-with-state-in-URL-fragments/.github/workflows/test.yml@v6
     with:
-      kit-path: vendor/fragment-kit-v0.5.0
+      kit-path: vendor/fragment-kit-v0.6.0
       browser-command: npx playwright test --config tests/browser/playwright.config.js
       gallery-command: ''
   deploy:

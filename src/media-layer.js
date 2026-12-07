@@ -1,6 +1,6 @@
 // Draws a map document's media items as markers with popups (docs/media-and-chat.md).
 // What a popup shows of the item's file comes from src/media-view.js.
-import { element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { element } from './kit.js';
 import { mediaLocation } from './doc.js';
 import { KIND_NAMES, mediaUrl, mediaTitle, publisherName, formatTime } from './media.js';
 import { renderRich } from './mentions.js';
@@ -17,7 +17,7 @@ function icon(L, item, markerClass = '') {
 // A channel post's publisher is the account SubEtha published it in; a map item's is a claim.
 export const byLine = (item, verified) => verified ? `By ${publisherName(item.by)}, on SubEtha` : `By ${publisherName(item.by)}, as named in this map`;
 
-function popup(item, { placeName, onRemove, onView, files, view, verified, actions: extra }) {
+function popup(item, { placeName, onRemove, onView, onRemind, canRemind, files, view, verified, actions: extra }) {
   const body = element('div', null, { className: verified ? 'media-popup post-popup' : 'media-popup', 'data-media': item.id });
   const heading = element('h3', KIND_NAMES[item.kind]);
   // This browser's own copy of the file shows here, under the heading.
@@ -46,6 +46,11 @@ function popup(item, { placeName, onRemove, onView, files, view, verified, actio
     open.onclick = () => onView(item.id);
     actions.append(open);
   }
+  if (onRemind && canRemind()) {
+    const remind = element('button', 'Remind me', { type: 'button', className: 'media-remind', 'aria-label': `Remind me: ${mediaTitle(item)}` });
+    remind.onclick = () => { view.close(); onRemind(item); };
+    actions.append(remind);
+  }
   if (extra) actions.append(...extra(item));
   if (onRemove) {
     const remove = element('button', 'Remove from map', { type: 'button', className: 'media-remove' });
@@ -61,10 +66,11 @@ function popup(item, { placeName, onRemove, onView, files, view, verified, actio
  * files: how files are found, loaded and published (showFile in src/media-view.js).
  * onView(id) opens the media viewer at an item (M6). For channel posts (src/post-layer.js):
  * verified says the publisher is SubEtha's, actions(item) adds the post's own buttons, and
- * markerClass styles their markers apart; onRemove is then null.
+ * markerClass styles their markers apart; onRemove is then null. onRemind(item) is Remind me,
+ * shown while canRemind() says scheduling is available.
  */
-export function createMediaLayer(L, map, group, { placeName, onRemove = null, onView = null, files = {}, verified = false, actions = null, markerClass = '' }) {
-  const markers = new Map(), urls = new Set(), controllers = new Set();
+export function createMediaLayer(L, map, group, { placeName, onRemove = null, onView = null, onRemind = null, canRemind = () => true, files = {}, verified = false, actions = null, markerClass = '' }) {
+  const markers = new Map(), signatures = new Map(), urls = new Set(), controllers = new Set();
   let open = null;
   map.on('popupopen', event => { open = event.popup; });
   // Leaflet sizes and pans a popup when it opens; content that arrives later (a file from
@@ -73,7 +79,7 @@ export function createMediaLayer(L, map, group, { placeName, onRemove = null, on
     if (!open?.isOpen() || !open._contentNode?.querySelector('.media-popup')) return;
     open._updateLayout(); open._updatePosition(); open._adjustPan();
   };
-  const options = { placeName, onRemove, onView, files, view: { urls, controllers, relayout }, verified, actions };
+  const options = { placeName, onRemove, onView, onRemind, canRemind, files, view: { urls, controllers, relayout, close: () => map.closePopup() }, verified, actions };
   // Object URLs for previews live as long as their popup, and so do downloads.
   map.on('popupclose', () => {
     for (const url of urls) URL.revokeObjectURL(url);
@@ -82,11 +88,16 @@ export function createMediaLayer(L, map, group, { placeName, onRemove = null, on
   });
   return {
     render(items) {
-      group.clearLayers(); markers.clear();
       // A popup taller than the map leaves room for it would slide under the controls on a
       // phone, so its content scrolls instead (the panning padding is set in src/app.js).
       const maxHeight = Math.max(240, map.getSize().y - 150);
+      const keep = new Set();
       for (const item of items) {
+        keep.add(item.id);
+        const sig = JSON.stringify(item);
+        // Keep unchanged markers in place so background refreshes never close an open popup.
+        if (markers.has(item.id) && signatures.get(item.id) === sig) continue;
+        if (markers.has(item.id)) { group.removeLayer(markers.get(item.id)); markers.delete(item.id); signatures.delete(item.id); }
         const name = mediaTitle(item);
         const marker = L.marker(mediaLocation(item), { icon: icon(L, item, markerClass), title: name, alt: name, keyboard: true })
           .bindPopup(() => popup(item, options), { minWidth: 200, maxWidth: 300, maxHeight }).addTo(group);
@@ -94,6 +105,10 @@ export function createMediaLayer(L, map, group, { placeName, onRemove = null, on
         marker.on('add', () => marker.getElement()?.setAttribute('data-media', item.id));
         marker.getElement()?.setAttribute('data-media', item.id);
         markers.set(item.id, marker);
+        signatures.set(item.id, sig);
+      }
+      for (const [id, marker] of markers) {
+        if (!keep.has(id)) { group.removeLayer(marker); markers.delete(id); signatures.delete(id); }
       }
     },
     open(id) { markers.get(id)?.openPopup(); },

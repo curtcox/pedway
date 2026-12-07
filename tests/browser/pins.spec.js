@@ -119,7 +119,7 @@ test('markdown notes are sanitised', async ({ page }) => {
 test('a link with a pin note over the size limit is refused', async ({ page }) => {
   await open(page);
   const payload = await page.evaluate(async () => {
-    const { compress } = await import('./vendor/fragment-kit-v0.5.0/src/index.js');
+    const { compress } = await import('./vendor/fragment-kit-v0.6.0/src/index.js');
     return compress(JSON.stringify({ format: 'hashbin-diagram', version: 1, type: 'pedway-map', src: '', map: { pins: [{ id: 'a', at: 'dp3wmbxqh', md: 'x'.repeat(10001) }] } }));
   });
   await open(page, './#v1.' + payload);

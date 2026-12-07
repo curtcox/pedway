@@ -2,7 +2,7 @@
 // A map names a file by its CID from the moment it is added; until it is published to
 // HashBin (docs/media-and-chat.md, M3) only this browser holds the bytes. The copy is
 // kept after publishing, marked as published, so the author's popups never wait on HashBin.
-import { computeCID } from '../vendor/fragment-kit-v0.5.0/src/core/cid.js';
+import { computeCID } from './kit.js';
 
 const NAME = 'pedway-media', STORE = 'files';
 

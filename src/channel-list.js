@@ -1,6 +1,6 @@
 // Channels (docs/media-and-chat.md, C2): the channels this viewer follows, opening one by
 // name, sharing them as a link, this viewer's profile, and what a shared link offers.
-import { createDialog, element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { createDialog, element } from './kit.js';
 import { parseChannelWord, parseShareFragment, channelLabel, topicName, PROFILE } from './channels.js';
 import { channelLink, personLink, linkRow, shareHref } from './mentions.js';
 import { getChannels, setChannels, getFollows, setFollows, getMutes, setMutes, getHandle, getProfileAuto, setProfileAuto, getProfileSent, getPosted } from './viewer-settings.js';
@@ -11,7 +11,7 @@ import { formatTime } from './media.js';
  * publish() sends the profile now (from a click); setupView(topic) explains the console
  * step; onSettings() says follows or channels changed.
  */
-export function createChannelList({ onOpen, nameOf, publish, setupView, onSettings = () => {} }) {
+export function createChannelList({ onOpen, nameOf, publish, setupView, onSettings = () => {}, unreadOf = () => 0, onShared = null }) {
   const ui = createDialog('Channels', { id: 'channels-dialog' });
   ui.body.classList.add('channels-body');
 
@@ -65,7 +65,10 @@ export function createChannelList({ onOpen, nameOf, publish, setupView, onSettin
     try { await publish(); } catch (error) { profileState.textContent = error.message; } finally { publishNow.disabled = false; }
   };
 
-  ui.body.append(offer, mineHeading, mine, none, why, form, formNote, shareHeading, shareForm, profile);
+  // Maps and pins the people you follow shared with their followers (SH).
+  const sharedButton = onShared ? element('button', 'Shared with you', { type: 'button', id: 'channels-shared' }) : null;
+  if (sharedButton) sharedButton.onclick = () => onShared();
+  ui.body.append(offer, ...(sharedButton ? [sharedButton] : []), mineHeading, mine, none, why, form, formNote, shareHeading, shareForm, profile);
 
   // Place channels' names, resolved once.
   const names = new Map();
@@ -81,17 +84,21 @@ export function createChannelList({ onOpen, nameOf, publish, setupView, onSettin
   shareTitle.oninput = withPeople.onchange = () => void updateShare();
 
   function renderMine() {
-    const channels = getChannels();
+    if (sharedButton) {
+      const count = unreadOf('shared');
+      sharedButton.textContent = count ? `Shared with you (${count} new)` : 'Shared with you';
+    }
+    const channels = getChannels().filter(channel => channel !== 'shared');
     mineHeading.textContent = `Channels you follow (${channels.length})`;
     none.hidden = channels.length > 0;
     shareHeading.hidden = shareForm.hidden = !channels.length && !getFollows().length;
     mine.replaceChildren(...channels.slice().reverse().map(channel => {
       const li = element('li', null);
-      const link = channelLink(channel);
+      const link = channelLink(channel), unread = unreadOf(channel);
       const remove = element('button', 'Unfollow', { type: 'button', 'aria-label': `Unfollow ${channelLabel(channel)}` });
       void named(channel).then(name => { if (name) remove.setAttribute('aria-label', `Unfollow ${channelLabel(channel, name)}`); });
       remove.onclick = () => { setChannels(getChannels().filter(value => value !== channel)); onSettings(); render(); };
-      li.append(link, remove);
+      li.append(link, ...(unread ? [element('span', `${unread} unread`, { className: 'channel-unread' })] : []), remove);
       return li;
     }));
     void updateShare();

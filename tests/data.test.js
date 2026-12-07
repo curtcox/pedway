@@ -11,6 +11,7 @@ import { DATA_DIR, currentId, readSnapshot, writeSnapshot, listSnapshots, setCur
 const root = fileURLToPath(new URL('..', import.meta.url));
 const current = await readSnapshot(DATA_DIR, await currentId());
 const read = async file => JSON.parse(current.texts[DATA_LAYERS.find(layer => layer.file === file).key]);
+// Ids the tests write use 2099, so the monthly data refresh can never take them first.
 // A scratch data folder holding a copy of the current snapshot.
 async function scratch() {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pedway-data-'));
@@ -46,7 +47,7 @@ test('the data check catches broken files and snapshots', async () => {
     cta.features[1].properties.extra = 'x';
     cta.features[2].id = cta.features[3].id;
     delete cta.features[4].properties.name;
-    const second = await writeSnapshot(dir, { ...current.texts, cta: JSON.stringify(cta) }, { id: '2026-12-03' });
+    const second = await writeSnapshot(dir, { ...current.texts, cta: JSON.stringify(cta) }, { id: '2099-06-01' });
     // The builder never writes broken JSON, so plant a file with a matching hash by hand.
     const { sha256Hex, storePath } = await import('../src/data-snapshot.js');
     const broken = Buffer.from('{not json'), sha = await sha256Hex(broken);
@@ -56,7 +57,7 @@ test('the data check catches broken files and snapshots', async () => {
     await fs.appendFile(path.join(dir, second.files.pedway.path), ' ');
     await fs.rm(path.join(dir, second.files.access.path));
     await fs.writeFile(path.join(dir, 'store/cta/stray.geojson'), '{}');
-    await fs.writeFile(path.join(dir, 'snapshots/2026-12-03.json'), JSON.stringify({ ...second, previous: '2026-01-01' }));
+    await fs.writeFile(path.join(dir, 'snapshots/2099-06-01.json'), JSON.stringify({ ...second, previous: '2026-01-01' }));
     const errors = (await checkData(dir)).join('\n');
     for (const pattern of [/outside Chicago/, /unexpected property extra/, /duplicate id/, /name is required/, /metra [0-9a-f]{12}: not JSON/,
       /pedway\/[0-9a-f]+\.geojson: does not match its hash/, /access\/[0-9a-f]+\.geojson: missing/, /stray\.geojson: not part of any snapshot/,
@@ -75,21 +76,21 @@ test('snapshots share unchanged files, skip unchanged data and are never rewritt
     assert.equal(await writeSnapshot(dir, current.texts), null, 'identical data makes no snapshot');
     const poi = JSON.parse(current.texts.poi);
     poi.features.pop();
-    const next = await writeSnapshot(dir, { ...current.texts, poi: JSON.stringify(poi) }, { built: new Date('2026-12-03T09:00:00Z'), osmBase: '2026-12-03T08:00:00Z' });
-    assert.equal(next.id, '2026-12-03');
+    const next = await writeSnapshot(dir, { ...current.texts, poi: JSON.stringify(poi) }, { built: new Date('2099-06-01T09:00:00Z'), osmBase: '2099-06-01T08:00:00Z' });
+    assert.equal(next.id, '2099-06-01');
     assert.equal(next.previous, current.manifest.id);
     assert.equal(next.files.poi.features, poi.features.length);
     assert.equal(next.files.cta.path, current.manifest.files.cta.path, 'unchanged files are shared');
     assert.notEqual(next.files.poi.path, current.manifest.files.poi.path);
-    assert.equal(await currentId(dir), '2026-12-03');
+    assert.equal(await currentId(dir), '2099-06-01');
     assert.equal((await fs.readdir(path.join(dir, 'store/cta'))).length, 1);
     // A second build on the same day gets its own id.
     poi.features.pop();
-    const again = await writeSnapshot(dir, { ...current.texts, poi: JSON.stringify(poi) }, { built: new Date('2026-12-03T10:00:00Z') });
-    assert.equal(again.id, '2026-12-03-2');
-    await assert.rejects(writeSnapshot(dir, current.texts, { id: '2026-12-03' }), /never rewritten/);
+    const again = await writeSnapshot(dir, { ...current.texts, poi: JSON.stringify(poi) }, { built: new Date('2099-06-01T10:00:00Z') });
+    assert.equal(again.id, '2099-06-01-2');
+    await assert.rejects(writeSnapshot(dir, current.texts, { id: '2099-06-01' }), /never rewritten/);
     await assert.rejects(writeSnapshot(dir, { pedway: current.texts.pedway }), /missing access/);
-    assert.deepEqual(await listSnapshots(dir), [current.manifest.id, '2026-12-03', '2026-12-03-2']);
+    assert.deepEqual(await listSnapshots(dir), [current.manifest.id, '2099-06-01', '2099-06-01-2']);
     // Moving the pointer back is a rollback.
     await setCurrent(dir, current.manifest.id);
     assert.equal(await currentId(dir), current.manifest.id);

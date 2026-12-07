@@ -1,6 +1,6 @@
 // "Open in" links that hand a point to other map and transit apps. Each opens in
 // a new tab, or in the app itself on phones that register these URLs.
-import { element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { element } from './kit.js';
 
 const fixed = value => value.toFixed(6);
 export function externalUrls(lat, lon, label = '') {

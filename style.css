@@ -23,7 +23,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .media-text { max-width: 260px; max-height: 200px; overflow: auto; }
 .media-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .swatch-media { width: 10px; height: 10px; border-radius: 3px; background: #0f766e; }
-.pin-note { margin: 0; max-width: 260px; max-height: 240px; overflow: auto; }
+.pin-note { margin: 0; max-width: 260px; max-height: min(240px, 24dvh); overflow: auto; }
 #share-link { width: 100%; box-sizing: border-box; font: 12px/1.4 ui-monospace, monospace; word-break: break-all; }
 .share-note { margin-top: 0; color: var(--fk-muted, #555); }
 @media (max-width: 480px) {
@@ -41,7 +41,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .pin-field input[type="text"], .pin-field select, .pin-field textarea { font: inherit; padding: 8px; border: 1px solid var(--fk-border, #ccc); border-radius: 6px; background: transparent; color: inherit; box-sizing: border-box; width: 100%; }
 .pin-field input[type="color"] { width: 64px; height: 38px; padding: 2px; }
 .pin-row { display: flex; gap: 16px; align-items: end; }
-.pin-row .pin-field:first-child { flex: 1; }
+.pin-row .pin-field:first-child { flex: 1; min-width: 0; }
 .pin-preview-heading { margin: 0; font-size: .9rem; }
 .pin-preview { border: 1px dashed var(--fk-border, #ccc); border-radius: 6px; padding: 8px; max-height: 200px; overflow: auto; max-width: none; }
 .pin-where { margin: 0; font-size: .8rem; color: var(--fk-muted, #555); }
@@ -52,11 +52,11 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .pin-note :is(h1, h2, h3, h4, h5, h6) { font-size: 1rem; margin: .5em 0 .25em; }
 .pin-note ul, .pin-note ol { padding-left: 1.25em; margin: 0 0 .5em; }
 .pin-note pre { white-space: pre-wrap; }
-.pin-edit { margin-top: 8px; padding: 4px 12px; }
+.pin-edit { padding: 4px 12px; }
 #pin-dialog { max-height: calc(100dvh - 24px); overflow: auto; }
 #pin-dialog .pin-preview { max-height: 140px; }
 #pin-form { gap: 10px; }
-.pin-buttons { position: sticky; bottom: -1px; padding: 8px 0 2px; background: var(--fk-surface, #fff); }
+#pin-form .pin-buttons { position: sticky; bottom: -1px; padding: 8px 0 2px; background: var(--fk-surface, #fff); }
 .location-view { display: grid; gap: 4px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--fk-border, #ddd); }
 .location-format { font: inherit; font-size: .8rem; padding: 2px 4px; max-width: 100%; }
 .location-row { display: flex; gap: 8px; align-items: center; }
@@ -71,6 +71,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .layers-panel[hidden] { display: none; }
 .layers-panel h3 { margin: 0; font-size: .9rem; }
 .layer-option { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.layer-option input[type="checkbox"] { min-width: 24px; min-height: 24px; margin: 0; }
 .layer-option:has(input:disabled) { opacity: .5; }
 .layer-swatch { display: inline-block; width: 18px; height: 10px; border-radius: 3px; }
 .swatch-pedway { background: #1565c0; height: 5px; }
@@ -161,6 +162,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 /* A larger popup close button: easier to tap, and clear of WCAG 2.2's 24 px target spacing whatever lies beside it. */
 .leaflet-container a.leaflet-popup-close-button { width: 32px; height: 32px; font: 22px/32px Tahoma, Verdana, sans-serif; }
 .leaflet-popup-content { margin-right: 32px; }
+.leaflet-bottom { z-index: 650; }
 
 /* Add media */
 #media-dialog { width: min(560px, calc(100vw - 32px)); }
@@ -316,3 +318,20 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 /* Channel posts on the map (src/post-layer.js): round, with a gold ring, apart from the map's own media. */
 .post-marker .media-icon { border-radius: 50%; border-color: #facc15; }
 .media-list-post .media-icon { border-radius: 50%; }
+
+/* Unread channel posts (src/unread-layer.js): a count just above each channel's place, clear of the markers there. */
+.unread-badge-icon { background: none; border: none; }
+.unread-badge { transform: translate(-50%, calc(-100% - 16px)); min-width: 1.75rem; height: 1.75rem; padding: 0 0.4rem; border-radius: 0.875rem;
+  border: 2px solid #fff; background: #b91c1c; color: #fff; font: 700 0.8rem/1 system-ui, sans-serif; cursor: pointer;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.4); }
+.unread-badge:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+.menu-count { display: inline-block; margin-inline-start: 0.35rem; padding: 0 0.4rem; border-radius: 0.6rem; background: #b91c1c; color: #fff; font-size: 0.75rem; }
+.channel-unread { margin-inline-start: 0.4rem; font-size: 0.8rem; font-weight: 700; color: #b91c1c; }
+/* Pins the people you follow shared (src/shared-pins.js): a gold ring, like channel posts. */
+.shared-pin-marker .pin-icon { box-shadow: 0 0 0 3px #facc15; }
+.channel-share-name { font-weight: 700; margin: 0.25rem 0; }
+/* Events (src/events-layer.js): a square calendar marker; one that is over is faded. */
+.event-marker .event-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; border: 2px solid #fff;
+  background: #6d28d9; color: #fff; font-size: 16px; box-shadow: 0 1px 3px rgb(0 0 0 / 0.4); }
+.event-marker.event-past .event-icon { background: #6b7280; }
+.event-when { font-weight: 600; margin: 0.25rem 0; }

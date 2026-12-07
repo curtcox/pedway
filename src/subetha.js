@@ -1,6 +1,6 @@
 // Reading public channel topics from SubEtha (docs/media-and-chat.md, C3). Public topics
 // need no account and no credential, so these are plain fetches from the page; posting
-// goes through the devicebasedauth.org frame instead (src/dba-frame.js).
+// goes through Fragment Kit's services and the devicebasedauth.org frame (src/services.js).
 import { SUBETHA_ORIGIN } from './channels.js';
 
 const MESSAGE_ID = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;

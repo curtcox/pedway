@@ -11,7 +11,11 @@ const TILE_FRESH = 7 * 24 * 3600e3;    // re-fetch tiles older than a week when 
 const TILE_TIMEOUT = 4000;             // then fall back to an older copy
 
 self.FragmentKitOfflineConfig = { extraCaches: [TILE_CACHE] };
-importScripts('offline-assets.js', 'vendor/fragment-kit-v0.5.0/src/offline/sw-core.js');
+importScripts('offline-assets.js', 'vendor/fragment-kit-v0.6.0/src/offline/sw-core.js');
+// Reminders as notifications (docs/services-plan.md, E2): text only, and a tap hands the page
+// the topic and message id; the worker holds no credential.
+self.FragmentKitPushConfig = { notification: 'text', appName: 'Pedway Tools' };
+importScripts('vendor/fragment-kit-v0.6.0/src/offline/sw-push.js');
 
 let puts = 0;
 async function trim(cache) {

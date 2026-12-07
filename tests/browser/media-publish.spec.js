@@ -126,8 +126,8 @@ test.describe('publishing', () => {
     const map = await snapshot(page);
     // What the SDK keeps for a redirect, and the address HashBin sends the viewer back to.
     const href = await page.evaluate(async ({ item, map, clientId }) => {
-      const { createStorage } = await import('./vendor/fragment-kit-v0.5.0/src/core/storage.js');
-      const { encode64 } = await import('./vendor/fragment-kit-v0.5.0/src/core/bytes.js');
+      const { createStorage } = await import('./vendor/fragment-kit-v0.6.0/src/core/storage.js');
+      const { encode64 } = await import('./vendor/fragment-kit-v0.6.0/src/core/bytes.js');
       const blob = await (await pedway.mediaStore).get(item.src.cid);
       const bytes = encode64(new Uint8Array(await blob.arrayBuffer()));
       createStorage({ prefix: 'pedway', kind: 'sessionStorage' }).setItem(`hashbin:publish:${clientId}:s1`,
@@ -159,7 +159,7 @@ test.describe('showing a published file', () => {
       await page.locator('#layers-open').click();
     }
     const bytes = await drawJpeg(page);
-    const cid = await page.evaluate(async bytes => (await import('./vendor/fragment-kit-v0.5.0/src/core/cid.js')).computeCID(Uint8Array.from(bytes)), bytes);
+    const cid = await page.evaluate(async bytes => (await import('./vendor/fragment-kit-v0.6.0/src/core/cid.js')).computeCID(Uint8Array.from(bytes)), bytes);
     const fetched = [];
     await page.route('https://256t.us/**', route => {
       fetched.push(route.request().url());

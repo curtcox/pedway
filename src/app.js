@@ -1,4 +1,4 @@
-import { createShell, createQrDialog, HashBinStore, element, openLibrary, createLibraryPanel } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { createShell, createQrDialog, HashBinStore, element, openLibrary, createLibraryPanel } from './kit.js';
 import { config, type, urlState } from './state.js';
 import { CHICAGO_BOUNDS, MIN_ZOOM, MAX_ZOOM, TILE_URL, TILE_ATTRIBUTION, LOOP_CENTER, DEFAULT_ZOOM } from './map-defaults.js';
 import { examples } from './examples.js';
@@ -8,8 +8,8 @@ import { createMediaEditor } from './media-editor.js';
 import { createMediaPanel } from './media-panel.js';
 import { createMediaViewer } from './media-viewer.js';
 import { createChannelView, setupView } from './channel-view.js';
-import { createDbaFrame } from './dba-frame.js';
-import { placeChannel, parseChannel, parseShareFragment, channelLabel } from './channels.js';
+import { openServices } from './services.js';
+import { placeChannel, areaChannel, spotChannel, parseChannel, parseShareFragment, channelLabel, parseTopic, topicName, HANDLE, SHARED } from './channels.js';
 import { createProfiles } from './profiles.js';
 import { createPersonView } from './person-view.js';
 import { createChannelList } from './channel-list.js';
@@ -17,12 +17,24 @@ import { setMentionHandlers } from './mentions.js';
 import { locateChannel, channelSuggestions, personSuggestions } from './channel-places.js';
 import { openChannelStore } from './channel-store.js';
 import { createPostLayer } from './post-layer.js';
+import { createUnreadLayer } from './unread-layer.js';
+import { createSharedPins, sharedPinsToShow } from './shared-pins.js';
+import { createSharePost } from './share-post.js';
+import { createEventLayer } from './events-layer.js';
+import { createEventEditor } from './event-editor.js';
+import { SHARE_NOTE } from './shares.js';
+import { createScheduler } from './scheduler.js';
+import { createRemindDialog, createPostLaterDialog, createScheduledPanel } from './schedule-dialogs.js';
+import { onceCron, reminderContent, decodeReminder, REMINDERS } from './reminders.js';
+import { unreadCounts, watchedChannels, totalUnread } from './unread.js';
 import { filterMedia, isFiltering, matches } from './media-filter.js';
 import { openMediaStore } from './media-store.js';
 import { createMediaPublisher, fetchMediaFile, autoLoadable } from './hashbin-media.js';
+import { newMediaId, fromChicagoWall, toChicagoWall, KIND_NAMES } from './media.js';
 import { createPinEditor } from './pin-editor.js';
 import { createShare } from './share.js';
 import { pinAt, pinLocation, inChicago, LIMITS, LAYERS, OVERLAYS, LEVELS, BASES } from './doc.js';
+import { encodeGeohash } from './geo/geohash.js';
 import { createDataLayers, createPanes, POI_KINDS } from './layers.js';
 import { tileInsideBox } from './base-map.js';
 import { SELF_CONTAINED } from './deployment.js';
@@ -33,7 +45,7 @@ import { createGps } from './gps.js';
 import { createSearch } from './search.js';
 import { locationView } from './location-view.js';
 import { externalLinks } from './external.js';
-import { getLayerDefaults, setLayerDefaults, getFormat, getAutoLoad, getFollows, setFollows, getChannels, getHandle } from './viewer-settings.js';
+import { getLayerDefaults, setLayerDefaults, getFormat, getAutoLoad, getFollows, setFollows, getChannels, getHandle, setHandle, getMutes, getHidden, setHidden, getLastRead, markRead, getSpotNames, setSpotName } from './viewer-settings.js';
 import { createFileActions } from './file-actions.js';
 import { startOffline } from './offline.js';
 import { createAbout } from './about.js';
@@ -53,6 +65,7 @@ let libraryPanel = null;   // set once the library opens; null where IndexedDB i
 const shell = createShell({ config, actions: [
   { label: 'Add pin', id: 'pin-add', onClick: () => placing ? stopPlacing() : startPlacing() },
   { label: 'Add media', id: 'media-add', extra: true, onClick: () => { stopPlacing(); mediaEditor.open(); } },
+  { label: 'Add event', id: 'event-add', extra: true, onClick: () => { stopPlacing(); addEvent(); } },
   { label: 'Share', id: 'share-open', onClick: () => share.open() },
   { label: 'QR code', id: 'qr-open', extra: true, onClick: () => qr.open(urlState.build(snapshot()).href) },
   { label: 'Loop', id: 'recenter', onClick: () => recenter() },
@@ -87,9 +100,43 @@ const MaskedTiles = L.TileLayer.extend({
 const tiles = SELF_CONTAINED ? null : new MaskedTiles(TILE_URL, { maxZoom: MAX_ZOOM, attribution: TILE_ATTRIBUTION, crossOrigin: true });
 map.attributionControl.addAttribution(TILE_ATTRIBUTION);
 L.control.scale({ imperial: true, metric: true }).addTo(map);
+// Remind me (E2) from any popup. The dialog needs the services, which open later, so the
+// layers ask canRemind() each time a popup opens and call remindAbout once it exists.
+let remindAbout = null;
+const canRemind = () => Boolean(remindAbout);
 const pins = createPinLayer(L, map, {
+  canRemind,
   onEdit: id => { const pin = findPin(id); if (pin) { pins.close(); editor.open(pin); } },
   onMove: (id, lat, lon) => setPins(current.map.pins.map(p => p.id === id ? pinAt(lat, lon, p) : p)),
+  // A pin's channel opens; a pin without one gets a spot channel, kept in the map (C8).
+  onChannel: SELF_CONTAINED ? null : id => {
+    const pin = findPin(id);
+    if (!pin) return;
+    let channel = pin.ch;
+    if (!channel) {
+      const [lat, lon] = pinLocation(pin);
+      channel = spotChannel(encodeGeohash(lat, lon, 9));
+      setPins(current.map.pins.map(p => p.id === id ? { ...p, ch: channel } : p));
+    }
+    if (pin.label && parseChannel(channel)?.kind === 'spot' && setSpotName(channel, pin.label)) void channels?.publishProfile({ click: Boolean(getHandle()) }).catch(() => {});
+    pins.close();
+    void openChannel(channel);
+  },
+  onRemind: SELF_CONTAINED ? null : id => {
+    const pin = findPin(id);
+    if (!pin) return;
+    pins.close();
+    remindAbout?.({ text: pin.label || 'Pin', at: pin.at });
+  },
+  onShare: SELF_CONTAINED ? null : id => {
+    const pin = findPin(id);
+    if (!pin) return;
+    pins.close();
+    const { id: _, ...rest } = pin;
+    // The map's link goes along only when the note is cut, so the rest can be read there.
+    const link = [...pin.md].length > SHARE_NOTE ? { link: mapFragment() } : {};
+    void sharePost?.open({ share: { kind: 'pin', id: newMediaId(), pin: rest, ...link }, context: { pin } });
+  },
 });
 createPanes(map);
 const latlonFormat = () => getFormat() === 'dms' ? 'dms' : 'decimal';
@@ -97,13 +144,17 @@ const latlonFormat = () => getFormat() === 'dms' ? 'dms' : 'decimal';
 const corners = createCorners(() => data.features.get('intersections') ?? []);
 const overlays = createOverlays(L, map, { latlonFormat, extras: { grid: group => drawCornerLabels(L, map, group, () => data.features.get('intersections') ?? []) } });
 const readout = createReadout(L, map, { latlonFormat, corner: (lat, lon) => corners.describe(lat, lon) });
+// A data file that failed to load stays said: clearing the status (a map opening) shows it again.
+let dataProblem = '';
 const data = createDataLayers(L, map, { tiles, overlays, readout,
   onChange: ({ layers, level, gps: offer, overlays: on, base }) => setLayers(layers, level, offer, on, base),
-  onError: () => setStatus('Some map data could not be loaded. Pins still work.'),
+  onError: () => { dataProblem = 'Some map data could not be loaded. Pins still work.'; setStatus(dataProblem); },
   // A self-contained copy contacts no other server, so it has nothing to load automatically.
   panelExtras: SELF_CONTAINED ? {} : { media: autoLoadControl() },
   // Channels need SubEtha, so a self-contained copy has none.
-  onChannel: SELF_CONTAINED ? null : place => { map.closePopup(); channels.open({ ...place, channel: placeChannel(place.place) }); } });
+  onChannel: SELF_CONTAINED ? null : place => { map.closePopup(); channels.open({ ...place, channel: placeChannel(place.place) }); },
+  onRemind: SELF_CONTAINED ? null : place => { map.closePopup(); remindAbout?.({ text: place.title, at: encodeGeohash(place.lat, place.lon, 9) }); },
+  canRemind });
 const mapCentre = () => { const { lat, lng } = map.getCenter(); return [lat, lng]; };
 // Files added here are kept in this browser. It opens in the background, so the map
 // never waits for it; it resolves null where it cannot open.
@@ -134,6 +185,7 @@ const media = createMediaLayer(L, map, data.groups.get('media'), {
   placeName: mediaPlaceName, files: mediaFiles,
   onRemove: id => { map.closePopup(); setMedia(current.map.media.filter(item => item.id !== id)); },
   onView: id => viewer.open(viewable(), id),
+  onRemind: SELF_CONTAINED ? null : item => void remindItem(item), canRemind,
 });
 const mediaPanel = createMediaPanel(L, map, { container: document.getElementById('app'),
   placeName: mediaPlaceName,
@@ -143,6 +195,9 @@ const mediaPanel = createMediaPanel(L, map, { container: document.getElementById
 // The viewer steps through the items the map shows, channel posts with them, in the filter's order (oldest first).
 const viewable = () => filterMedia([...current.map.media, ...(posts?.items() ?? [])], current.map.filter ?? {}, { inView: null });
 const isPost = id => Boolean(posts?.post(id));
+// SubEtha and cronly through Fragment Kit's services (docs/services-plan.md, D). Creating them
+// contacts nothing; devicebasedauth.org loads only when the person connects.
+const services = SELF_CONTAINED ? null : await openServices({ config, type }).catch(() => null);
 // Place channels on SubEtha (C): reading needs nothing; posting goes through devicebasedauth.org's frame.
 // The status bar says when posts wait to be sent (C4).
 const outboxStatus = element('span', '', { id: 'outbox-status', hidden: '' });
@@ -156,6 +211,8 @@ function showOutbox({ waiting, failed }) {
 }
 // Profiles (C2): what the people this viewer follows post to and follow.
 const profiles = SELF_CONTAINED ? null : createProfiles({ store: channelStore });
+let unread = new Map();   // channel → unread posts (showUnread)
+let postsReady = false;   // true once kept posts and profiles have loaded on startup
 // Follows, mutes and followed channels changed somewhere: everything that shows them follows,
 // and the profile is sent again if its channels changed (from a click, so it can connect).
 function channelSettings({ from = null } = {}) {
@@ -163,13 +220,17 @@ function channelSettings({ from = null } = {}) {
   if (from !== 'channel') channels?.refresh();
   channelList?.refresh();
   void posts?.refreshFollowed();
+  showUnread(); watchUnread();
   if (from !== 'channel') void channels?.publishProfile({ click: Boolean(getHandle()) }).catch(() => {});
 }
-const channels = SELF_CONTAINED ? null : createChannelView({ createFrame: createDbaFrame, store: channelStore, onOutbox: showOutbox, files: mediaFiles,
+const channels = SELF_CONTAINED ? null : createChannelView({ services, store: channelStore, onOutbox: showOutbox, files: mediaFiles,
   // Puts the people this viewer follows into the map, for whoever opens its link.
   onSuggest: handles => { current = type.normalize({ ...current, src: title.value, map: { ...current.map, follow: handles } }); changed(); },
   onSave: item => savePost(item),
   onKept: envelopes => posts.add(envelopes), onSettings: () => channelSettings({ from: 'channel' }),
+  onOpenMap: link => openSharedMap(link), onAddPin: pin => addSharedPin(pin), onAddEvent: event => addSharedEvent(event),
+  onPostLater: SELF_CONTAINED || !services ? null : post => postLaterFor(post),
+  onRead: (channel, id) => { if ((getLastRead()[channel] ?? '') < id) { markRead(channel, id); showUnread(); } },
   onProfile: value => channelList?.profileStatus(value), onSentProfile: (handle, envelope) => profiles.sent(handle, envelope),
   complete: async (kind, query, place) => {
     if (kind === 'person') return personSuggestions(query, [...getFollows(), ...(posts?.items() ?? []).map(item => item.by?.handle).filter(Boolean)]);
@@ -178,22 +239,36 @@ const channels = SELF_CONTAINED ? null : createChannelView({ createFrame: create
     return channelSuggestions(query, { features: await data.places(), near: place?.lat != null ? [place.lat, place.lon] : mapCentre(), followed, names });
   } });
 // Where a channel is and what it is called, from the map's data.
-const channelName = async channel => (await locateChannel(channel, id => data.feature(id).catch(() => null)).catch(() => null))?.name ?? null;
+// A spot has no name in the data: this map's pin or event, this viewer's own name for it, or a followed profile's.
+function spotName(channel) {
+  return current.map.pins.find(pin => pin.ch === channel && pin.label)?.label
+    ?? (current.map.events ?? []).find(event => event.ch === channel && event.title)?.title
+    ?? getSpotNames()[channel] ?? profiles?.spotName(channel, getFollows()) ?? null;
+}
+const channelName = async channel => parseChannel(channel)?.kind === 'spot' ? spotName(channel)
+  : (await locateChannel(channel, id => data.feature(id).catch(() => null)).catch(() => null))?.name ?? null;
 const locate = async channel => { const found = await locateChannel(channel, id => data.feature(id).catch(() => null)); return found ? [found.lat, found.lon] : null; };
 /** Opens any channel by name: a place's (named from the data), an area's or a topic's. move: centre the map on it. */
 async function openChannel(channel, { move = false } = {}) {
+  if (channel === SHARED && channels) {
+    personView?.close(); channelList?.close(); map.closePopup();
+    const [lat, lon] = mapCentre();
+    return channels.open({ channel: SHARED, title: 'Shared with you', place: null, lat, lon });
+  }
   const parsed = parseChannel(channel);
   if (!parsed || !channels) return;
   await data.loaded.catch(() => {});
   const found = await locateChannel(channel, id => data.feature(id).catch(() => null)).catch(() => null);
   const [lat, lon] = found ? [found.lat, found.lon] : mapCentre();
-  const title = parsed.kind === 'topic' ? channelLabel(channel) : found?.name ?? (parsed.kind === 'area' ? `Area ${parsed.key}` : channelLabel(channel).slice(1));
+  const title = parsed.kind === 'topic' ? channelLabel(channel) : parsed.kind === 'spot' ? spotName(channel) ?? `Spot ${parsed.key}`
+    : found?.name ?? (parsed.kind === 'area' ? `Area ${parsed.key}` : channelLabel(channel).slice(1));
   personView?.close(); channelList?.close(); map.closePopup();
   if (move && found) whenSettled(() => map.setView([lat, lon], Math.max(map.getZoom(), 17), { animate: false }));
   channels.open({ channel, title, place: parsed.kind === 'place' ? parsed.key : null, lat, lon });
 }
 const personView = SELF_CONTAINED ? null : createPersonView({ profiles, onSettings: () => channelSettings() });
-const channelList = SELF_CONTAINED ? null : createChannelList({ onOpen: channel => openChannel(channel), nameOf: channelName,
+const channelList = SELF_CONTAINED ? null : createChannelList({ onOpen: channel => openChannel(channel), nameOf: channelName, unreadOf: channel => unread.get(channel) ?? 0,
+  onShared: () => openChannel(SHARED),
   publish: () => channels.publishProfile({ click: true, force: true }), setupView, onSettings: () => channelSettings() });
 // @people and #channels in any text open here; elsewhere they are ordinary links.
 if (!SELF_CONTAINED) setMentionHandlers({ person: handle => { channelList.close(); personView.open(handle); }, channel: channel => void openChannel(channel), name: channelName });
@@ -206,7 +281,144 @@ function savePost(item) {
 // Channel posts from the people this viewer follows, on the map beside its own media (C3).
 const posts = SELF_CONTAINED ? null : createPostLayer(L, map, data.groups.get('posts'), {
   store: channelStore, placeName: mediaPlaceName, files: mediaFiles, onSave: item => savePost(item), profiles, locate,
-  onView: id => viewer.open(viewable(), id), onChannel: place => channels.open(place), onChange: () => showMedia() });
+  onView: id => viewer.open(viewable(), id), onChannel: place => channels.open(place), onChange: () => { showMedia(); showUnread(); showSharedPins(); },
+  onRemind: item => void remindItem(item), canRemind });
+// Pins shared with followers or in channels (SH), beside channel posts and switched with them.
+const sharedPins = SELF_CONTAINED ? null : createSharedPins(L, map, data.groups.get('posts'), {
+  onAdd: pin => addSharedPin(pin), onOpenMap: link => openSharedMap(link),
+  onHide: id => { setHidden([...getHidden(), id]); showSharedPins(); showUnread(); } });
+function showSharedPins() {
+  sharedPins?.render(sharedPinsToShow(posts.envelopes(), { follows: getFollows(), mutes: getMutes(), hidden: getHidden(), handle: getHandle() }));
+}
+/** A shared pin becomes this map's own; false when the map has it already. */
+function addSharedPin(shared) {
+  if (current.map.pins.some(pin => pin.at === shared.at && pin.label === shared.label)) return false;
+  if (current.map.pins.length >= LIMITS.pins) { setStatus(`A map can have at most ${LIMITS.pins} pins.`); return false; }
+  setPins([...current.map.pins, { ...shared, id: nextId() }]);
+  return true;
+}
+/** A shared map opens as a new history entry, as opening a file does. */
+function openSharedMap(link) {
+  const href = new URL(link, location.href).href;
+  // The map open now keeps its latest state in its history entry, so Back returns to it.
+  urlState.cancel();
+  history.replaceState(null, '', urlState.build(snapshot()).href);
+  history.pushState(null, '', href);
+  lastNavigationEvent = href;
+  void navigate(href);
+}
+// Reminders and scheduled posts on cronly (E2, E3).
+const scheduler = SELF_CONTAINED || !services ? null : createScheduler({ services, storagePrefix: config.storagePrefix });
+const confirmCost = async cost => globalThis.confirm(`This costs $${cost.toFixed(4)} on cronly. Go ahead?`);
+/** This viewer's SubEtha handle, asking the frame when it is not known yet (from a click). */
+async function ensureHandle() {
+  await scheduler.connect();
+  if (getHandle()) return getHandle();
+  const handle = await services.whoami();
+  if (!HANDLE.test(handle ?? '')) throw new Error('Link devicebasedauth.org to your SubEtha account first: open a channel and Connect to post.');
+  setHandle(handle);
+  return handle;
+}
+const remindDialog = scheduler ? createRemindDialog({
+  async onSave({ text, due, fire, at, link, place }) {
+    const handle = await ensureHandle();
+    const { readable, ...content } = reminderContent({ text, due, at, link, place });
+    await scheduler.save({ kind: 'r', id: newMediaId(), topic: topicName(handle, REMINDERS), content, cron: onceCron(fire), once: true, label: text, at: fire }, { confirm: confirmCost });
+    setStatus(`Reminder saved: ${readable}.`);
+  },
+}) : null;
+remindAbout = remindDialog ? options => remindDialog.open(options) : null;
+/** Remind me on a media item or post: its note's first line, at its spot, at its time when that is still ahead. */
+async function remindItem(item) {
+  const text = (item.text ?? '').split('\n').find(line => line.trim())?.replace(/[#*_`>[\]]/g, '').trim().slice(0, 120) || KIND_NAMES[item.kind];
+  const time = Date.parse(item.time);
+  const place = item.place ? await mediaPlaceName(item.place) : null;
+  remindAbout?.({ text, at: item.at, place, ...(time > Date.now() + 3600e3 ? { due: time } : {}) });
+}
+let laterPost = null;   // the post Post later is scheduling: { post, resolve }
+const postLater = scheduler ? createPostLaterDialog({
+  explain: cron => services.cronly.explainCron(cron, { timezone: 'America/Chicago' }),
+  async onSave({ once, at, repeat, cron }) {
+    const { post } = laterPost;
+    await ensureHandle();
+    await scheduler.save({ kind: 'p', id: post.id, topic: post.topic, content: post.content, cron: once ? onceCron(at) : cron, once, label: post.label,
+      ...(once ? { at } : { repeat }) }, { confirm: confirmCost });
+    const done = laterPost; laterPost = null; done.resolve(true);
+  },
+}) : null;
+postLater?.dialog.addEventListener('close', () => { if (laterPost) { const done = laterPost; laterPost = null; done.resolve(false); } });
+function postLaterFor(post) {
+  return new Promise(resolve => { laterPost = { post, resolve }; postLater.open({ label: post.label }); });
+}
+const scheduledPanel = scheduler ? createScheduledPanel({ scheduler, push: services.push ?? null, confirm: confirmCost }) : null;
+if (scheduledPanel) scheduledPanel.onRemind = () => remindDialog.open({});
+/** A reminder that arrived: said in the status bar, with Show to fly to its place or open its map. */
+function showReminder(reminder) {
+  if (!reminder || reminder.stale) return;
+  const when = new Date(reminder.due).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  const show = element('button', 'Show', { type: 'button', id: 'reminder-show' });
+  show.onclick = () => {
+    if (reminder.link) return openSharedMap(reminder.link);
+    if (reminder.at) { const [lat, lon] = pinLocation({ at: reminder.at }); map.setView([lat, lon], Math.max(map.getZoom(), 17), motion); }
+  };
+  setStatus(`Reminder: ${reminder.text}${reminder.place ? ` at ${reminder.place}` : ''}, ${when}. `, ...(reminder.link || reminder.at ? [show] : []));
+}
+/** Reminders sent since this browser last looked, where it has connected before (no new question). */
+async function checkReminders() {
+  if (!scheduler || !getHandle() || !services.subetha) return;
+  try {
+    if (!(await scheduler.reconnect())) return;
+    const messages = await services.subetha.poll([REMINDERS]);
+    for (const message of messages) showReminder(decodeReminder(message));
+  } catch { /* offline or not linked: they wait on SubEtha */ }
+}
+// A tapped notification hands over the topic and id; the page reads the message itself.
+services?.push?.onOpen(async ({ name, id }) => {
+  if (name !== REMINDERS) return;
+  try {
+    await scheduler.reconnect();
+    showReminder(decodeReminder(await services.subetha.get(name, id)));
+    await services.subetha.ack(name, id, { via: 'webpush' }).catch(() => {});
+  } catch (error) { setStatus(`Could not read the reminder: ${error.message}`); }
+});
+
+// Where a map or pin can be posted: its own channel and area, then the channels followed.
+const sharePost = SELF_CONTAINED ? null : createSharePost({
+  async choices({ pin = null }) {
+    const [lat, lon] = pin ? pinLocation(pin) : mapCentre();
+    const near = [...(pin?.ch ? [pin.ch] : []), areaChannel(encodeGeohash(lat, lon, 7))];
+    return Promise.all([...near, ...getChannels().filter(channel => channel !== SHARED)].map(async channel => ({ channel, label: channelLabel(channel, await channelName(channel)) })));
+  },
+  async onPost(channel, comment, shared) {
+    await openChannel(channel);
+    await channels.share({ ...shared, ...(comment ? { comment } : {}) });
+  },
+});
+// Unread posts in channels (U): a count at each channel's place, on the Channels button and on
+// the app's icon. Read means shown in the channel's dialog (src/channel-view.js onRead).
+const unreadLayer = SELF_CONTAINED ? null : createUnreadLayer(L, map, data.groups.get('unread'), { locate, nameOf: channelName, onOpen: channel => void openChannel(channel) });
+let unreadTotal = -1;
+function showUnread() {
+  if (!posts) return;
+  unread = unreadCounts(posts.envelopes(), { lastRead: getLastRead(), follows: getFollows(), mutes: getMutes(), hidden: getHidden(), handle: getHandle() });
+  void unreadLayer.render(unread);
+  const total = totalUnread(unread);
+  const button = document.getElementById('channels-open');
+  if (button) {
+    button.replaceChildren('Channels', ...(total ? [element('span', String(total), { className: 'menu-count', 'aria-hidden': 'true' })] : []));
+    if (total) button.setAttribute('aria-label', `Channels, ${total} unread`); else button.removeAttribute('aria-label');
+  }
+  if (total === unreadTotal) return;
+  unreadTotal = total;
+  if (total) void navigator.setAppBadge?.(total)?.catch(() => {}); else void navigator.clearAppBadge?.()?.catch(() => {});
+}
+// Which channels to keep live: those this map's pins and events name, those followed, then those with kept posts.
+function watchUnread() {
+  if (!posts) return;
+  const kept = posts.envelopes().slice().sort((a, b) => (a.id < b.id ? 1 : -1)).map(envelope => parseTopic(envelope.topic)?.channel).filter(Boolean);
+  const named = [...current.map.pins, ...(current.map.events ?? [])].map(item => item.ch).filter(Boolean);
+  void posts.watch([...watchedChannels({ named, followed: getChannels(), kept }), SHARED]);
+}
 const viewer = createMediaViewer({ placeName: mediaPlaceName, files: mediaFiles, isPost, onShowOnMap: id => showMediaOnMap(id) });
 function showMediaOnMap(id) {
   const key = isPost(id) ? 'posts' : 'media', layer = key === 'posts' ? posts : media;
@@ -261,6 +473,77 @@ const mediaEditor = createMediaEditor({
     whenSettled(() => { map.setView(media.location(item.id), Math.max(map.getZoom(), 17), { animate: false }); media.open(item.id); });
   },
 });
+// Events (E1): on the map in their own layer, edited in their own dialog.
+const findEvent = id => (current.map.events ?? []).find(event => event.id === id);
+function setEvents(list) {
+  current = type.normalize({ ...current, src: title.value, map: { ...current.map, events: list } });
+  eventLayer.render(current.map.events ?? []);
+  if (postsReady) watchUnread();
+  changed();
+}
+const eventLayer = createEventLayer(L, map, data.groups.get('events'), {
+  placeName: id => mediaPlaceName(id), link: () => urlState.build(snapshot()).href,
+  onEdit: id => { const event = findEvent(id); if (event) eventEditor.open(event); },
+  onMove: (id, lat, lon) => setEvents(current.map.events.map(event => event.id === id ? { ...event, at: encodeGeohash(lat, lon, 9) } : event)),
+  onChannel: SELF_CONTAINED ? null : id => {
+    const event = findEvent(id);
+    if (!event) return;
+    let channel = event.ch ?? (event.place ? placeChannel(event.place) : null);
+    if (!channel) {
+      const [lat, lon] = pinLocation(event);
+      channel = spotChannel(encodeGeohash(lat, lon, 9));
+      setEvents(current.map.events.map(value => value.id === id ? { ...value, ch: channel } : value));
+      if (setSpotName(channel, event.title)) void channels?.publishProfile({ click: Boolean(getHandle()) }).catch(() => {});
+    }
+    void openChannel(channel);
+  },
+  canRemind,
+  onRemind: SELF_CONTAINED ? null : async id => {
+    const event = findEvent(id);
+    if (!event) return;
+    const link = mapFragment();
+    remindAbout?.({ text: event.title, due: Date.parse(event.start), at: event.at, place: event.place ? await mediaPlaceName(event.place) : null,
+      ...(link.length <= 2000 ? { link } : {}) });
+  },
+  onShare: SELF_CONTAINED ? null : id => {
+    const event = findEvent(id);
+    if (!event) return;
+    const { id: _, ...rest } = event;
+    const link = [...event.md].length > SHARE_NOTE ? { link: mapFragment() } : {};
+    void sharePost?.open({ share: { kind: 'event', id: newMediaId(), event: rest, ...link }, context: { pin: event } });
+  },
+});
+const eventEditor = createEventEditor({
+  onSave: event => {
+    const list = current.map.events ?? [];
+    setEvents(list.some(value => value.id === event.id) ? list.map(value => value.id === event.id ? event : value) : [...list, event]);
+    if (!current.map.layers.events) setLayers({ ...current.map.layers, events: true }, current.map.level);
+    whenSettled(() => eventLayer.open(event.id));
+  },
+  onDelete: id => setEvents((current.map.events ?? []).filter(event => event.id !== id)),
+});
+function nextEventId() {
+  const ids = new Set((current.map.events ?? []).map(event => event.id));
+  let n = ids.size + 1;
+  while (ids.has('e' + n)) n++;
+  return 'e' + n;
+}
+/** A new event at the map's centre, starting at the next whole hour. */
+function addEvent() {
+  if ((current.map.events ?? []).length >= LIMITS.events) return setStatus(`A map can have at most ${LIMITS.events} events.`);
+  const [lat, lon] = mapCentre();
+  const start = fromChicagoWall(toChicagoWall(Math.ceil(Date.now() / 3600e3) * 3600e3));
+  eventEditor.open({ id: nextEventId(), title: '', start, at: encodeGeohash(lat, lon, 9), md: '' }, { isNew: true });
+}
+/** An event shared over SubEtha becomes this map's own; false when the map has it already. */
+function addSharedEvent(shared) {
+  const list = current.map.events ?? [];
+  if (list.some(event => event.title === shared.title && event.start === shared.start && event.at === shared.at)) return false;
+  if (list.length >= LIMITS.events) { setStatus(`A map can have at most ${LIMITS.events} events.`); return false; }
+  setEvents([...list, { ...shared, id: nextEventId() }]);
+  return true;
+}
+
 const editor = createPinEditor({
   onSave: pin => { setPins(current.map.pins.map(p => p.id === pin.id ? pin : p)); pins.open(pin.id); },
   onDelete: id => setPins(current.map.pins.filter(p => p.id !== id)),
@@ -268,18 +551,21 @@ const editor = createPinEditor({
 
 const without = (record, key) => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+/** This map's fragment (#v1.…), for a share or reminder that opens it. */
+const mapFragment = () => new URL(urlState.build(snapshot()).href).hash;
 function snapshot() {
   const center = map.getCenter();
   return type.normalize({ src: title.value, map: { ...current.map,
     view: { c: [clamp(center.lat, south, north), clamp(center.lng, west, east)], z: clamp(Math.round(map.getZoom()), MIN_ZOOM, MAX_ZOOM) } } });
 }
-function setStatus(message, ...extra) { status.replaceChildren(message, ...extra); status.hidden = !message; }
+function setStatus(message, ...extra) { message ||= dataProblem; status.replaceChildren(message, ...extra); status.hidden = !message; }
 
 // Pins: every change replaces the list, redraws, and writes the URL.
 const findPin = id => current.map.pins.find(pin => pin.id === id);
 function setPins(list) {
   current = type.normalize({ ...current, src: title.value, map: { ...current.map, pins: list } });
   pins.render(current.map.pins);
+  if (postsReady) watchUnread();
   changed();
 }
 function setMedia(list) {
@@ -362,19 +648,22 @@ function apply(doc) {
   title.value = current.src;
   document.title = current.src ? `${current.src} — Pedway Tools` : 'Pedway Tools — Chicago Pedway maps';
   pins.render(current.map.pins);
+  eventLayer.render(current.map.events ?? []);
   showMedia();
   data.show(current.map);
+  if (postsReady) watchUnread();
   whenSettled(() => map.setView(current.map.view.c, current.map.view.z, { animate: false }));
   written = fingerprint(current);
 }
 
 // Map moves and title edits update the URL (debounced by Fragment Kit).
 function changed() {
-  ++loadRevision; lastNavigationEvent = null;
+  ++loadRevision;
   const doc = snapshot();
   document.title = doc.src ? `${doc.src} — Pedway Tools` : 'Pedway Tools — Chicago Pedway maps';
   libraryPanel?.changed();
   if (fingerprint(doc) === written) return;
+  lastNavigationEvent = null;
   written = fingerprint(doc); current = doc;
   urlState.write(doc);
 }
@@ -455,7 +744,8 @@ async function navigate(href = location.href) {
   }
 }
 
-const share = createShare({ urlState, getSnapshot: snapshot, onQr: href => qr.open(href) });
+const share = createShare({ urlState, getSnapshot: snapshot, onQr: href => qr.open(href),
+  onPost: SELF_CONTAINED ? null : href => void sharePost.open({ share: { kind: 'map', id: newMediaId(), title: current.src, link: new URL(href).hash }, context: {} }) });
 const qr = createQrDialog({ config, urlState,
   onLoad: outcome => outcome.kind === 'cid' ? navigate(new URL('#' + outcome.cid, location.href).href) : navigate(outcome.href) });
 
@@ -499,6 +789,7 @@ try {
 }
 
 const files = createFileActions({ urlState, getSnapshot: snapshot, getPins: () => current.map.pins, getMedia: () => current.map.media, blankMap, setPins, setMedia, setStatus,
+  getEvents: () => current.map.events ?? [], setEvents: list => setEvents(list),
   // A file is a new map: unbind it from any library entry unless it matches a saved one.
   openDoc: doc => { openDoc(doc); void libraryPanel?.opened(current, { record: false }); },
   dropTarget: map.getContainer(),
@@ -517,6 +808,7 @@ void data.loaded.then(() => {
   overlays.redraw('grid'); readout.update();
 });
 if (channelList) menuButton('Channels', 'channels-open', () => channelList.open());
+if (scheduledPanel) menuButton('Scheduled', 'scheduled-open', () => void scheduledPanel.open());
 menuButton('About', 'about-open', () => about.open());
 await navigate();
 
@@ -534,12 +826,16 @@ if (posts) {
     await profiles.readAll(getFollows());
     await posts.refreshFollowed();
     refresh();
+    showUnread();
+    postsReady = true;
+    watchUnread();
+    void checkReminders();
   });
   map.on('moveend', refresh);
   addEventListener('online', refresh);
 }
 
 // Exposed for browser tests and debugging.
-globalThis.pedway = { map, shell, urlState, snapshot, examples, pins, media, posts, mediaPanel, viewer, channels, profiles, personView, channelList, mediaStore, mediaEditor, publisher, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
+globalThis.pedway = { services, map, shell, urlState, snapshot, examples, pins, events: eventLayer, media, posts, mediaPanel, viewer, channels, profiles, personView, channelList, mediaStore, mediaEditor, publisher, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
 document.body.dataset.ready = 'true';
 document.documentElement.dataset.ready = 'true';

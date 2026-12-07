@@ -1,4 +1,4 @@
-import { createShell, mountGallery } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { createShell, mountGallery } from './kit.js';
 import { config, urlState } from './state.js';
 import { examples } from './examples.js';
 

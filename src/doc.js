@@ -2,11 +2,11 @@
 import { encodeGeohash, decodeGeohash, GEOHASH_PATTERN } from './geo/geohash.js';
 import { LOOP_CENTER, DEFAULT_ZOOM, MIN_ZOOM, MAX_ZOOM, CHICAGO_BOUNDS } from './map-defaults.js';
 import { OVERLAY_DEFAULTS } from './map-layers.js';
-import { isCID } from '../vendor/fragment-kit-v0.5.0/src/core/cid.js';
+import { isCID } from './kit.js';
 
 export const LAYERS = Object.freeze({
   pedway: true, access: true, cta: true, metra: true, restroom: true,
-  food: false, store: false, museum: false, park: false, media: true, posts: true,
+  food: false, store: false, museum: false, park: false, media: true, events: true, posts: true, unread: true,
   green: true, water: true, streets: true, rail: true, buildings: true, labels: true,
 });
 // Where the base map comes from (BASE_MODES in map-layers.js).
@@ -17,7 +17,7 @@ export const LEVELS = Object.freeze(['both', 'pedway', 'street']);
 export const ICONS = Object.freeze(['pin', 'star', 'door', 'train', 'food', 'restroom', 'info', 'flag']);
 export const DEFAULT_PIN = Object.freeze({ label: '', icon: 'pin', color: '#c0392b', md: '' });
 export const LIMITS = Object.freeze({ title: 120, pins: 200, label: 80, md: 10000, id: 16,
-  media: 200, mediaId: 32, mediaText: 1000, name: 80, url: 2000, filterBy: 50, follow: 50 });
+  media: 200, mediaId: 32, mediaText: 1000, name: 80, url: 2000, filterBy: 50, follow: 50, events: 100, eventMd: 2000 });
 // Media items: photos, sounds, videos, text and links tied to a time and a place (docs/media-and-chat.md).
 export const MEDIA_KINDS = Object.freeze(['photo', 'audio', 'video', 'text', 'link']);
 export const MEDIA_LEVELS = Object.freeze(['pedway', 'street']);
@@ -28,7 +28,7 @@ const MIME = /^[a-z]+\/[a-z0-9.+-]{1,60}$/, EXT = /^[a-z0-9]{1,8}$/, HANDLE = /^
 // An OpenStreetMap node, way or relation id, as the data snapshot writes them (w114824291 is Macy's).
 const OSM_ID = /^[nwr][1-9][0-9]{0,12}$/;
 // A SubEtha channel topic in Pedway's namespace (src/channels.js), and a message id (a ULID).
-const POST_TOPIC = /^@[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/pedway_[pgt]-[A-Za-z0-9-]{1,54}$/;
+const POST_TOPIC = /^@[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/pedway_(?:[pgst]-[A-Za-z0-9-]{1,54}|shared)$/;
 const MESSAGE_ID = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
 const SUBETHA_HANDLE = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/;
 // A date and time with its offset from UTC, to the minute or the second.
@@ -78,9 +78,10 @@ function normalizeSwitches(value = {}, defaults, what) {
   return result;
 }
 
+export const PIN_CHANNEL = /^(?:p-[nwr][1-9][0-9]{0,12}|g-[0-9b-hjkmnp-z]{7}|s-[0-9b-hjkmnp-z]{9})$/;
 export function normalizePin(pin) {
   if (!plain(pin)) fail('Each pin must be an object.');
-  only(pin, ['id', 'at', 'label', 'icon', 'color', 'md'], 'pin');
+  only(pin, ['id', 'at', 'label', 'icon', 'color', 'md', 'ch'], 'pin');
   if (typeof pin.id !== 'string' || !ID.test(pin.id) || pin.id.length > LIMITS.id) fail('Pin id must be 1 to 16 letters, digits, - or _.');
   if (typeof pin.at !== 'string' || !GEOHASH_PATTERN.test(pin.at) || pin.at.length < 5) fail(`Pin ${pin.id} needs a geohash location of at least 5 characters.`);
   const { lat, lon } = decodeGeohash(pin.at);
@@ -88,7 +89,10 @@ export function normalizePin(pin) {
   const icon = pin.icon ?? DEFAULT_PIN.icon, color = (pin.color ?? DEFAULT_PIN.color).toLowerCase();
   if (!ICONS.includes(icon)) fail(`Pin ${pin.id} has an unknown icon.`);
   if (!COLOR.test(color)) fail(`Pin ${pin.id} colour must look like #rrggbb.`);
-  return { id: pin.id, at: pin.at, label: text(pin.label, LIMITS.label, 'Pin label'), icon, color, md: text(pin.md, LIMITS.md, 'Pin note') };
+  // A pin's channel (docs/services-plan.md, C8): a place, area or spot, so whoever opens the map finds it.
+  if (pin.ch !== undefined && (typeof pin.ch !== 'string' || !PIN_CHANNEL.test(pin.ch))) fail(`Pin ${pin.id} channel must be a place, area or spot channel.`);
+  return { id: pin.id, at: pin.at, label: text(pin.label, LIMITS.label, 'Pin label'), icon, color, md: text(pin.md, LIMITS.md, 'Pin note'),
+    ...(pin.ch ? { ch: pin.ch } : {}) };
 }
 
 function wholeNumber(value, max, what) {
@@ -237,9 +241,44 @@ export function normalizeFilter(filter = {}) {
   return result;
 }
 
+// Events (docs/services-plan.md, E1): a title, a start (and maybe an end) with its UTC offset,
+// a place on the map, a note, and maybe the channel where it is talked about.
+export function normalizeEvent(event) {
+  if (!plain(event)) fail('Each event must be an object.');
+  only(event, ['id', 'title', 'start', 'end', 'at', 'place', 'md', 'ch'], 'event');
+  if (typeof event.id !== 'string' || !ID.test(event.id) || event.id.length > LIMITS.id) fail('Event id must be 1 to 16 letters, digits, - or _.');
+  const id = event.id;
+  const title = text(event.title, LIMITS.title, `Event ${id} title`).trim();
+  if (!title) fail(`Event ${id} needs a title.`);
+  const when = key => {
+    const value = event[key];
+    if (typeof value !== 'string' || !TIME.test(value) || !Number.isFinite(Date.parse(value))) fail(`Event ${id} ${key} must look like 2026-11-28T17:05:00-06:00.`);
+    return value;
+  };
+  const result = { id, title, start: when('start') };
+  if (event.end !== undefined) {
+    result.end = when('end');
+    if (Date.parse(result.end) < Date.parse(result.start)) fail(`Event ${id} ends before it starts.`);
+  }
+  if (typeof event.at !== 'string' || !GEOHASH_PATTERN.test(event.at) || event.at.length < 5) fail(`Event ${id} needs a geohash location of at least 5 characters.`);
+  const { lat, lon } = decodeGeohash(event.at);
+  if (!inChicago(lat, lon)) fail(`Event ${id} is outside the Chicago area.`);
+  result.at = event.at;
+  if (event.place !== undefined) {
+    if (typeof event.place !== 'string' || !OSM_ID.test(event.place)) fail(`Event ${id} place must be an OpenStreetMap id such as w114824291.`);
+    result.place = event.place;
+  }
+  result.md = text(event.md, LIMITS.eventMd, `Event ${id} note`);
+  if (event.ch !== undefined) {
+    if (typeof event.ch !== 'string' || !PIN_CHANNEL.test(event.ch)) fail(`Event ${id} channel must be a place, area or spot channel.`);
+    result.ch = event.ch;
+  }
+  return result;
+}
+
 export function normalizeMap(map = {}) {
   if (!plain(map)) fail('Map must be an object.');
-  only(map, ['view', 'level', 'base', 'layers', 'overlays', 'pins', 'media', 'filter', 'follow', 'gps'], 'map');
+  only(map, ['view', 'level', 'base', 'layers', 'overlays', 'pins', 'media', 'events', 'filter', 'follow', 'gps'], 'map');
   const level = map.level ?? 'both', base = map.base ?? 'both';
   if (!LEVELS.includes(level)) fail('Level must be both, pedway or street.');
   if (!BASES.includes(base)) fail(`Base map must be ${BASES.join(', ')}.`);
@@ -253,13 +292,18 @@ export function normalizeMap(map = {}) {
   if (media.length > LIMITS.media) fail(`A map can have at most ${LIMITS.media} media items.`);
   const items = media.map(normalizeMediaItem);
   if (new Set(items.map(item => item.id)).size !== items.length) fail('Media ids must be unique.');
+  const eventList = map.events ?? [];
+  if (!Array.isArray(eventList)) fail('Events must be a list.');
+  if (eventList.length > LIMITS.events) fail(`A map can have at most ${LIMITS.events} events.`);
+  const events = eventList.map(normalizeEvent);
+  if (new Set(events.map(event => event.id)).size !== events.length) fail('Event ids must be unique.');
   if (map.gps !== undefined && typeof map.gps !== 'boolean') fail('gps must be true or false.');
   const filter = normalizeFilter(map.filter);
   // A community list (docs/media-and-chat.md, C2): SubEtha handles the map suggests following.
   const follow = map.follow ?? [];
   if (!Array.isArray(follow) || follow.length > LIMITS.follow || !follow.every(handle => typeof handle === 'string' && SUBETHA_HANDLE.test(handle))) fail(`follow must be a list of at most ${LIMITS.follow} SubEtha handles such as alice.`);
   return { view: normalizeView(map.view), level, base, layers: normalizeSwitches(map.layers, LAYERS, 'layer'),
-    overlays: normalizeSwitches(map.overlays, OVERLAYS, 'overlay'), pins: normalized, media: items,
+    overlays: normalizeSwitches(map.overlays, OVERLAYS, 'overlay'), pins: normalized, media: items, ...(events.length ? { events } : {}),
     ...(Object.keys(filter).length ? { filter } : {}), ...(follow.length ? { follow: [...new Set(follow)] } : {}), gps: map.gps ?? false };
 }
 

@@ -1,7 +1,7 @@
 // @people and #channels in text (docs/media-and-chat.md, C2): rendered as links that open
 // the person or the channel in this page, and that work as shared links anywhere else.
 // The app sets the handlers; without them (the self-contained build) text stays as it is.
-import { element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { element } from './kit.js';
 import { parseMentions, shareFragment, channelLabel } from './channels.js';
 import { renderMarkdown } from './markdown.js';
 

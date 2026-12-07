@@ -2,7 +2,7 @@
 // (docs/media-and-chat.md, M3, M4 and M6). Nothing is loaded from another server unasked:
 // a file this browser holds shows from its own copy, a HashBin file loads on request or
 // by the viewer's setting and is checked against its CID, and other links open in a tab.
-import { element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { element } from './kit.js';
 import { KIND_NAMES, mediaUrl, mediaHost, mediaDetails, linkCard, cardLabel } from './media.js';
 import { AUTOLOAD, getAutoLoad, setAutoLoad } from './viewer-settings.js';
 

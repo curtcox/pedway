@@ -1,35 +1,39 @@
 // A channel (docs/media-and-chat.md, C2, C3 and C5): the posts about one place, area or
 // topic from the people this viewer follows, live while open, with replies, and posting
-// through the devicebasedauth.org frame. Reading public channels needs no account. Posts
-// and this viewer's profile (C2) are sent through the outbox (C4).
-import { createDialog, element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+// through Fragment Kit's services and the devicebasedauth.org frame (src/services.js).
+// Reading public channels needs no account. Posts and this viewer's profile (C2) are sent
+// through the outbox (C4).
+import { createDialog, element } from './kit.js';
 import { encodeGeohash } from './geo/geohash.js';
-import { SUBETHA_ORIGIN, HANDLE, topicName, encodePost, decodePost, parseTopic, parseChannel, PROFILE } from './channels.js';
+import { SUBETHA_ORIGIN, HANDLE, ulidAt, topicName, encodePost, decodePost, parseTopic, parseChannel, PROFILE, SHARED } from './channels.js';
+import { encodeShare, decodeShare, shareName } from './shares.js';
+import { eventTimeText } from './events.js';
 import { pollTopic, streamTopics } from './subetha.js';
-import { sendOutcome } from './channel-store.js';
+import { errorOutcome } from './services.js';
 import { KIND_NAMES, formatTime, fromChicagoWall, toChicagoWall, newMediaId, publisherName, mediaUrl } from './media.js';
 import { renderRich, personLink, linkRow, shareHref } from './mentions.js';
 import { ownProfile, profileDue } from './profiles.js';
 import { fileCard, showFile } from './media-view.js';
 import { getFollows, setFollows, getMutes, setMutes, getHidden, setHidden, getHandle, setHandle, getPublisher,
-  getChannels, setChannels, getPosted, addPosted, getProfileAuto, getProfileSent, setProfileSent } from './viewer-settings.js';
+  getChannels, setChannels, getPosted, addPosted, getProfileAuto, getProfileSent, setProfileSent, getSpotNames } from './viewer-settings.js';
 import { copyText } from './location-view.js';
 
 export const CONSOLE_URL = `${SUBETHA_ORIGIN}/console/`;
-/** What Pedway asks devicebasedauth.org for: its own namespace on SubEtha, with a monthly cap. */
-export const GRANTS = Object.freeze([{ audience: 'subetha.us', actions: ['subetha:publish', 'subetha:subscribe'],
-  resources: ['@me/pedway_*'], limits: { spend_usd_per_month: 1 } }]);
 /** The policy a public channel topic needs, set once per topic in SubEtha's console. */
 export const PUBLIC_POLICY = Object.freeze({ public_read: true, retention_s: 30 * 86400, daily_cap_micros: 100000, monthly_cap_micros: 1000000 });
 const ERRORS = {
-  insufficient_balance: 'Your SubEtha balance is too low to post. Add funds in the SubEtha console.',
-  no_funded_owner: 'Your SubEtha balance is too low to post. Add funds in the SubEtha console.',
-  spend_cap_exceeded: 'This month’s spending cap for Pedway Tools is reached.',
+  payment_required: 'Your SubEtha balance is too low to post. Add funds in the SubEtha console.',
+  budget: 'This month’s spending cap for Pedway Tools is reached.',
   forbidden: 'SubEtha refused: your devicebasedauth.org device may not post here.',
-  topic_paused: 'This channel is paused in your SubEtha console.',
   rate_limited: 'Posting too fast. Wait a moment and try again.',
-  message_too_large: 'This post is too long for a channel.',
+  too_large: 'This post is too long for a channel.',
 };
+// A button opening the service's own page, for errors that need the person there (fixed kit URLs).
+function errorText(error) {
+  const url = error?.code === 'payment_required' ? error.depositUrl : error?.linkUrl;
+  if (!url) return [ERRORS[error?.code] ?? error?.message ?? 'Something went wrong.'];
+  return [`${error.message} `, element('a', `Open ${new URL(url).hostname}`, { href: url, target: '_blank', rel: 'noopener noreferrer' })];
+}
 const at = handle => `@${handle}`;
 const isProfile = entry => entry.kind === 'profile';
 
@@ -46,14 +50,14 @@ export function setupView(topic) {
 }
 
 /**
- * createFrame({ container }) makes the devicebasedauth.org frame (src/dba-frame.js), or is
- * null where posting is unavailable. onSave(item) adds a post to the map; onSuggest(handles)
+ * services is Pedway's view of Fragment Kit's services (src/services.js), or null where
+ * posting is unavailable. onSave(item) adds a post to the map; onSuggest(handles)
  * puts a community list into it. onProfile({ state, error }) reports this viewer's profile;
  * onSentProfile(handle, envelope) passes on one SubEtha took. complete(kind, query, place)
  * resolves [{ text, label }] completing a # or @ word being typed.
  */
-export function createChannelView({ createFrame = null, store = Promise.resolve(null), files, onSave, onSuggest = null, onOutbox = () => {}, onKept = () => {}, onSettings = () => {},
-  onProfile = () => {}, onSentProfile = () => {}, complete = null }) {
+export function createChannelView({ services = null, store = Promise.resolve(null), files, onSave, onSuggest = null, onOutbox = () => {}, onKept = () => {}, onSettings = () => {},
+  onProfile = () => {}, onSentProfile = () => {}, onRead = () => {}, onOpenMap = () => {}, onAddPin = () => {}, onAddEvent = () => {}, onPostLater = null, complete = null }) {
   // The close event comes a moment after closing; a channel opened again by then keeps going.
   const ui = createDialog('Channel', { id: 'channel-dialog', onClose: () => { if (!ui.dialog.open) stop(); } });
   const heading = ui.dialog.querySelector('h2');
@@ -100,20 +104,22 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
   const sendState = element('p', '', { className: 'channel-send-state', id: 'channel-send-state', role: 'status' });
   const setup = element('div', null, { className: 'channel-setup', id: 'channel-setup', hidden: '' });
   const writing = element('div', null, { className: 'channel-writing' });
-  writing.append(replying, textLabel, text, send);
+  // Post later (E3): cronly posts it at a time, or again and again.
+  const later = element('button', 'Post later…', { type: 'button', id: 'channel-post-later' });
+  writing.append(replying, textLabel, text, send, ...(onPostLater ? [later] : []));
   compose.append(who, connect, connectNote, writing, sendState, setup);
-  // The frame's own panel (approving this browser) shows in the dialog: outside a modal
-  // dialog the page is inert, so it could not be used.
-  const frame = createFrame?.({ container: compose }) ?? null;
+  // Posting needs the kit's services; the frame's approval panel is the kit's own dialog.
+  const frame = services?.available ? services : null;
   // Completing a # or @ word being typed (C2): nearby places, followed channels and people.
   const suggestions = element('ul', null, { className: 'channel-suggestions', id: 'channel-suggestions', hidden: '', 'aria-label': 'Suggestions' });
   writing.insertBefore(suggestions, send);
   ui.body.append(about, tools, people, state, notes, list, empty, ...(frame ? [compose] : []));
 
   let place = null, controller = null, replyTo = null;
+  let pendingShare = null;   // a share waiting for this viewer to connect: { channel, share }
   // Whether the frame has connected in this page: its credential outlives the page, but each
   // page asks it again (from a click; it answers at once when nothing new is asked).
-  let connected = false;
+  const isConnected = () => Boolean(frame?.connected);
   // The outbox (C4): posts written here, oldest first, until SubEtha takes them.
   let waiting = [], flushing = null;
   const memoryOutbox = new Map();   // where IndexedDB is unavailable, for as long as the page is open
@@ -165,7 +171,51 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
     renderPeople(); load();
   };
 
+  // A shared map opens with Open; a shared pin can be added to the map open now.
+  function shareView(post) {
+    const { share } = post;
+    const li = element('li', null, { className: 'channel-post channel-share', 'data-post': post.id, 'data-share': share.kind });
+    const head = element('p', null, { className: 'channel-post-head' });
+    const verified = element('span', null, { className: 'channel-verified', title: 'SubEtha published this in this account; the handle cannot be forged.' });
+    verified.append(personLink(post.handle), ' on SubEtha');
+    head.append(element('strong', share.by?.name ?? at(post.handle)), ' ', verified, ' shared');
+    li.append(head, element('p', shareName(share), { className: 'channel-share-name' }));
+    if (share.comment) { const body = element('div', null, { className: 'media-text' }); body.append(renderRich(share.comment)); li.append(body); }
+    if (share.kind === 'pin' && share.pin.md) {
+      const note = element('div', null, { className: 'media-text channel-share-note' }); note.append(renderRich(share.pin.md));
+      li.append(note);
+      if (share.cut) li.append(element('p', 'The rest of the note is in the map.', { className: 'media-hint' }));
+    }
+    const actions = element('div', null, { className: 'channel-post-actions' });
+    if (share.link) {
+      const open = element('button', 'Open', { type: 'button', className: 'channel-share-open', 'aria-label': `Open ${shareName(share)}` });
+      open.onclick = () => { ui.dialog.close(); onOpenMap(share.link); };
+      actions.append(open);
+    }
+    if (share.kind === 'event') {
+      li.append(element('p', eventTimeText(share.event), { className: 'event-when' }));
+      if (share.event.md) {
+        const note = element('div', null, { className: 'media-text channel-share-note' }); note.append(renderRich(share.event.md));
+        li.append(note);
+        if (share.cut) li.append(element('p', 'The rest of the note is in the map.', { className: 'media-hint' }));
+      }
+      const addEvent = element('button', 'Add to my map', { type: 'button', className: 'channel-share-add' });
+      addEvent.onclick = () => { addEvent.disabled = true; addEvent.textContent = onAddEvent(share.event) ? 'Added to the map' : 'Already on the map'; };
+      actions.append(addEvent);
+    }
+    if (share.kind === 'pin') {
+      const addPin = element('button', 'Add to my map', { type: 'button', className: 'channel-share-add' });
+      addPin.onclick = () => { addPin.disabled = true; addPin.textContent = onAddPin(share.pin) ? 'Added to the map' : 'Already on the map'; };
+      actions.append(addPin);
+    }
+    const hide = element('button', 'Hide', { type: 'button', className: 'channel-hide', 'aria-label': `Hide this share by ${at(post.handle)}` });
+    hide.onclick = () => { setHidden([...getHidden(), post.id]); posts.delete(post.id); render(); onSettings(); state.textContent = 'Hidden on this device.'; };
+    actions.append(hide);
+    li.append(actions);
+    return li;
+  }
   function postView(post) {
+    if (post.share) return shareView(post);
     const li = element('li', null, { className: 'channel-post', 'data-post': post.id });
     const head = element('p', null, { className: 'channel-post-head' });
     const name = publisherName(post.item.by);
@@ -176,7 +226,8 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
     li.append(head);
     if (post.re) {
       const answered = posts.get(post.re);
-      li.append(element('p', answered ? `Replying to ${publisherName(answered.item.by)}: ${(answered.item.text ?? KIND_NAMES[answered.item.kind]).slice(0, 80)}` : 'Replying to an earlier post', { className: 'channel-re' }));
+      const what = answered?.share ? shareName(answered.share) : answered ? `${publisherName(answered.item.by)}: ${(answered.item.text ?? KIND_NAMES[answered.item.kind]).slice(0, 80)}` : null;
+      li.append(element('p', what ? `Replying to ${what}` : 'Replying to an earlier post', { className: 'channel-re' }));
     }
     if (post.item.kind !== 'text') li.append(element('p', KIND_NAMES[post.item.kind], { className: 'channel-kind' }));
     if (post.item.text) { const body = element('div', null, { className: 'media-text' }); body.append(renderRich(post.item.text)); li.append(body); }
@@ -204,10 +255,10 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
   function pendingView(entry) {
     const li = element('li', null, { className: `channel-post channel-pending${entry.state === 'failed' ? ' channel-failed' : ''}`, 'data-pending': entry.id });
     const head = element('p', null, { className: 'channel-post-head' });
-    head.append(element('strong', publisherName(entry.item.by) || at(entry.handle)), ' · ',
+    head.append(element('strong', (entry.item ? publisherName(entry.item.by) : entry.share.by?.name) || at(entry.handle)), ' · ',
       element('span', entry.state === 'failed' ? `Not sent: ${entry.error}` : 'Waiting to send from this device', { className: 'channel-pending-state' }));
     const body = element('div', null, { className: 'media-text' });
-    body.append(renderRich(entry.item.text ?? ''));
+    body.append(entry.share ? shareName(entry.share) : renderRich(entry.item.text ?? ''));
     const discard = element('button', 'Discard', { type: 'button', className: 'channel-discard', 'aria-label': 'Discard this unsent post' });
     discard.onclick = async () => { await removeEntry(entry.id); render(); };
     const actions = element('div', null, { className: 'channel-post-actions' });
@@ -221,15 +272,21 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
     const pending = waiting.filter(entry => entry.topic === mine && !isProfile(entry));
     list.replaceChildren(...shown.map(postView), ...pending.map(pendingView));
     empty.hidden = shown.length + pending.length > 0;
+    // What shows in an open channel counts as read (U).
+    if (place && ui.dialog.open && shown.length) onRead(place.channel, shown.at(-1).id);
     empty.textContent = readers().length ? 'No posts here yet from the people you follow.' : 'Follow someone to see their posts here.';
     renderTools();
   }
   // Keeps what arrived from SubEtha on this device, so the channel reads offline (C4).
   // onKept passes them on to the map's channel posts (src/post-layer.js).
   const keep = envelopes => { void store.then(kept => kept?.keep(envelopes)).catch(() => {}); onKept(envelopes); };
+  // A post, or a shared map or pin (SH), by its own id: a second copy of one shows once.
+  const keyOf = post => post.item?.id ?? post.share.id;
   function add(envelope) {
-    const post = decodePost(envelope);
+    const post = decodePost(envelope) ?? decodeShare(envelope);
     if (!post || post.topic !== topicOf(post.handle) || posts.has(post.id)) return false;
+    // A post sent twice (its first answer lost) shows once.
+    if ([...posts.values()].some(other => other.handle === post.handle && keyOf(other) === keyOf(post))) return false;
     if (getMutes().includes(post.handle) || getHidden().includes(post.id)) return false;
     posts.set(post.id, post);
     return true;
@@ -265,7 +322,7 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
         private: mine ? 'Your posts here are not public yet.' : `${at(handle)}’s posts here are not public.`,
         error: `${at(handle)}: ${result.message}` }[result.status];
       notes.append(element('li', text));
-      if (mine && result.status === 'private') showSetup(result.topic);
+      if (mine && result.status === 'private') void showSetup(result.topic);
     });
     render();
     if (!live.length) { state.textContent = ''; return; }
@@ -342,56 +399,77 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
     const handle = getHandle();
     who.textContent = handle ? `Posting as ${at(handle)}` : 'Posting needs a SubEtha account linked to devicebasedauth.org. Reading never does.';
     // Once known, the handle needs no Connect: posting connects. Posts that wait do need one.
-    connect.hidden = Boolean(handle) && !(summary().waiting && !connected);
+    connect.hidden = Boolean(handle) && !(summary().waiting && !isConnected());
     connect.textContent = handle ? 'Connect to send' : 'Connect to post';
-    connectNote.textContent = handle ? '' : 'devicebasedauth.org asks you to approve this browser, with a $1 monthly cap. Your SubEtha account pays for your posts and for people reading them.';
-    writing.hidden = !handle;
+    connectNote.textContent = handle ? '' : consentText();
+    writing.hidden = !handle || place?.kind === SHARED;
     textLabel.textContent = place?.kind === 'topic' ? `Post in ${place.title}` : `Post about ${place?.title ?? 'this place'}`;
   }
+  // What connecting agrees to, from the kit's own description of the request.
+  function consentText() {
+    const info = frame.describe();
+    const sites = info.destinations.map(d => `${new URL(d.origin).hostname} (${d.names})`).join(' and ');
+    return `Connecting asks devicebasedauth.org to approve this browser for ${sites}, with caps of $${info.budget.day.toFixed(2)} a day and $${info.budget.month.toFixed(2)} a month.`
+      + ` Posts of 1¢ or less go without asking each time. Your SubEtha account pays for your posts and for people reading them.${info.sharedOrigin ? ' This address is shared with other sites on github.io.' : ''}`;
+  }
   async function ensureConnected() {
-    if (connected) return;
-    await frame.connect(GRANTS, 'Pedway Tools');
-    connected = true;
+    if (isConnected()) return;
+    if (!(await frame.reconnect())) await frame.connect();
   }
   async function linkAccount() {
     connect.disabled = true;
     sendState.textContent = 'Waiting for devicebasedauth.org…';
     try {
       await ensureConnected();
-      const response = await frame.fetch(`${SUBETHA_ORIGIN}/v1/whoami`);
-      if (!response.ok) {
-        sendState.replaceChildren('SubEtha does not know this device yet. Link devicebasedauth.org once in the ',
-          element('a', 'SubEtha console', { href: CONSOLE_URL, target: '_blank', rel: 'noopener noreferrer' }), ' (Devices → Link devicebasedauth.org), then connect again.');
-        return;
+      let handle;
+      try { handle = await frame.whoami(); }
+      catch (error) {
+        if (error?.code === 'not_linked' || error?.code === 'unauthorized') {
+          sendState.replaceChildren('SubEtha does not know this device yet. Link devicebasedauth.org once in the ',
+            element('a', 'SubEtha console', { href: CONSOLE_URL, target: '_blank', rel: 'noopener noreferrer' }), ' (Devices → Link devicebasedauth.org), then connect again.');
+          return;
+        }
+        if (error?.code === 'no_handle') {
+          sendState.replaceChildren('Your SubEtha account has no handle yet. Choose one in the ',
+            element('a', 'SubEtha console', { href: CONSOLE_URL, target: '_blank', rel: 'noopener noreferrer' }), ', then connect again.');
+          return;
+        }
+        throw error;
       }
-      const { handle } = await response.json();
-      if (!handle || !HANDLE.test(handle)) {
-        sendState.replaceChildren('Your SubEtha account has no handle yet. Choose one in the ',
-          element('a', 'SubEtha console', { href: CONSOLE_URL, target: '_blank', rel: 'noopener noreferrer' }), ', then connect again.');
-        return;
-      }
+      if (!HANDLE.test(handle ?? '')) throw new Error('SubEtha sent a handle Pedway cannot use.');
       setHandle(handle);
       onSettings();
       sendState.textContent = `Connected as ${at(handle)}.`;
       renderCompose(); load();
       text.focus();
       await publishProfile();
+      if (pendingShare) { const waitingShare = pendingShare; pendingShare = null; await queueShare(waitingShare); }
       void flush();
     } catch (error) {
-      sendState.textContent = error.message;
+      sendState.replaceChildren(...errorText(error));
     } finally { connect.disabled = false; }
   }
   connect.onclick = () => linkAccount();
 
-  function showSetup(topic) {
+  /** Opens one of this viewer's topics to readers where Pedway may (topics:setup); false otherwise or when SubEtha refused. */
+  async function openTopic(topic) {
+    if (!services?.canOpenTopics) return false;
+    try { return await services.openTopic(topic); } catch { return false; }
+  }
+  async function showSetup(topic) {
+    if (await openTopic(topic)) {
+      setup.replaceChildren(element('p', `Opened ${topic} to everyone: people who follow you see your posts here now. SubEtha keeps them 30 days; your account pays when they are read, at most 10¢ a day and $1 a month.`, { id: 'channel-opened' }));
+      setup.hidden = false;
+      return;
+    }
     setup.replaceChildren(...setupView(topic));
     setup.querySelector('.channel-setup-copy').id = 'channel-setup-copy';
     setup.hidden = false;
   }
 
   // The outbox: every post waits here until SubEtha takes it, so one written underground is
-  // sent when the connection comes back. Its Idempotency-Key makes a retry after a lost
-  // answer return the post SubEtha already has instead of a second one.
+  // sent when the connection comes back. A send whose answer was lost is checked before it is
+  // tried again (sentBefore), and readers drop a second copy of one item (src/channels.js).
   async function refreshOutbox() {
     const kept = await store.catch(() => null);
     waiting = kept ? await kept.outbox().catch(() => [...memoryOutbox.values()]) : [...memoryOutbox.values()];
@@ -433,7 +511,7 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
   async function publishProfile({ click = false, force = false, send = true } = {}) {
     const handle = getHandle();
     if (!frame || !handle || (!force && !getProfileAuto())) return false;
-    const message = ownProfile({ name: getPublisher(), posts: getPosted(), follows: getChannels() });
+    const message = ownProfile({ name: getPublisher(), posts: getPosted(), follows: getChannels(), names: getSpotNames() });
     const queued = profileWaiting();
     if (!force && !(queued ? queued.body.message !== message.message : profileDue(message, getProfileSent()))) return false;
     for (const entry of waiting.filter(isProfile)) await removeEntry(entry.id);
@@ -443,36 +521,54 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
     if (!send) return true;
     // The frame's approval panel shows only in this dialog; elsewhere, connect only a browser
     // that needs no approval (it answers at once).
-    if (click && !connected && (ui.dialog.open || (await frame.status().catch(() => null))?.state === 'active')) await ensureConnected();
-    if (connected) await flush();
+    if (click && !isConnected() && frame.consented) await frame.reconnect().catch(() => false);
+    if (isConnected()) await flush();
     return true;
   }
 
-  /** Sends what waits, oldest first, until something stops it. */
-  function flush() {
+  /**
+   * Whether an entry whose last send lost its answer reached SubEtha after all: its topic is
+   * read (publicly when it can be) for the same item, or the same profile text.
+   */
+  async function sentBefore(entry) {
+    if (!entry.attempted) return null;
+    const found = await pollTopic(entry.topic, { since: entry.before ?? null }).catch(() => null);
+    if (found?.status !== 'ok') return null;
+    return found.envelopes.find(envelope => isProfile(entry) ? envelope.message === entry.body.message
+      : entry.share ? decodeShare(envelope)?.share.id === entry.share.id : decodePost(envelope)?.item.id === entry.item.id) ?? null;
+  }
+  /** Sends what waits, oldest first, until something stops it. confirm(cost): from a click, asks before a dear post. */
+  function flush({ confirm = null } = {}) {
     if (!frame) return Promise.resolve();
     flushing ??= (async () => {
       // Each entry once, oldest first, including any queued meanwhile (a profile after a post).
       const tried = new Set();
       for (let entry; (entry = (await refreshOutbox()).find(value => value.state !== 'failed' && !tried.has(value.id)));) {
         tried.add(entry.id);
-        let outcome, answer = {};
+        let outcome, answer = {}, failure = null;
         try {
-          const response = await frame.fetch(`${SUBETHA_ORIGIN}/`, { method: 'POST', body: JSON.stringify(entry.body),
-            headers: { 'Content-Type': 'application/json', 'Idempotency-Key': `pedway-${entry.id}` } });
-          answer = await response.json().catch(() => ({}));
-          outcome = sendOutcome({ status: response.status });
-          if (outcome === 'sent') connected = true;
+          const earlier = await sentBefore(entry);
+          if (earlier) answer = earlier;
+          else {
+            // Marked first: if the answer is lost, the next try looks for the post before sending again.
+            await updateEntry(entry.id, { attempted: true, before: ulidAt(Date.now() - 60e3) });
+            const sent = await frame.publish(entry.topic, entry.body, { confirm });
+            if (!sent.id) throw Object.assign(new Error('SubEtha took the post without saying its id.'), { code: 'unavailable' });
+            answer = { id: sent.id, time: Math.floor(Date.now() / 1000), event: 'message', title: entry.body.title, message: entry.body.message, tags: entry.body.tags };
+          }
+          outcome = 'sent';
         } catch (error) {
-          outcome = sendOutcome({ error: error.code ?? 'network_error' });
+          failure = error;
+          outcome = errorOutcome(error);
           answer = { message: error.message };
         }
         if (outcome === 'sent' && isProfile(entry)) {
           await removeEntry(entry.id);
           setProfileSent({ message: entry.body.message, at: Date.now() });
           onSentProfile(entry.handle, { ...answer, topic: entry.topic, content_type: 'application/json', message: entry.body.message });
-          const check = answer.id ? await pollTopic(entry.topic, { since: answer.id }).catch(() => null) : null;
-          onProfile({ state: check?.status === 'private' ? 'private' : 'sent' });
+          const check = await pollTopic(entry.topic, { since: answer.id }).catch(() => null);
+          const opened = check?.status === 'private' && await openTopic(entry.topic);
+          onProfile({ state: check?.status === 'private' && !opened ? 'private' : 'sent' });
           continue;
         }
         if (outcome === 'sent') {
@@ -486,18 +582,20 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
           if (place && entry.topic === topicOf(entry.handle)) {
             sendState.textContent = 'Posted.';
             // A topic is private until its owner opens it up in SubEtha's console.
-            const check = await pollTopic(entry.topic, { since: answer.id });
-            if (check.status === 'private') showSetup(entry.topic);
+            const check = await pollTopic(entry.topic, { since: answer.id }).catch(() => null);
+            if (check?.status === 'private') await showSetup(entry.topic);
           }
           continue;
         }
-        if (outcome === 'failed') { await updateEntry(entry.id, { state: 'failed', error: ERRORS[answer.error] ?? answer.message ?? 'SubEtha refused it.' }); reportProfile(); render(); continue; }
-        if (outcome === 'connect') connected = false;
+        if (outcome === 'failed') { await updateEntry(entry.id, { state: 'failed', error: ERRORS[failure?.code] ?? answer.message ?? 'SubEtha refused it.' }); reportProfile(); render(); continue; }
         await updateEntry(entry.id, { error: answer.message ?? null });
         if (isProfile(entry) && !summary().waiting) { reportProfile(); break; }
         const count = summary().waiting;
-        sendState.textContent = outcome === 'connect' ? `${count === 1 ? 'Your post waits' : `${count} posts wait`} on this device. Connect to send.`
-          : `Offline? ${count === 1 ? 'Your post waits' : `${count} posts wait`} on this device and will be sent when SubEtha can be reached.`;
+        const waits = count === 1 ? 'Your post waits' : `${count} posts wait`;
+        if (failure?.code === 'price') sendState.textContent = `${failure.message} ${waits} on this device: Send now asks you first.`;
+        else if (failure?.depositUrl || failure?.linkUrl) sendState.replaceChildren(...errorText(failure), ` ${waits} on this device.`);
+        else sendState.textContent = outcome === 'connect' ? `${waits} on this device. Connect to send.`
+          : `Offline? ${waits} on this device and will be sent when SubEtha can be reached.`;
         renderCompose();
         break;
       }
@@ -506,20 +604,42 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
     return flushing;
   }
   // Coming back online, and every minute while posts wait, try again.
-  addEventListener('online', () => { if (connected) void flush(); if (ui.dialog.open) void load(); });
-  setInterval(() => { if (connected && (summary().waiting || profileWaiting()) && navigator.onLine !== false) void flush(); }, 60e3);
+  addEventListener('online', () => { if (isConnected()) void flush(); if (ui.dialog.open) void load(); });
+  setInterval(() => { if (isConnected() && (summary().waiting || profileWaiting()) && navigator.onLine !== false) void flush(); }, 60e3);
 
-  compose.onsubmit = async event => {
-    event.preventDefault();
-    const handle = getHandle();
+  async function queueShare({ channel, share: shared }) {
+    const handle = getHandle(), name = getPublisher();
+    const body = { ...shared, ...(name ? { by: { name } } : {}) };
+    const message = encodeShare(body);
+    const topic = topicName(handle, channel);
+    const where = channel === SHARED ? null : { channel: place.channel, place: place.place ?? null, title: place.title, lat: place.lat, lon: place.lon, kind: place.kind };
+    await queueEntry({ id: shared.id, topic, handle, share: body, body: { topic, ...message }, place: where });
+    render();
+  }
+  // The post being written, as an item and its SubEtha message; null (saying why) when it cannot be one.
+  function composed() {
     const body = text.value.trim();
-    if (!handle || !body) return;
+    if (!getHandle() || !body) return null;
     const name = getPublisher();
     // A topic's posts carry only a rough location (about 5 km), so they stay off the map.
     const item = { id: newMediaId(), kind: 'text', at: encodeGeohash(place.lat, place.lon, place.kind === 'topic' ? 5 : 9), ...(place.place ? { place: place.place } : {}),
       time: fromChicagoWall(toChicagoWall(Date.now())), ...(name ? { by: { name } } : {}), text: body };
-    let message;
-    try { message = encodePost(item, { re: replyTo?.id ?? null, placeName: place.title }); } catch (error) { sendState.textContent = error.message; return; }
+    try { return { item, message: encodePost(item, { re: replyTo?.id ?? null, placeName: place.title }) }; }
+    catch (error) { sendState.textContent = error.message; return null; }
+  }
+  later.onclick = async () => {
+    const post = composed();
+    if (!post) { if (!text.value.trim()) { sendState.textContent = 'Write the post first.'; text.focus(); } return; }
+    const { content_type, ...content } = post.message;
+    const done = await onPostLater({ id: post.item.id, topic: topicOf(getHandle()), content, label: `${place.title}: ${post.item.text.slice(0, 60)}`, channel: place.channel });
+    if (done) { text.value = ''; replyTo = null; showReply(); hideSuggestions(); sendState.textContent = 'Scheduled. See More → Scheduled.'; }
+  };
+  compose.onsubmit = async event => {
+    event.preventDefault();
+    const handle = getHandle();
+    const post = composed();
+    if (!post) return;
+    const { item, message } = post;
     const topic = topicOf(handle);
     await queueEntry({ id: item.id, topic, handle, item, body: { topic, ...message },
       place: { channel: place.channel, place: place.place ?? null, title: place.title, lat: place.lat, lon: place.lon, kind: place.kind } });
@@ -527,7 +647,7 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
     sendState.textContent = 'Posting…';
     send.disabled = true;
     try { await ensureConnected(); }
-    catch (error) { sendState.textContent = `${error.message} Your post waits on this device.`; send.disabled = false; return; }
+    catch (error) { sendState.replaceChildren(...errorText(error), ' Your post waits on this device.'); send.disabled = false; return; }
     await flush();
     send.disabled = false;
   };
@@ -541,11 +661,14 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
      */
     open(next) {
       stop();
-      const kind = parseChannel(next.channel)?.kind ?? 'place';
+      const kind = next.channel === SHARED ? SHARED : parseChannel(next.channel)?.kind ?? 'place';
       place = { ...next, kind }; replyTo = null;
-      heading.textContent = kind === 'topic' ? next.title : `${next.title}: channel`;
-      about.textContent = `${kind === 'topic' ? `Posts in ${next.title}` : `Posts about ${next.title}`} from the people you follow. SubEtha keeps them up to 30 days. What you post here is public.`;
-      share.set(shareHref({ channels: [{ channel: next.channel, name: kind === 'place' ? next.title : null }] }));
+      heading.textContent = kind === 'topic' || kind === SHARED ? next.title : `${next.title}: channel`;
+      about.textContent = kind === SHARED
+        ? 'Maps, pins and events the people you follow shared with the people who follow them. SubEtha keeps them up to 30 days.'
+        : `${kind === 'topic' ? `Posts in ${next.title}` : `Posts about ${next.title}`} from the people you follow. SubEtha keeps them up to 30 days. What you post here is public.`;
+      tools.hidden = kind === SHARED;
+      if (kind !== SHARED) share.set(shareHref({ channels: [{ channel: next.channel, name: kind === 'place' || kind === 'spot' ? next.title : null }] }));
       sendState.textContent = ''; setup.hidden = true; showReply();
       renderPeople(); renderCompose();
       people.open = !getFollows().length;
@@ -556,6 +679,30 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
     get isOpen() { return ui.dialog.open; },
     get channel() { return place?.channel ?? null; },
     publishProfile,
+    /**
+     * Posts a shared map or pin (SH) to the channel open now, or to 'shared' (the viewer's
+     * followers). It waits in the outbox like any post; with no handle yet, it waits for
+     * Connect in this dialog. Resolves false with a reason in the dialog when it cannot be one.
+     */
+    async share(shared) {
+      try { encodeShare({ ...shared, ...(getPublisher() ? { by: { name: getPublisher() } } : {}) }); }
+      catch (error) { sendState.textContent = error.message; return false; }
+      if (!frame) { sendState.textContent = 'Posting is not available in this copy of Pedway Tools.'; return false; }
+      const waitingShare = { channel: place.channel, share: shared };
+      if (!getHandle()) {
+        pendingShare = waitingShare;
+        sendState.textContent = `Connect to post ${shareName(shared).replace(/^(Map|Pin|Event)/, kind => kind.toLowerCase())}.`;
+        connect.hidden = false;
+        connect.focus();
+        return true;
+      }
+      await queueShare(waitingShare);
+      sendState.textContent = 'Posting…';
+      try { await ensureConnected(); }
+      catch (error) { sendState.replaceChildren(...errorText(error), ' It waits on this device.'); return true; }
+      await flush();
+      return true;
+    },
     /** Follows, mutes or channels changed elsewhere. */
     refresh() { if (ui.dialog.open) { renderPeople(); renderTools(); void load(); } },
     /** { waiting, failed }: how many posts wait in the outbox. */
@@ -565,10 +712,10 @@ export function createChannelView({ createFrame = null, store = Promise.resolve(
       const posts = (await refreshOutbox()).filter(entry => !isProfile(entry));
       const first = posts.find(entry => entry.state !== 'failed') ?? posts[0];
       if (!first) return;
-      if (!ui.dialog.open || place?.channel !== first.place.channel) this.open(first.place);
+      if (first.place && (!ui.dialog.open || place?.channel !== first.place.channel)) this.open(first.place);
       if (!first || first.state === 'failed') return;
-      try { await ensureConnected(); } catch (error) { sendState.textContent = error.message; return; }
-      await flush();
+      try { await ensureConnected(); } catch (error) { sendState.replaceChildren(...errorText(error)); return; }
+      await flush({ confirm: async cost => globalThis.confirm(`Sending costs $${cost.toFixed(4)} a post. Send?`) });
     },
   };
 }

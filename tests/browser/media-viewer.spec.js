@@ -90,7 +90,7 @@ test('a HashBin file shows in the viewer when asked, checked against its CID', a
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9));
     return [...new Uint8Array(await blob.arrayBuffer())];
   });
-  const cid = await page.evaluate(async bytes => (await import('./vendor/fragment-kit-v0.5.0/src/core/cid.js')).computeCID(Uint8Array.from(bytes)), bytes);
+  const cid = await page.evaluate(async bytes => (await import('./vendor/fragment-kit-v0.6.0/src/core/cid.js')).computeCID(Uint8Array.from(bytes)), bytes);
   await page.route('https://256t.us/**', route => route.fulfill({ contentType: 'image/jpeg', headers: { 'Access-Control-Allow-Origin': '*' }, body: Buffer.from(bytes) }));
   await openMap(page, { src: 'One photo', map: { view: { c: [41.88386, -87.62693], z: 17 }, media: [
     { id: 'p1', kind: 'photo', src: { cid, ext: 'jpg', type: 'image/jpeg' }, at: 'dp3wq08p0', time: '2026-11-28T17:05:00-06:00' }] } });

@@ -1,8 +1,8 @@
 // Media files and HashBin (docs/media-and-chat.md, M3): publishing a file this browser
 // holds, and fetching a published one back. Either way the bytes are checked against
 // the CID the map names, so a viewer sees exactly the file its author added.
-import { cidLength, verify } from '../vendor/fragment-kit-v0.5.0/src/core/cid.js';
-import { decode64, readResponse } from '../vendor/fragment-kit-v0.5.0/src/core/bytes.js';
+import { cidLength, verify } from './kit.js';
+import { decode64, readResponse } from './kit.js';
 import { mediaUrl, formatSize } from './media.js';
 
 /** The largest file a popup fetches to show in place; larger ones open on their host. */

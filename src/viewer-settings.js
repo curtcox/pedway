@@ -53,7 +53,7 @@ export function getHandle() { const { handle } = read(); return typeof handle ==
 export function setHandle(handle) { write({ handle: HANDLE.test(handle ?? '') ? handle : null }); }
 
 // Channels this viewer follows and posts to (C2), oldest first. Both go into their profile.
-const CHANNEL = /^(?:p-[nwr][1-9][0-9]{0,12}|g-[0-9b-hjkmnp-z]{7}|t-[a-z0-9](?:[a-z0-9-]{0,53}[a-z0-9])?)$/;
+const CHANNEL = /^(?:shared|p-[nwr][1-9][0-9]{0,12}|g-[0-9b-hjkmnp-z]{7}|s-[0-9b-hjkmnp-z]{9}|t-[a-z0-9](?:[a-z0-9-]{0,53}[a-z0-9])?)$/;
 export const getChannels = () => list(read().channels, CHANNEL, 100);
 export const setChannels = channels => write({ channels: list(channels, CHANNEL, 100) });
 export const getPosted = () => list(read().posted, CHANNEL, 100);
@@ -67,3 +67,39 @@ export function getProfileSent() {
   return profileSent && typeof profileSent.message === 'string' && Number.isFinite(profileSent.at) ? profileSent : null;
 }
 export const setProfileSent = sent => write({ profileSent: sent ? { message: String(sent.message), at: Number(sent.at) } : null });
+
+// Names this viewer gave spot channels (C8): spots have none in the data. Sent in the profile.
+const SPOT = /^s-[0-9b-hjkmnp-z]{9}$/, NAMES_LIMIT = 100;
+export function getSpotNames() {
+  const { spotNames } = read();
+  if (!spotNames || typeof spotNames !== 'object') return {};
+  return Object.fromEntries(Object.entries(spotNames).filter(([channel, name]) => SPOT.test(channel) && typeof name === 'string' && name.trim()).map(([c, n]) => [c, n.trim().slice(0, 80)]));
+}
+export function setSpotName(channel, name) {
+  const clean = String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!SPOT.test(channel) || !clean) return false;
+  const current = getSpotNames();
+  if (current[channel] === clean) return false;
+  delete current[channel];
+  write({ spotNames: Object.fromEntries([...Object.entries(current), [channel, clean]].slice(-NAMES_LIMIT)) });
+  return true;
+}
+
+// Unread posts (docs/services-plan.md, U): the newest message id seen in each channel. It
+// stays on this device; nothing about reading travels anywhere.
+const READ_LIMIT = 300;
+export function getLastRead() {
+  const { lastRead } = read();
+  if (!lastRead || typeof lastRead !== 'object') return {};
+  return Object.fromEntries(Object.entries(lastRead).filter(([channel, id]) => CHANNEL.test(channel) && MESSAGE_ID.test(id)));
+}
+/** Marks a channel read up to id; an older id changes nothing. Keeps the most recently read channels. */
+export function markRead(channel, id) {
+  if (!CHANNEL.test(channel) || !MESSAGE_ID.test(id ?? '')) return false;
+  const current = getLastRead();
+  if (current[channel] && current[channel] >= id) return false;
+  delete current[channel];
+  const entries = [...Object.entries(current), [channel, id]].slice(-READ_LIMIT);
+  write({ lastRead: Object.fromEntries(entries) });
+  return true;
+}

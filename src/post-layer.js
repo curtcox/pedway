@@ -4,10 +4,10 @@
 // its link unless the viewer saves one. Once per page, channels in view are asked for
 // anything newer: those with kept posts, and those the profiles of followed people say
 // they post to (C2). Channels the viewer follows are asked wherever they are.
-import { element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { element } from './kit.js';
 import { mediaLocation } from './doc.js';
 import { decodePost, topicName } from './channels.js';
-import { pollTopic } from './subetha.js';
+import { pollTopic, streamTopics } from './subetha.js';
 import { createMediaLayer } from './media-layer.js';
 import { getFollows, getMutes, getHidden, getHandle, setHidden, setMutes, getChannels } from './viewer-settings.js';
 
@@ -29,6 +29,7 @@ export function postsToShow(envelopes, { follows = [], mutes = [], hidden = [], 
 export const postItem = post => ({ ...post.item, id: post.id });
 const MAX_REFRESH = 10;   // channels in view asked at once; each costs its owner one request
 const MAX_FOLLOWED = 20;  // topics of followed channels asked per page
+const MAX_STREAMED = 50;  // topics one live stream carries for unread counts (src/unread.js)
 
 /**
  * store: a promise of the channel store (src/channel-store.js). onChannel(place) opens a
@@ -36,10 +37,11 @@ const MAX_FOLLOWED = 20;  // topics of followed channels asked per page
  * profiles: src/profiles.js; locate(channel) resolves where a place or area channel is
  * ([lat, lon], or null).
  */
-export function createPostLayer(L, map, group, { store, placeName, files, onView, onChannel, onSave, onChange, profiles = null, locate = async () => null, fetch = globalThis.fetch }) {
+export function createPostLayer(L, map, group, { store, placeName, files, onView, onChannel, onSave, onChange, onRemind = null, canRemind = () => true, profiles = null, locate = async () => null, fetch = globalThis.fetch }) {
   const envelopes = new Map();
   let posts = new Map();
-  const refreshed = new Set();
+  const refreshed = new Set(), present = new Set();
+  let watching = null;   // the live stream for watched channels: { key, controller }
   const settings = () => ({ follows: getFollows(), mutes: getMutes(), hidden: getHidden(), handle: getHandle() });
   function recompute() {
     posts = new Map(postsToShow([...envelopes.values()], settings()).map(post => [post.id, post]));
@@ -68,12 +70,34 @@ export function createPostLayer(L, map, group, { store, placeName, files, onView
     }
     return buttons;
   }
-  const layer = createMediaLayer(L, map, group, { placeName, files: { ...files, localFile: null }, onView, verified: true, actions, markerClass: 'post-marker' });
+  const layer = createMediaLayer(L, map, group, { placeName, files: { ...files, localFile: null }, onView, onRemind, canRemind, verified: true, actions, markerClass: 'post-marker' });
 
   async function remember(list) {
     if (!list.length) return;
-    for (const envelope of list) envelopes.set(envelope.id, envelope);
-    recompute();
+    let added = false;
+    for (const envelope of list) {
+      if (!envelopes.has(envelope.id)) added = true;
+      envelopes.set(envelope.id, envelope);
+    }
+    if (added) recompute();
+  }
+
+  // Declared before the return: a const after it would never be initialized.
+  function readers() {
+    const muted = new Set(getMutes()), mine = getHandle();
+    return [...new Set([...getFollows(), ...(mine ? [mine] : [])])].filter(handle => !muted.has(handle));
+  }
+  const newestKept = topic => [...envelopes.values()].filter(envelope => envelope.topic === topic).map(envelope => envelope.id).sort().at(-1) ?? null;
+  async function ask(topics) {
+    for (const topic of topics) refreshed.add(topic);
+    const results = await Promise.all(topics.map(topic => pollTopic(topic, { since: newestKept(topic), fetch }).catch(() => null)));
+    results.forEach((result, index) => { if (result?.status === 'ok') present.add(topics[index]); });
+    const fresh = results.filter(result => result?.status === 'ok').flatMap(result => result.envelopes);
+    // A channel that could not be reached is asked again next time.
+    results.forEach((result, index) => { if (!result || result.status === 'error') refreshed.delete(topics[index]); });
+    if (!fresh.length) return;
+    void (await store)?.keep(fresh).catch(() => {});
+    await remember(fresh);
   }
 
   return {
@@ -81,6 +105,33 @@ export function createPostLayer(L, map, group, { store, placeName, files, onView
     async load() {
       await remember(await (await store)?.allPosts().catch(() => []) ?? []);
     },
+    /** Every envelope this layer holds, shown or not, for unread counts. */
+    envelopes() { return [...envelopes.values()]; },
+    /**
+     * Keeps these channels up to date for unread counts (U): each is asked once per page
+     * from the people who post there, then one live stream carries those that answered.
+     * Calling it again with other channels replaces the stream.
+     */
+    async watch(channels) {
+      const handles = readers(), topics = [];
+      // Shares to followers ('shared') are not listed in profiles: every followed handle is asked.
+      for (const channel of channels) for (const handle of profiles && channel !== 'shared' ? profiles.postersOf(channel, handles) : handles) topics.push(topicName(handle, channel));
+      const list = [...new Set(topics)].slice(0, MAX_STREAMED);
+      const key = [...list].sort().join(',');
+      if (watching?.key === key) return;
+      watching?.controller.abort();
+      watching = null;
+      if (!list.length) return;
+      const controller = new AbortController(), mine = watching = { key, controller };
+      await ask(list.filter(topic => !refreshed.has(topic)));
+      const live = list.filter(topic => present.has(topic));
+      if (watching !== mine || !live.length) return;
+      const lastId = live.map(newestKept).filter(Boolean).sort().at(-1) ?? null;
+      void streamTopics(live, { lastId, signal: controller.signal, fetch,
+        onEnvelope: envelope => { if (envelopes.has(envelope.id)) return; void store.then(kept => kept?.keep([envelope])).catch(() => {}); void remember([envelope]); } });
+    },
+    /** Stops the live stream. */
+    unwatch() { watching?.controller.abort(); watching = null; },
     /** Envelopes that arrived elsewhere (a channel open in its dialog). */
     add(list) { void remember(list); },
     /** Follows, mutes or hidden posts changed. */
@@ -123,20 +174,4 @@ export function createPostLayer(L, map, group, { store, placeName, files, onView
       await ask(topics.slice(0, MAX_FOLLOWED));
     },
   };
-
-  function readers() {
-    const muted = new Set(getMutes()), mine = getHandle();
-    return [...new Set([...getFollows(), ...(mine ? [mine] : [])])].filter(handle => !muted.has(handle));
-  }
-  const newestKept = topic => [...envelopes.values()].filter(envelope => envelope.topic === topic).map(envelope => envelope.id).sort().at(-1) ?? null;
-  async function ask(topics) {
-    for (const topic of topics) refreshed.add(topic);
-    const results = await Promise.all(topics.map(topic => pollTopic(topic, { since: newestKept(topic), fetch }).catch(() => null)));
-    const fresh = results.filter(result => result?.status === 'ok').flatMap(result => result.envelopes);
-    // A channel that could not be reached is asked again next time.
-    results.forEach((result, index) => { if (!result || result.status === 'error') refreshed.delete(topics[index]); });
-    if (!fresh.length) return;
-    void (await store)?.keep(fresh).catch(() => {});
-    await remember(fresh);
-  }
 }

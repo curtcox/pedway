@@ -35,7 +35,7 @@ test('a note is added at the place it is near, with its time and author, and goe
   await expect(page.locator('#media-form')).toBeVisible();
   await expect(page.locator('#media-text')).toBeFocused();
   await expect(page.locator('#media-place')).toHaveValue('w114824291');
-  await expect(page.locator('#media-place option:checked')).toHaveText("Macy's");
+  await expect(page.locator('#media-place option:checked')).toHaveText(/^Macy's(?: \(\d+ m\))?$/);
   await page.locator('#media-text').fill('Windows are **up**.');
   await page.locator('#media-time').fill('2026-11-28T17:05');
   await page.locator('#media-level').selectOption('street');
@@ -116,7 +116,7 @@ test('a photo takes the camera’s time, offers its position, loses its camera d
   // The map names the file by its CID; this browser holds the bytes, without the camera's EXIF.
   const stored = await page.evaluate(async cid => {
     const { readExif } = await import('./src/media-input.js');
-    const { verify } = await import('./vendor/fragment-kit-v0.5.0/src/core/cid.js');
+    const { verify } = await import('./vendor/fragment-kit-v0.6.0/src/core/cid.js');
     const blob = await (await pedway.mediaStore).get(cid);
     const bytes = new Uint8Array(await blob.arrayBuffer());
     return { exif: readExif(bytes.buffer), size: bytes.length, type: blob.type, verified: await verify(cid, bytes) };

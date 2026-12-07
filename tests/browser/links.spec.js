@@ -67,7 +67,7 @@ test('a link to a place outside Chicago is refused', async ({ page }) => {
   const url = new URL(href);
   // Hand-build a v1 link the app's own builder would never produce.
   const payload = await page.evaluate(async () => {
-    const { compress } = await import('./vendor/fragment-kit-v0.5.0/src/index.js');
+    const { compress } = await import('./vendor/fragment-kit-v0.6.0/src/index.js');
     return compress(JSON.stringify({ format: 'hashbin-diagram', version: 1, type: 'pedway-map', src: 'NYC', map: { view: { c: [40.7, -74.0], z: 15 } } }));
   });
   url.hash = 'v1.' + payload;

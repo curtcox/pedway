@@ -1,5 +1,5 @@
 // About: what the app is, where its data comes from, what it sends where, and keyboard use.
-import { createDialog, element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { createDialog, element } from './kit.js';
 import { SELF_CONTAINED, EXTERNAL_HOSTS } from './deployment.js';
 
 const link = (text, href) => element('a', text, { href, target: '_blank', rel: 'noopener noreferrer' });
@@ -33,7 +33,9 @@ export function createAbout({ publishing = false } = {}) {
       'Your location is used only after you tap ◎, and stays on this device.',
       SELF_CONTAINED ? 'Nothing you type is sent anywhere.' : 'Addresses the app cannot work out itself are sent to OpenStreetMap’s Nominatim service, only when you press Go.',
       'Pictures in pin notes are shown as links, so opening a shared map loads nothing from other sites.',
-      ...(SELF_CONTAINED ? [] : ['Channel posts you read and HashBin files you open are kept in this browser so they work offline: posts for 30 days, within 5 MB, and files within 50 MB. Posts you write wait here until they are sent.']),
+      ...(SELF_CONTAINED ? [] : ['Channel posts you read and HashBin files you open are kept in this browser so they work offline: posts for 30 days, within 5 MB, and files within 50 MB. Posts you write wait here until they are sent.',
+        'Unread counts are worked out on this device: what you have read is never sent anywhere.',
+        'Reminders and scheduled posts are kept by cronly.org until they are sent. Reminders go to a private SubEtha topic only you can read.']),
     ]),
     element('h3', 'Other servers'),
     ...(SELF_CONTAINED

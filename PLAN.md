@@ -11,8 +11,11 @@ own documents:
   app version with any data.
 * [docs/map-layers.md](docs/map-layers.md): the layer model, the self-hosted
   downtown base map, coordinate overlays and the self-contained build.
-* [docs/media-and-chat.md](docs/media-and-chat.md): the plan for photos, audio,
-  video and place channels, through HashBin, SubEtha and cronly (not built yet).
+* [docs/media-and-chat.md](docs/media-and-chat.md): photos, audio, video and
+  place channels, through HashBin, SubEtha and cronly (media and channels built).
+* [docs/services-plan.md](docs/services-plan.md): Fragment Kit 0.6.0 and its
+  SubEtha and cronly services: sharing maps and pins, events and reminders,
+  channels at pins and points, and unread posts on the map (built).
 
 ---
 
@@ -21,14 +24,14 @@ own documents:
 | Concern | Decision |
 | --- | --- |
 | Runtime | Native ES modules with no build step. Dependencies are pinned and vendored under `vendor/`. |
-| URL state | Fragment Kit **v0.5.0**, vendored in `vendor/fragment-kit-v0.5.0/` without its optional browser AI engine (`npm run check` verifies the copy). |
+| URL state | Fragment Kit **v0.6.0** (from its main branch at `a2e6178`, until a release has cronly one-time runs and SubEtha `topics:setup`), vendored in `vendor/fragment-kit-v0.6.0/` without its optional browser AI engine (`npm run check` verifies the copy). |
 | Map engine | **Leaflet 1.9.4.** The downtown base map is drawn from GeoJSON on canvas; OpenStreetMap raster tiles cover the rest of the city. MapLibre GL is not used. |
 | Data | **Curated GeoJSON from OpenStreetMap**, built by a script (Overpass), stored in the repo as content-addressed snapshots and refreshed through a reviewed monthly pull request. The browser never calls Overpass. |
 | Geocoding | Chicago address-grid model and OSM corners first; OpenStreetMap Nominatim only when the user explicitly presses Go. |
 | Transit | Static stations only. Live times are reached through external links. |
 | Markdown | marked 18.1.2 + DOMPurify 3.4.17, vendored. |
 | Offline | Fragment Kit's verified-cache service worker, plus a cache of map tiles already seen. Pedway reception is poor, so offline use matters. |
-| CI/CD | Fragment Kit's reusable workflows pinned to immutable refs: `test.yml@v4` and `pages.yml@v2`. |
+| CI/CD | Fragment Kit's reusable workflows pinned to immutable refs: `test.yml@v6` and `pages.yml@v2`. |
 
 ---
 
@@ -83,7 +86,8 @@ examples.html, examples.css  gallery of example maps (src/examples.js)
 service-worker.js            offline worker (Fragment Kit's, plus a tile cache)
 src/
   app.js                     bootstraps the kit shell, map, URL state, library and dialogs
-  config.js                  Fragment Kit config (canonical origin, HashBin client id)
+  kit.js                     re-exports what the app uses from the vendored Fragment Kit
+  config.js                  Fragment Kit config (canonical origin, HashBin client id, services)
   deployment.js              SELF_CONTAINED flag and the external hosts About lists
   doc.js                     the map document: defaults, limits, normalize
   map-defaults.js            Loop centre, zoom limits, Chicago box, base-map box, tile URL
@@ -99,9 +103,16 @@ src/
   media-filter.js, media-panel.js   which items a filter matches, and the Media panel
   media-view.js, media-viewer.js    what shows of an item's file (popup and viewer), and the viewer
   channels.js, subetha.js           channel topic names and posts, and reading them from SubEtha
-  channel-view.js, dba-frame.js     a place's channel, and the devicebasedauth.org frame for posting
+  services.js                       Fragment Kit services (SubEtha and cronly through devicebasedauth.org)
+  channel-view.js, channel-list.js  a place's channel, followed channels, and profiles
+  profiles.js, person-view.js       followed people's profiles and person dialogs
+  channel-places.js, mentions.js    locating channels, #/@ mentions and suggestions
   channel-store.js                  the outbox, kept posts and opened files (IndexedDB)
   post-layer.js                     channel posts on the map
+  unread.js, unread-layer.js        per-channel unread counts and map badges
+  shares.js, share-post.js, shared-pins.js  sharing maps, pins and events over SubEtha
+  events.js, events-layer.js, event-editor.js  events in maps, markers, .ics export and dialog
+  reminders.js, scheduler.js, schedule-dialogs.js  reminders and scheduled posts on cronly
   media-editor.js            the Add media dialog
   media-input.js             EXIF, video location check, kinds of files and links, nearby places
   media-capture.js           photo re-saving and sound/video recording
@@ -338,7 +349,7 @@ used. Snapshots, schemas and refreshes are described in
 
 * `.github/workflows/ci.yml` (**CI and Pages**), on every push, pull request and
   by hand:
-  * `test` calls Fragment Kit's `test.yml@v4`: `npm test` and `npm run check`,
+  * `test` calls Fragment Kit's `test.yml@v6`: `npm test` and `npm run check`,
     then one job per browser running `tests/browser` on Chromium, Firefox and
     WebKit, with Pixel 7 and iPhone 13 emulation for Chromium and WebKit.
   * `deploy` (pushes to `main` only, after `test`) calls `pages.yml@v2`, which
@@ -350,8 +361,8 @@ used. Snapshots, schemas and refreshes are described in
 * `.github/workflows/data-refresh.yml` and `data-tag.yml`: the monthly data
   refresh pull request and its tag (docs/data-history.md).
 * `scripts/stage.mjs` copies an allowlist (`SHIP`) into `_site`, leaving out kit
-  files the site never loads (`src/ai`, the second jsQR build, HashBin SDK 0.6,
-  Leaflet's source map), and writes the offline manifest.
+  files the site never loads (`src/ai` except the budget ledger, the second jsQR
+  build, HashBin SDK 0.4, Leaflet's source map), and writes the offline manifest.
 * Playwright blocks service workers by default, because `page.route` cannot see
   worker requests in Firefox or WebKit. `tests/browser/offline.spec.js` stages
   the site, serves it under `/pedway/`, goes offline and checks the map, data and
@@ -403,3 +414,10 @@ used. Snapshots, schemas and refreshes are described in
    built too, which finishes M. Place channels are built for reading and
    posting text, with an outbox and offline reading (C1–C4). See
    [docs/media-and-chat.md](docs/media-and-chat.md).
+9. **Fragment Kit 0.6.0, SubEtha and cronly:** built. The kit is vendored from
+   its main branch (`a2e6178`) until a release has what Pedway uses; sharing
+   maps and pins, unread counts on the map, channels at pins and points,
+   events, reminders and scheduled posts (one-time runs on cronly) work.
+   A new channel is opened to readers from the app (SubEtha `topics:setup`),
+   with SubEtha's console as the fallback. See
+   [docs/services-plan.md](docs/services-plan.md).

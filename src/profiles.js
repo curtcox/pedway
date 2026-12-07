@@ -13,7 +13,7 @@ export const RESEND_MS = 20 * 86400e3;
 export function profileDue(message, sent, now = Date.now()) {
   return !sent || sent.message !== message.message || now - sent.at > RESEND_MS;
 }
-export const ownProfile = ({ name, posts, follows }) => encodeProfile({ name, posts, follows });
+export const ownProfile = ({ name, posts, follows, names }) => encodeProfile({ name, posts, follows, names });
 
 /** The newest valid profile among envelopes, or null. */
 export function newestProfile(envelopes) {
@@ -74,6 +74,8 @@ export function createProfiles({ store, fetch = globalThis.fetch }) {
      * Who to read a channel from, among these handles: those whose profile says they post
      * there, and those whose profile is not known (they may post anywhere).
      */
+    /** What the followed people's profiles call a spot channel, or null. */
+    spotName(channel, handles) { for (const handle of handles) { const name = profiles.get(handle)?.names?.[channel]; if (name) return name; } return null; },
     postersOf(channel, handles) { return handles.filter(handle => { const profile = profiles.get(handle); return !profile || profile.posts.includes(channel); }); },
   };
 }

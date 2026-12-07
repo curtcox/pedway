@@ -4,7 +4,7 @@ import { type, defaultMap, normalizeMediaItem, mediaLocation, LIMITS } from '../
 import { mediaUrl, mediaHost, mediaDetails, formatDuration, formatSize, formatTime, publisherName, mediaTitle, linkCard, cardLabel } from '../src/media.js';
 import { toGeoJSON, fromGeoJSON, geoJSONMap, mergeMedia, skippedNote } from '../src/files.js';
 import { config } from '../src/config.js';
-import { createUrlState } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { createUrlState } from '../vendor/fragment-kit-v0.6.0/src/index.js';
 
 // A real 256t CID: SHA-512 of 100 zero bytes, with its length prefix.
 const CID = 'AAAAAABk8gb08O8JuQg38dFaB8bPS9KR2BdmP5-FoPxDQewZkQcZrVcbYQKjZq6EjNDxh9Da75EuBYmLgsNSE81JpF7o4A';

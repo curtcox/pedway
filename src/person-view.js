@@ -1,7 +1,7 @@
 // A person (docs/media-and-chat.md, C2): what @alice's profile says (the channels she posts
 // to and follows), Follow and Mute, and a link to share her. Opened from @alice in text,
 // from a post's handle, and from links like …/pedway/#@alice.
-import { createDialog, element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { createDialog, element } from './kit.js';
 import { channelLink, linkRow, shareHref } from './mentions.js';
 import { getFollows, setFollows, getMutes, setMutes, getHandle, getChannels, setChannels } from './viewer-settings.js';
 

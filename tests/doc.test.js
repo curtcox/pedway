@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { encodeGeohash, decodeGeohash } from '../src/geo/geohash.js';
 import { type, defaultMap, normalizeMap, pinAt, pinLocation, LAYERS, LIMITS } from '../src/doc.js';
 import { examples } from '../src/examples.js';
-import { createConfig, createUrlState } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { createConfig, createUrlState } from '../vendor/fragment-kit-v0.6.0/src/index.js';
 
 test('geohash matches published reference values', () => {
   assert.equal(encodeGeohash(57.64911, 10.40744, 11), 'u4pruydqqvj');

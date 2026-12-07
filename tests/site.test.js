@@ -28,8 +28,11 @@ test('the page keeps a self-only script policy and allows map tiles', () => {
 
 test('the worker loads the manifest before the kit and keeps the tile cache', async () => {
   const worker = await fs.readFile(path.join(root, 'service-worker.js'), 'utf8');
-  assert.match(worker, /importScripts\('offline-assets\.js', 'vendor\/fragment-kit-v0\.5\.0\/src\/offline\/sw-core\.js'\)/);
+  assert.match(worker, /importScripts\('offline-assets\.js', 'vendor\/fragment-kit-v0\.6\.0\/src\/offline\/sw-core\.js'\)/);
   assert.match(worker, /extraCaches: \[TILE_CACHE\]/);
+  // Reminder notifications (E2): the kit's push handler, text only, after the core.
+  assert.match(worker, /FragmentKitPushConfig = \{ notification: 'text', appName: 'Pedway Tools' \}/);
+  assert.ok(worker.indexOf('sw-core.js') < worker.indexOf("importScripts('vendor/fragment-kit-v0.6.0/src/offline/sw-push.js')"));
   assert.ok(worker.indexOf('FragmentKitOfflineConfig') < worker.indexOf('importScripts'));
   assert.match(worker, new RegExp(`TILE_CACHE = '${CACHE_PREFIX}-`));
 });
@@ -51,7 +54,7 @@ test('staging copies the allowlist and leaves out tooling', async () => {
     const target = await stage(out);
     for (const entry of SHIP) await fs.access(path.join(target, entry));
     await fs.access(path.join(target, '.nojekyll'));
-    await assert.rejects(fs.access(path.join(target, 'vendor/fragment-kit-v0.5.0/tools')));
+    await assert.rejects(fs.access(path.join(target, 'vendor/fragment-kit-v0.6.0/tools')));
     await assert.rejects(fs.access(path.join(target, 'PLAN.md')));
     for (const entry of SKIP) await assert.rejects(fs.access(path.join(target, entry)));
     // The offline manifest covers every file the page needs, with matching hashes.
@@ -62,7 +65,7 @@ test('staging copies the allowlist and leaves out tooling', async () => {
     const { manifest } = await readSnapshot(DATA_DIR, await currentId());
     for (const file of ['index.html', 'style.css', 'src/app.js', 'src/offline.js', 'data/current.json', `data/snapshots/${manifest.id}.json`,
       manifest.files.pedway.path.replace(/^/, 'data/'), 'vendor/leaflet-1.9.4/leaflet.js',
-      'vendor/leaflet-1.9.4/images/marker-icon.png', 'vendor/fragment-kit-v0.5.0/src/offline/sw-core.js', 'vendor/fragment-kit-v0.5.0/vendor/lz-string-1.5.0.mjs']) {
+      'vendor/leaflet-1.9.4/images/marker-icon.png', 'vendor/fragment-kit-v0.6.0/src/offline/sw-core.js', 'vendor/fragment-kit-v0.6.0/src/offline/sw-push.js', 'vendor/fragment-kit-v0.6.0/vendor/lz-string-1.5.0.mjs']) {
       assert.ok(assets.assets.includes(file), file);
     }
     assert.ok(!assets.assets.includes('service-worker.js') && !assets.assets.includes('offline-assets.js'));
@@ -83,16 +86,16 @@ test('staging ships one data snapshot: the current one or the one asked for', as
     await writeSnapshot(dataDir, texts, { id: manifest.id });
     const poi = JSON.parse(texts.poi);
     poi.features.pop();
-    const newer = await writeSnapshot(dataDir, { ...texts, poi: JSON.stringify(poi) }, { id: '2026-12-03' });
+    const newer = await writeSnapshot(dataDir, { ...texts, poi: JSON.stringify(poi) }, { id: '2099-06-01' });
     const listing = async () => (await walkData(path.join(root, out, 'data'))).sort();
 
     await stage(out, { dataDir });
-    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, out, 'data/current.json'), 'utf8')).snapshot, '2026-12-03');
-    assert.deepEqual(await listing(), ['current.json', 'snapshots/2026-12-03.json', ...Object.values(newer.files).map(f => f.path)].sort());
+    assert.deepEqual(JSON.parse(await fs.readFile(path.join(root, out, 'data/current.json'), 'utf8')).snapshot, '2099-06-01');
+    assert.deepEqual(await listing(), ['current.json', 'snapshots/2099-06-01.json', ...Object.values(newer.files).map(f => f.path)].sort());
 
     await stage(out, { dataDir, data: manifest.id });
     assert.equal(JSON.parse(await fs.readFile(path.join(root, out, 'data/current.json'), 'utf8')).snapshot, manifest.id);
-    assert.ok(!(await listing()).includes('snapshots/2026-12-03.json'), 'other snapshots stay out of the site');
+    assert.ok(!(await listing()).includes('snapshots/2099-06-01.json'), 'other snapshots stay out of the site');
 
     await assert.rejects(stage(out, { dataDir, data: '2020-01-01' }), /no data snapshot 2020-01-01/);
     // A snapshot this app cannot read is refused, and the last staged site is left alone.

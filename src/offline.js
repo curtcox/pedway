@@ -1,5 +1,5 @@
 // Offline copy: registers the service worker and reports its state in the status bar.
-import { OfflineClient, element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { OfflineClient, element } from './kit.js';
 
 export function startOffline({ shell, setStatus, menuButton, navigator = globalThis.navigator }) {
   const label = shell.offlineStatus;
