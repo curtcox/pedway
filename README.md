@@ -24,11 +24,10 @@ Live site: https://curtcox.github.io/pedway/
 * [docs/media-and-chat.md](docs/media-and-chat.md): media, place channels and
   scheduling (media in maps is built: adding, link cards, filtering, the viewer
   and publishing to HashBin, which waits for Pedway's HashBin client ID; place
-  channels on SubEtha are built for reading and posting text, offline too; the rest of
-  channels and scheduling are planned).
-* [docs/services-plan.md](docs/services-plan.md): the plan for Fragment Kit
-  0.6.0, sharing maps and pins over SubEtha, unread counts on the map, and
-  reminders on cronly.
+  channels on SubEtha are built for reading and posting text, offline too).
+* [docs/services-plan.md](docs/services-plan.md): Fragment Kit 0.6.0, sharing
+  maps and pins over SubEtha, unread counts on the map, channels at pins,
+  events, and reminders and scheduled posts on cronly (built).
 
 ## Development
 
@@ -77,7 +76,8 @@ node scripts/grid-survey.mjs "State Street"   # street crossings for calibrating
 ```
 
 Vendored dependencies are pinned in `vendor/`, each with its provenance: Fragment
-Kit v0.5.0 (without its optional browser AI engine), Leaflet 1.9.4, marked 18.1.2
+Kit v0.6.0 (vendored from commit `536d063` until the release is cut, without its
+optional browser AI engine), Leaflet 1.9.4, marked 18.1.2
 and DOMPurify 3.4.17. `protomaps-leaflet` is a dev dependency used only by
 `pmtiles-survey-draw.mjs`.
 

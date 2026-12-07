@@ -8,9 +8,12 @@ Status: M1 (media in the map document), M2 (adding media), M3 (publishing to
 HashBin, switched off until Pedway has its client ID), M4 (other shared
 links), M5 (filtering) and M6 (viewing) are built: M is done. Channels (C)
 and scheduling (S) are a plan, except what the C sections mark as built:
-C1's naming and post format, place channels with following, reading and
-posting (C2, C3), and the outbox and offline reading (C4), tested against
-stand-ins for SubEtha and the devicebasedauth.org frame. Milestones
+C1's naming and post format, place channels with following, profiles,
+reading and posting (C2, C3), and the outbox and offline reading (C4), tested
+against stand-ins for SubEtha and the devicebasedauth.org frame. Scheduling
+is built on cronly as [services-plan.md](services-plan.md) E2 and E3 describe,
+which replaces S1's manual token: the job's own devicebasedauth.org proof
+authorizes its post. Milestones
 are M (media in links), C (channels) and S (scheduling).
 
 ## Goals
@@ -344,7 +347,9 @@ Built: following by handle and unfollowing in a channel's **People you follow**
 as `map.follow` (up to 50 handles, left out when empty); **Suggest these people
 in this map** puts the viewer's follows there, and opening such a link says
 "This map suggests following @alice on its place channels" with **Follow them**.
-Not yet: **Follow** on posts and items, and profiles.
+Profiles are built too (`src/profiles.js`): a handle's `pedway_profile` topic
+names it and lists its channels and spot names. Not yet: **Follow** on posts and
+items.
 
 There is no global directory, by design. A viewer finds publishers by:
 

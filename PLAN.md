@@ -11,11 +11,11 @@ own documents:
   app version with any data.
 * [docs/map-layers.md](docs/map-layers.md): the layer model, the self-hosted
   downtown base map, coordinate overlays and the self-contained build.
-* [docs/media-and-chat.md](docs/media-and-chat.md): the plan for photos, audio,
-  video and place channels, through HashBin, SubEtha and cronly (not built yet).
-* [docs/services-plan.md](docs/services-plan.md): the plan for Fragment Kit
-  0.6.0 and its SubEtha and cronly services: sharing maps and pins, events and
-  reminders, establishing channels, and unread posts on the map.
+* [docs/media-and-chat.md](docs/media-and-chat.md): photos, audio, video and
+  place channels, through HashBin, SubEtha and cronly (media and channels built).
+* [docs/services-plan.md](docs/services-plan.md): Fragment Kit 0.6.0 and its
+  SubEtha and cronly services: sharing maps and pins, events and reminders,
+  channels at pins and points, and unread posts on the map (built).
 
 ---
 
@@ -24,7 +24,7 @@ own documents:
 | Concern | Decision |
 | --- | --- |
 | Runtime | Native ES modules with no build step. Dependencies are pinned and vendored under `vendor/`. |
-| URL state | Fragment Kit **v0.5.0**, vendored in `vendor/fragment-kit-v0.5.0/` without its optional browser AI engine (`npm run check` verifies the copy). |
+| URL state | Fragment Kit **v0.6.0** (from commit `536d063`, until the release is cut), vendored in `vendor/fragment-kit-v0.6.0/` without its optional browser AI engine (`npm run check` verifies the copy). |
 | Map engine | **Leaflet 1.9.4.** The downtown base map is drawn from GeoJSON on canvas; OpenStreetMap raster tiles cover the rest of the city. MapLibre GL is not used. |
 | Data | **Curated GeoJSON from OpenStreetMap**, built by a script (Overpass), stored in the repo as content-addressed snapshots and refreshed through a reviewed monthly pull request. The browser never calls Overpass. |
 | Geocoding | Chicago address-grid model and OSM corners first; OpenStreetMap Nominatim only when the user explicitly presses Go. |
@@ -406,7 +406,8 @@ used. Snapshots, schemas and refreshes are described in
    built too, which finishes M. Place channels are built for reading and
    posting text, with an outbox and offline reading (C1–C4). See
    [docs/media-and-chat.md](docs/media-and-chat.md).
-9. **Fragment Kit 0.6.0, SubEtha and cronly:** upgrade once 0.6.0 is released,
-   then sharing maps and pins, unread counts on the map, channels at pins and
-   points, events, reminders and scheduled posts. See
+9. **Fragment Kit 0.6.0, SubEtha and cronly:** built. The kit is vendored from
+   `536d063` until 0.6.0 is released; sharing maps and pins, unread counts on
+   the map, channels at pins and points, events, reminders and scheduled posts
+   work. Setting a channel's policy from the app waits for SubEtha. See
    [docs/services-plan.md](docs/services-plan.md).

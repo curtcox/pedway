@@ -6,7 +6,54 @@ use and establish place channels, and see unread channel posts on the map. It
 extends [media-and-chat.md](media-and-chat.md) (channels C, scheduling S) and is
 part of [PLAN.md](../PLAN.md).
 
-Status: a plan. Nothing here is built.
+Status: built, except what needs other repositories (see "Changes in other
+repositories"). Fragment Kit is vendored from `536d063` as v0.6.0 until the
+release is cut (K0); `vendor-sync --check --published` waits for that release.
+
+## As built
+
+Each part is tested with stand-ins for SubEtha, cronly and the
+devicebasedauth.org frame (`tests/browser/channels.spec.js`, `events.spec.js`,
+`a11y.spec.js`, and unit tests for each module). Where the build differs from
+the plan below, this list wins.
+
+* **K, D.** `src/kit.js` imports the kit; `src/services.js` opens its services
+  (frame 1.2, caps of $0.25 a day and $2 a month for each service).
+  `src/dba-frame.js` is gone. **D3:** the kit's `send` still makes its own key
+  per quote, so posts of 1¢ or less go without asking, a send whose answer was
+  lost is looked for before it is sent again, and readers show one copy of an
+  item. Posts no longer set a content type, which the kit's `send` cannot set.
+* **U.** `src/unread.js` counts and `src/unread-layer.js` draws badges, lifted
+  above their place so they do not cover its marker. Shares count as well,
+  in their channel or in **Shared with you**.
+* **SH.** Shares are their own message body, not new post kinds:
+  `{ pedway: 'share', v: 1, kind: 'map' | 'pin' | 'event', … }` (`src/shares.js`),
+  under 4,096 bytes. A map share carries its `#v1.` fragment; a pin or event
+  share carries the item, with its note cut to 1,000 characters and the map's
+  fragment when it was cut. Shared pins from followed people show on the map
+  (`src/shared-pins.js`) with **Add to my map**, **Open its map** and **Hide**.
+* **C8.** Spot channels (`s-<geohash9>`) and a pin's or event's `ch` are built,
+  and a spot's name travels in the poster's profile. **Setting policy from the
+  app is not:** the kit has no `subetha.policy()`, so a new channel still shows
+  the one-time console step. **Open a channel here** is in pin and event popups;
+  the map's long-press menu does not have it yet.
+* **E1.** As planned (`src/events.js`, `src/events-layer.js`,
+  `src/event-editor.js`). An event is shared with **Share** as an `event` share
+  rather than an event post kind.
+* **E2, E3.** cronly jobs take no input, so there is **one action per job**
+  (`pedway--r-<id>` for reminders, `pedway--p-<id>` for posts), each POSTing its
+  whole SubEtha message, instead of one `pedway--publish` action. The kit cannot
+  delete actions, so **Cancel** removes the job and leaves its action, which
+  costs nothing while no job runs it. **Remind me** is on events and pins and in
+  **Scheduled** (More); places, posts and media items do not have it yet.
+  **Scheduled** lists jobs with **Run now**, **Pause**/**Resume** and **Cancel**
+  (no editing: cancel and schedule again), and turns on notifications for
+  reminders. A repeating post is the same message each time, so readers see it
+  once; the dialog says so. Modules: `src/reminders.js`, `src/scheduler.js`,
+  `src/schedule-dialogs.js`; `service-worker.js` imports the kit's `sw-push.js`.
+* **Fixed on the way:** mobile checkboxes in the layers panel met the 24-pixel
+  target size only on desktop; a data loading error was cleared by the next
+  navigation.
 
 ## Where things stand
 
