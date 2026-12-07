@@ -1,7 +1,7 @@
 // Map files: the app's own JSON document, and GeoJSON for other mapping tools.
 // Pure functions, so they run under node:test as well as in the browser.
 import { encodeGeohash, decodeGeohash, GEOHASH_PATTERN } from './geo/geohash.js';
-import { ICONS, LIMITS, DEFAULT_PIN, PIN_CHANNEL, inChicago, normalizePin, normalizeMediaItem, pinLocation, mediaLocation, type } from './doc.js';
+import { ICONS, LIMITS, DEFAULT_PIN, PIN_CHANNEL, normalizeEvent, inChicago, normalizePin, normalizeMediaItem, pinLocation, mediaLocation, type } from './doc.js';
 import { KIND_NAMES, mediaUrl } from './media.js';
 
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -42,8 +42,16 @@ export function toGeoJSON(doc) {
         geometry: { type: 'Point', coordinates: [round(lon, 6), round(lat, 6)] },
         properties: { name: pin.label, description: pin.md, 'marker-color': pin.color, icon: pin.icon, geohash: pin.at, ...(pin.ch ? { pedwayChannel: pin.ch } : {}) },
       };
-    }).concat(doc.map.media.map(mediaFeature)),
+    }).concat(doc.map.media.map(mediaFeature)).concat((doc.map.events ?? []).map(eventFeature)),
   };
+}
+
+// An event as a point, its fields under pedwayEvent so Pedway reads it back as an event.
+function eventFeature(event) {
+  const [lat, lon] = pinLocation(event);
+  const { id, at, ...rest } = event;
+  return { type: 'Feature', id, geometry: { type: 'Point', coordinates: [round(lon, 6), round(lat, 6)] },
+    properties: { name: event.title, description: event.md, start: event.start, ...(event.end ? { end: event.end } : {}), geohash: at, pedwayEvent: rest } };
 }
 
 function colour(value) {
@@ -59,8 +67,8 @@ const firstText = (...values) => values.find(value => typeof value === 'string')
 export function fromGeoJSON(value) {
   const features = value?.type === 'FeatureCollection' ? value.features : value?.type === 'Feature' ? [value] : null;
   if (!Array.isArray(features)) throw new Error('This GeoJSON has no features.');
-  const skipped = { notPoint: 0, outside: 0, tooMany: 0, badMedia: 0 };
-  const pins = [], ids = new Set(), media = [], mediaIds = new Set();
+  const skipped = { notPoint: 0, outside: 0, tooMany: 0, badMedia: 0, badEvent: 0 };
+  const pins = [], ids = new Set(), media = [], mediaIds = new Set(), events = [], eventIds = new Set();
   for (const feature of features) {
     const coordinates = feature?.geometry?.type === 'Point' ? feature.geometry.coordinates : null;
     if (!Array.isArray(coordinates) || !Number.isFinite(coordinates[0]) || !Number.isFinite(coordinates[1])) { skipped.notPoint++; continue; }
@@ -73,6 +81,15 @@ export function fromGeoJSON(value) {
     if (typeof props.geohash === 'string' && GEOHASH_PATTERN.test(props.geohash) && props.geohash.length >= 5) {
       const cell = decodeGeohash(props.geohash);
       if (Math.abs(cell.lat - lat) < 0.0001 && Math.abs(cell.lon - lon) < 0.0001) at = props.geohash;
+    }
+    if (plain(props.pedwayEvent)) {
+      if (events.length >= LIMITS.events) { skipped.tooMany++; continue; }
+      const id = String(feature.id ?? '');
+      try {
+        const event = normalizeEvent({ ...props.pedwayEvent, at, id: /^[A-Za-z0-9_-]{1,16}$/.test(id) && !eventIds.has(id) ? id : `e${events.length + 1}x` });
+        eventIds.add(event.id); events.push(event);
+      } catch { skipped.badEvent++; }
+      continue;
     }
     if (plain(props.pedwayMedia)) {
       if (media.length >= LIMITS.media) { skipped.tooMany++; continue; }
@@ -98,7 +115,7 @@ export function fromGeoJSON(value) {
   }
   const meta = plain(value.pedway) ? value.pedway : null;
   const title = firstText(meta?.title, value.name, value.title).slice(0, LIMITS.title);
-  return { title, meta, pins: renumber(pins), media, skipped };
+  return { title, meta, pins: renumber(pins), media, events, skipped };
 }
 const ID = /^[A-Za-z0-9_-]+$/;
 function freshId(taken) {
@@ -133,11 +150,11 @@ function renumber(pins, taken = new Set()) {
 }
 
 /** A map document from imported GeoJSON. View and layers come from a Pedway export, or fit the points. */
-export function geoJSONMap({ title, meta, pins, media = [] }, base = {}) {
-  const points = [...pins.map(pinLocation), ...media.map(mediaLocation)];
-  const fitted = { ...base, pins, media, ...(points.length ? { view: { c: centre(points), z: 16 } } : {}) };
+export function geoJSONMap({ title, meta, pins, media = [], events = [] }, base = {}) {
+  const points = [...pins.map(pinLocation), ...media.map(mediaLocation), ...events.map(pinLocation)];
+  const fitted = { ...base, pins, media, ...(events.length ? { events } : {}), ...(points.length ? { view: { c: centre(points), z: 16 } } : {}) };
   if (!meta) return type.normalize({ src: title, map: fitted });
-  const map = { ...base, pins, media };
+  const map = { ...base, pins, media, ...(events.length ? { events } : {}) };
   for (const key of ['view', 'level', 'base', 'layers', 'overlays', 'gps']) if (meta[key] !== undefined) map[key] = meta[key];
   // A damaged or edited `pedway` member never blocks the pins themselves.
   try { return type.normalize({ src: title, map }); } catch { return type.normalize({ src: title, map: fitted }); }
@@ -146,6 +163,20 @@ function centre(points) {
   const lat = points.reduce((sum, [value]) => sum + value, 0) / points.length;
   const lon = points.reduce((sum, [, value]) => sum + value, 0) / points.length;
   return [lat, lon];
+}
+
+/** Adds imported events to an existing list, renaming clashing ids and leaving out ones already there. */
+export function mergeEvents(existing, incoming) {
+  const taken = new Set(existing.map(event => event.id)), same = new Set(existing.map(event => `${event.title}|${event.start}|${event.at}`));
+  const added = [];
+  for (const event of incoming) {
+    if (same.has(`${event.title}|${event.start}|${event.at}`)) continue;
+    if (existing.length + added.length >= LIMITS.events) break;
+    let id = event.id, n = taken.size + 1;
+    if (taken.has(id) || id.endsWith('x')) { while (taken.has('e' + n)) n++; id = 'e' + n; }
+    taken.add(id); added.push({ ...event, id });
+  }
+  return { events: [...existing, ...added], added: added.length };
 }
 
 /** Adds imported pins to an existing list, renaming clashing ids. Returns the list and how many did not fit. */
@@ -168,11 +199,12 @@ export function readMapFile(text, documents) {
 }
 
 /** One line describing what an import left out, or ''. */
-export function skippedNote({ notPoint = 0, outside = 0, tooMany = 0, badMedia = 0 } = {}) {
+export function skippedNote({ notPoint = 0, outside = 0, tooMany = 0, badMedia = 0, badEvent = 0 } = {}) {
   const parts = [];
   if (notPoint) parts.push(`${notPoint} feature${notPoint === 1 ? ' that is not a point' : 's that are not points'}`);
   if (outside) parts.push(`${outside} outside the Chicago area`);
-  if (tooMany) parts.push(`${tooMany} over the limit of ${LIMITS.pins} pins or ${LIMITS.media} media items`);
+  if (tooMany) parts.push(`${tooMany} over the limit of ${LIMITS.pins} pins, ${LIMITS.media} media items or ${LIMITS.events} events`);
   if (badMedia) parts.push(`${badMedia} media item${badMedia === 1 ? '' : 's'} this version cannot read`);
+  if (badEvent) parts.push(`${badEvent} event${badEvent === 1 ? '' : 's'} this version cannot read`);
   return parts.length ? `Left out ${parts.join(', ')}.` : '';
 }

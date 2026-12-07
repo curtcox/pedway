@@ -49,6 +49,8 @@ export const MAP_LAYERS = Object.freeze([
     source: { kind: 'snapshot', file: 'poi', category: category.key }, default: category.key === 'restroom', minZoom: POI_MIN_ZOOM })),
   // Photos, sounds, videos and notes the map holds (src/media-layer.js, docs/media-and-chat.md).
   { key: 'media', group: 'map', title: 'Photos, sound, video and notes', source: { kind: 'document', field: 'media' }, default: true },
+  // The map's events (src/events-layer.js, docs/services-plan.md E1).
+  { key: 'events', group: 'map', title: 'Events', source: { kind: 'document', field: 'events' }, default: true },
   // Channel posts from the people this viewer follows (src/post-layer.js, docs/media-and-chat.md C3):
   // not part of the map, so a self-contained copy, which has no channels, leaves it out.
   { key: 'posts', group: 'map', title: 'Channel posts from people you follow', source: { kind: 'channels' }, default: true, channels: true },

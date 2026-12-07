@@ -7,6 +7,7 @@ import { createDialog, element } from './kit.js';
 import { encodeGeohash } from './geo/geohash.js';
 import { SUBETHA_ORIGIN, HANDLE, ulidAt, topicName, encodePost, decodePost, parseTopic, parseChannel, PROFILE, SHARED } from './channels.js';
 import { encodeShare, decodeShare, shareName } from './shares.js';
+import { eventTimeText } from './events.js';
 import { pollTopic, streamTopics } from './subetha.js';
 import { errorOutcome } from './services.js';
 import { KIND_NAMES, formatTime, fromChicagoWall, toChicagoWall, newMediaId, publisherName, mediaUrl } from './media.js';
@@ -56,7 +57,7 @@ export function setupView(topic) {
  * resolves [{ text, label }] completing a # or @ word being typed.
  */
 export function createChannelView({ services = null, store = Promise.resolve(null), files, onSave, onSuggest = null, onOutbox = () => {}, onKept = () => {}, onSettings = () => {},
-  onProfile = () => {}, onSentProfile = () => {}, onRead = () => {}, onOpenMap = () => {}, onAddPin = () => {}, complete = null }) {
+  onProfile = () => {}, onSentProfile = () => {}, onRead = () => {}, onOpenMap = () => {}, onAddPin = () => {}, onAddEvent = () => {}, complete = null }) {
   // The close event comes a moment after closing; a channel opened again by then keeps going.
   const ui = createDialog('Channel', { id: 'channel-dialog', onClose: () => { if (!ui.dialog.open) stop(); } });
   const heading = ui.dialog.querySelector('h2');
@@ -188,6 +189,13 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
       const open = element('button', 'Open', { type: 'button', className: 'channel-share-open', 'aria-label': `Open ${shareName(share)}` });
       open.onclick = () => { ui.dialog.close(); onOpenMap(share.link); };
       actions.append(open);
+    }
+    if (share.kind === 'event') {
+      li.append(element('p', eventTimeText(share.event), { className: 'event-when' }));
+      if (share.event.md) { const note = element('div', null, { className: 'media-text channel-share-note' }); note.append(renderRich(share.event.md)); li.append(note); }
+      const addEvent = element('button', 'Add to my map', { type: 'button', className: 'channel-share-add' });
+      addEvent.onclick = () => { addEvent.disabled = true; addEvent.textContent = onAddEvent(share.event) ? 'Added to the map' : 'Already on the map'; };
+      actions.append(addEvent);
     }
     if (share.kind === 'pin') {
       const addPin = element('button', 'Add to my map', { type: 'button', className: 'channel-share-add' });

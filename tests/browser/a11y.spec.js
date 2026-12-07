@@ -92,7 +92,7 @@ test('a place channel has no WCAG A/AA problems', async ({ page, context }) => {
 test('sharing on SubEtha, its shared view, unread badges and shared pins have no WCAG A/AA problems', async ({ page, context }) => {
   const cors = { 'Access-Control-Allow-Origin': '*' };
   const share = { id: '01JD5Z8W3V6X0M3K9Q2T4R7B1D', time: Math.floor(Date.now() / 1000) - 60, event: 'message', topic: '@alice/pedway_shared',
-    message: JSON.stringify({ pedway: 'share', v: 1, kind: 'pin', id: 'm2', comment: 'Shade', pin: { at: 'dp3wq0bp0', label: 'Bench', icon: 'star', color: '#2563eb', md: 'After 3' } }) };
+    message: JSON.stringify({ pedway: 'share', v: 1, kind: 'pin', id: 'm2', comment: 'Shade', pin: { at: 'dp3wmbx00', label: 'Bench', icon: 'star', color: '#2563eb', md: 'After 3' } }) };
   const post = { id: '01JD5Z8W3V6X0M3K9Q2T4R7B1C', time: Math.floor(Date.now() / 1000) - 60, event: 'message', topic: '@alice/pedway_p-w114824291',
     message: JSON.stringify({ id: 'a1', kind: 'text', at: 'dp3wq08p0', place: 'w114824291', time: '2026-11-28T17:05:00-06:00', text: 'Windows are up' }) };
   await context.route('https://subetha.us/**', route => {

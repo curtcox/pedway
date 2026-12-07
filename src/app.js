@@ -20,12 +20,14 @@ import { createPostLayer } from './post-layer.js';
 import { createUnreadLayer } from './unread-layer.js';
 import { createSharedPins, sharedPinsToShow } from './shared-pins.js';
 import { createSharePost } from './share-post.js';
+import { createEventLayer } from './events-layer.js';
+import { createEventEditor } from './event-editor.js';
 import { SHARE_NOTE } from './shares.js';
 import { unreadCounts, watchedChannels, totalUnread } from './unread.js';
 import { filterMedia, isFiltering, matches } from './media-filter.js';
 import { openMediaStore } from './media-store.js';
 import { createMediaPublisher, fetchMediaFile, autoLoadable } from './hashbin-media.js';
-import { newMediaId } from './media.js';
+import { newMediaId, fromChicagoWall, toChicagoWall } from './media.js';
 import { createPinEditor } from './pin-editor.js';
 import { createShare } from './share.js';
 import { pinAt, pinLocation, inChicago, LIMITS, LAYERS, OVERLAYS, LEVELS, BASES } from './doc.js';
@@ -60,6 +62,7 @@ let libraryPanel = null;   // set once the library opens; null where IndexedDB i
 const shell = createShell({ config, actions: [
   { label: 'Add pin', id: 'pin-add', onClick: () => placing ? stopPlacing() : startPlacing() },
   { label: 'Add media', id: 'media-add', extra: true, onClick: () => { stopPlacing(); mediaEditor.open(); } },
+  { label: 'Add event', id: 'event-add', extra: true, onClick: () => { stopPlacing(); addEvent(); } },
   { label: 'Share', id: 'share-open', onClick: () => share.open() },
   { label: 'QR code', id: 'qr-open', extra: true, onClick: () => qr.open(urlState.build(snapshot()).href) },
   { label: 'Loop', id: 'recenter', onClick: () => recenter() },
@@ -207,7 +210,7 @@ const channels = SELF_CONTAINED ? null : createChannelView({ services, store: ch
   onSuggest: handles => { current = type.normalize({ ...current, src: title.value, map: { ...current.map, follow: handles } }); changed(); },
   onSave: item => savePost(item),
   onKept: envelopes => posts.add(envelopes), onSettings: () => channelSettings({ from: 'channel' }),
-  onOpenMap: link => openSharedMap(link), onAddPin: pin => addSharedPin(pin),
+  onOpenMap: link => openSharedMap(link), onAddPin: pin => addSharedPin(pin), onAddEvent: event => addSharedEvent(event),
   onRead: (channel, id) => { if ((getLastRead()[channel] ?? '') < id) { markRead(channel, id); showUnread(); } },
   onProfile: value => channelList?.profileStatus(value), onSentProfile: (handle, envelope) => profiles.sent(handle, envelope),
   complete: async (kind, query, place) => {
@@ -373,6 +376,68 @@ const mediaEditor = createMediaEditor({
     whenSettled(() => { map.setView(media.location(item.id), Math.max(map.getZoom(), 17), { animate: false }); media.open(item.id); });
   },
 });
+// Events (E1): on the map in their own layer, edited in their own dialog.
+const findEvent = id => (current.map.events ?? []).find(event => event.id === id);
+function setEvents(list) {
+  current = type.normalize({ ...current, src: title.value, map: { ...current.map, events: list } });
+  eventLayer.render(current.map.events ?? []);
+  changed();
+}
+const eventLayer = createEventLayer(L, map, data.groups.get('events'), {
+  placeName: id => mediaPlaceName(id), link: () => urlState.build(snapshot()).href,
+  onEdit: id => { const event = findEvent(id); if (event) eventEditor.open(event); },
+  onMove: (id, lat, lon) => setEvents(current.map.events.map(event => event.id === id ? { ...event, at: encodeGeohash(lat, lon, 9) } : event)),
+  onChannel: SELF_CONTAINED ? null : id => {
+    const event = findEvent(id);
+    if (!event) return;
+    let channel = event.ch ?? (event.place ? placeChannel(event.place) : null);
+    if (!channel) {
+      const [lat, lon] = pinLocation(event);
+      channel = spotChannel(encodeGeohash(lat, lon, 9));
+      setEvents(current.map.events.map(value => value.id === id ? { ...value, ch: channel } : value));
+      if (setSpotName(channel, event.title)) void channels?.publishProfile({ click: Boolean(getHandle()) }).catch(() => {});
+    }
+    void openChannel(channel);
+  },
+  onShare: SELF_CONTAINED ? null : id => {
+    const event = findEvent(id);
+    if (!event) return;
+    const { id: _, ...rest } = event;
+    const link = [...event.md].length > SHARE_NOTE ? { link: urlState.build(snapshot()).hash } : {};
+    void sharePost?.open({ share: { kind: 'event', id: newMediaId(), event: rest, ...link }, context: { pin: event } });
+  },
+});
+const eventEditor = createEventEditor({
+  onSave: event => {
+    const list = current.map.events ?? [];
+    setEvents(list.some(value => value.id === event.id) ? list.map(value => value.id === event.id ? event : value) : [...list, event]);
+    if (!current.map.layers.events) setLayers({ ...current.map.layers, events: true }, current.map.level);
+    whenSettled(() => eventLayer.open(event.id));
+  },
+  onDelete: id => setEvents((current.map.events ?? []).filter(event => event.id !== id)),
+});
+function nextEventId() {
+  const ids = new Set((current.map.events ?? []).map(event => event.id));
+  let n = ids.size + 1;
+  while (ids.has('e' + n)) n++;
+  return 'e' + n;
+}
+/** A new event at the map's centre, starting at the next whole hour. */
+function addEvent() {
+  if ((current.map.events ?? []).length >= LIMITS.events) return setStatus(`A map can have at most ${LIMITS.events} events.`);
+  const [lat, lon] = mapCentre();
+  const start = fromChicagoWall(toChicagoWall(Math.ceil(Date.now() / 3600e3) * 3600e3));
+  eventEditor.open({ id: nextEventId(), title: '', start, at: encodeGeohash(lat, lon, 9), md: '' }, { isNew: true });
+}
+/** An event shared over SubEtha becomes this map's own; false when the map has it already. */
+function addSharedEvent(shared) {
+  const list = current.map.events ?? [];
+  if (list.some(event => event.title === shared.title && event.start === shared.start && event.at === shared.at)) return false;
+  if (list.length >= LIMITS.events) { setStatus(`A map can have at most ${LIMITS.events} events.`); return false; }
+  setEvents([...list, { ...shared, id: nextEventId() }]);
+  return true;
+}
+
 const editor = createPinEditor({
   onSave: pin => { setPins(current.map.pins.map(p => p.id === pin.id ? pin : p)); pins.open(pin.id); },
   onDelete: id => setPins(current.map.pins.filter(p => p.id !== id)),
@@ -474,6 +539,7 @@ function apply(doc) {
   title.value = current.src;
   document.title = current.src ? `${current.src} — Pedway Tools` : 'Pedway Tools — Chicago Pedway maps';
   pins.render(current.map.pins);
+  eventLayer.render(current.map.events ?? []);
   showMedia();
   data.show(current.map);
   whenSettled(() => map.setView(current.map.view.c, current.map.view.z, { animate: false }));
@@ -612,6 +678,7 @@ try {
 }
 
 const files = createFileActions({ urlState, getSnapshot: snapshot, getPins: () => current.map.pins, getMedia: () => current.map.media, blankMap, setPins, setMedia, setStatus,
+  getEvents: () => current.map.events ?? [], setEvents: list => setEvents(list),
   // A file is a new map: unbind it from any library entry unless it matches a saved one.
   openDoc: doc => { openDoc(doc); void libraryPanel?.opened(current, { record: false }); },
   dropTarget: map.getContainer(),
@@ -655,6 +722,6 @@ if (posts) {
 }
 
 // Exposed for browser tests and debugging.
-globalThis.pedway = { services, map, shell, urlState, snapshot, examples, pins, media, posts, mediaPanel, viewer, channels, profiles, personView, channelList, mediaStore, mediaEditor, publisher, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
+globalThis.pedway = { services, map, shell, urlState, snapshot, examples, pins, events: eventLayer, media, posts, mediaPanel, viewer, channels, profiles, personView, channelList, mediaStore, mediaEditor, publisher, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
 document.body.dataset.ready = 'true';
 document.documentElement.dataset.ready = 'true';

@@ -3,7 +3,7 @@
 // of a map document as it is: Add to my map turns a pin share into a pin, and a map share
 // opens like any link. Shares go to a channel, or to @<handle>/pedway_shared, which the
 // people who follow that handle read as "Shared with you". Pure functions, shared by tests.
-import { normalizePin, LIMITS } from './doc.js';
+import { normalizePin, normalizeEvent, LIMITS } from './doc.js';
 import { parseTopic, MAX_MESSAGE_BYTES, SHARED } from './channels.js';
 
 export { SHARED };
@@ -29,7 +29,7 @@ const fragmentOf = link => {
 export function normalizeShare(share) {
   if (!share || typeof share !== 'object') throw new Error('A share is an object.');
   const { kind, id } = share;
-  if (kind !== 'map' && kind !== 'pin') throw new Error('A share is of a map or a pin.');
+  if (kind !== 'map' && kind !== 'pin' && kind !== 'event') throw new Error('A share is of a map, a pin or an event.');
   if (typeof id !== 'string' || !ID.test(id)) throw new Error('A share needs an id.');
   const out = { kind, id };
   const title = oneLine(share.title, LIMITS.title), comment = clean(share.comment, SHARE_COMMENT), by = oneLine(share.by?.name, LIMITS.name);
@@ -49,6 +49,16 @@ export function normalizeShare(share) {
     out.pin = pin;
     if ([...md].length > SHARE_NOTE || share.cut === true) out.cut = true;
   }
+  if (kind === 'event') {
+    const source = share.event ?? {};
+    const md = typeof source.md === 'string' ? source.md : '';
+    const { end, place, ch } = source;
+    const event = normalizeEvent({ id: 'shared', title: source.title, start: source.start, at: source.at, md: [...md].slice(0, SHARE_NOTE).join(''),
+      ...(end ? { end } : {}), ...(place ? { place } : {}), ...(ch ? { ch } : {}) });
+    delete event.id;
+    out.event = event;
+    if ([...md].length > SHARE_NOTE || share.cut === true) out.cut = true;
+  }
   return out;
 }
 
@@ -59,10 +69,9 @@ export function encodeShare(share) {
   if (bytes(message) > MAX_MESSAGE_BYTES) {
     throw new Error(body.kind === 'map'
       ? `This map’s link is ${bytes(message)} bytes; a post can hold ${MAX_MESSAGE_BYTES}. Remove some pins or notes, or share the link another way.`
-      : 'This pin is too large to post. Shorten its note.');
+      : `This ${body.kind} is too large to post. Shorten its note.`);
   }
-  const who = body.by?.name ?? 'Someone', what = body.kind === 'map' ? `Map: ${body.title || 'Untitled map'}` : `Pin: ${body.pin.label || 'Pin'}`;
-  return { title: `${who} shared ${what}`.slice(0, 256), message, tags: ['share', body.kind] };
+  return { title: `${body.by?.name ?? 'Someone'} shared ${shareName(body)}`.slice(0, 256), message, tags: ['share', body.kind] };
 }
 
 /** A SubEtha envelope as { id, topic, handle, channel, time, share }, or null when it is not a share. */
@@ -81,4 +90,5 @@ export function decodeShare(envelope) {
 }
 
 /** "Map: Lunch route" or "Pin: Bench", for headings and accessible names. */
-export const shareName = share => share.kind === 'map' ? `Map: ${share.title || 'Untitled map'}` : `Pin: ${share.pin.label || 'Pin'}`;
+export const shareName = share => share.kind === 'map' ? `Map: ${share.title || 'Untitled map'}`
+  : share.kind === 'event' ? `Event: ${share.event.title}` : `Pin: ${share.pin.label || 'Pin'}`;

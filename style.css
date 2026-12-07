@@ -71,6 +71,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .layers-panel[hidden] { display: none; }
 .layers-panel h3 { margin: 0; font-size: .9rem; }
 .layer-option { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.layer-option input[type="checkbox"] { min-width: 24px; min-height: 24px; margin: 0; }
 .layer-option:has(input:disabled) { opacity: .5; }
 .layer-swatch { display: inline-block; width: 18px; height: 10px; border-radius: 3px; }
 .swatch-pedway { background: #1565c0; height: 5px; }
@@ -328,3 +329,8 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 /* Pins the people you follow shared (src/shared-pins.js): a gold ring, like channel posts. */
 .shared-pin-marker .pin-icon { box-shadow: 0 0 0 3px #facc15; }
 .channel-share-name { font-weight: 700; margin: 0.25rem 0; }
+/* Events (src/events-layer.js): a square calendar marker; one that is over is faded. */
+.event-marker .event-icon { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; border: 2px solid #fff;
+  background: #6d28d9; color: #fff; font-size: 16px; box-shadow: 0 1px 3px rgb(0 0 0 / 0.4); }
+.event-marker.event-past .event-icon { background: #6b7280; }
+.event-when { font-weight: 600; margin: 0.25rem 0; }

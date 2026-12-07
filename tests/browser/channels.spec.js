@@ -208,8 +208,8 @@ test('Connect approves this browser at devicebasedauth.org; a post goes through 
   const message = JSON.parse(body.message);
   expect(message).toMatchObject({ kind: 'text', place: 'w114824291', by: { name: 'Pat' }, text: 'Thanks, heading over.', re: ULID(1) });
   expect(headers['idempotency-key']).toBeTruthy();
-  // Every send is priced first.
-  expect(log.quotes).toBe(log.posts.length);
+  // Every send is priced first (the profile can still be between its price and its send).
+  await expect.poll(() => log.quotes === log.posts.length).toBe(true);
   await expect.poll(() => shown(page)).toEqual([ULID(1), postedId(log)]);
   // The new topic is private until its owner opens it in SubEtha's console.
   await expect(page.locator('#channel-setup')).toContainText('Only you can read @me/pedway_p-w114824291 so far.');
