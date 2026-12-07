@@ -9,7 +9,7 @@ import { createMediaPanel } from './media-panel.js';
 import { createMediaViewer } from './media-viewer.js';
 import { createChannelView, setupView } from './channel-view.js';
 import { openServices } from './services.js';
-import { placeChannel, areaChannel, spotChannel, parseChannel, parseShareFragment, channelLabel, parseTopic, SHARED } from './channels.js';
+import { placeChannel, areaChannel, spotChannel, parseChannel, parseShareFragment, channelLabel, parseTopic, topicName, HANDLE, SHARED } from './channels.js';
 import { createProfiles } from './profiles.js';
 import { createPersonView } from './person-view.js';
 import { createChannelList } from './channel-list.js';
@@ -23,6 +23,9 @@ import { createSharePost } from './share-post.js';
 import { createEventLayer } from './events-layer.js';
 import { createEventEditor } from './event-editor.js';
 import { SHARE_NOTE } from './shares.js';
+import { createScheduler } from './scheduler.js';
+import { createRemindDialog, createPostLaterDialog, createScheduledPanel } from './schedule-dialogs.js';
+import { onceCron, reminderContent, decodeReminder, REMINDERS } from './reminders.js';
 import { unreadCounts, watchedChannels, totalUnread } from './unread.js';
 import { filterMedia, isFiltering, matches } from './media-filter.js';
 import { openMediaStore } from './media-store.js';
@@ -42,7 +45,7 @@ import { createGps } from './gps.js';
 import { createSearch } from './search.js';
 import { locationView } from './location-view.js';
 import { externalLinks } from './external.js';
-import { getLayerDefaults, setLayerDefaults, getFormat, getAutoLoad, getFollows, setFollows, getChannels, getHandle, getMutes, getHidden, setHidden, getLastRead, markRead, getSpotNames, setSpotName } from './viewer-settings.js';
+import { getLayerDefaults, setLayerDefaults, getFormat, getAutoLoad, getFollows, setFollows, getChannels, getHandle, setHandle, getMutes, getHidden, setHidden, getLastRead, markRead, getSpotNames, setSpotName } from './viewer-settings.js';
 import { createFileActions } from './file-actions.js';
 import { startOffline } from './offline.js';
 import { createAbout } from './about.js';
@@ -114,13 +117,19 @@ const pins = createPinLayer(L, map, {
     pins.close();
     void openChannel(channel);
   },
+  onRemind: SELF_CONTAINED ? null : id => {
+    const pin = findPin(id);
+    if (!pin) return;
+    pins.close();
+    remindDialog?.open({ text: pin.label || 'Pin', at: pin.at });
+  },
   onShare: SELF_CONTAINED ? null : id => {
     const pin = findPin(id);
     if (!pin) return;
     pins.close();
     const { id: _, ...rest } = pin;
     // The map's link goes along only when the note is cut, so the rest can be read there.
-    const link = [...pin.md].length > SHARE_NOTE ? { link: urlState.build(snapshot()).hash } : {};
+    const link = [...pin.md].length > SHARE_NOTE ? { link: mapFragment() } : {};
     void sharePost?.open({ share: { kind: 'pin', id: newMediaId(), pin: rest, ...link }, context: { pin } });
   },
 });
@@ -211,6 +220,7 @@ const channels = SELF_CONTAINED ? null : createChannelView({ services, store: ch
   onSave: item => savePost(item),
   onKept: envelopes => posts.add(envelopes), onSettings: () => channelSettings({ from: 'channel' }),
   onOpenMap: link => openSharedMap(link), onAddPin: pin => addSharedPin(pin), onAddEvent: event => addSharedEvent(event),
+  onPostLater: SELF_CONTAINED || !services ? null : post => postLaterFor(post),
   onRead: (channel, id) => { if ((getLastRead()[channel] ?? '') < id) { markRead(channel, id); showUnread(); } },
   onProfile: value => channelList?.profileStatus(value), onSentProfile: (handle, envelope) => profiles.sent(handle, envelope),
   complete: async (kind, query, place) => {
@@ -285,6 +295,73 @@ function openSharedMap(link) {
   lastNavigationEvent = href;
   void navigate(href);
 }
+// Reminders and scheduled posts on cronly (E2, E3).
+const scheduler = SELF_CONTAINED || !services ? null : createScheduler({ services, storagePrefix: config.storagePrefix });
+const confirmCost = async cost => globalThis.confirm(`This costs $${cost.toFixed(4)} on cronly. Go ahead?`);
+/** This viewer's SubEtha handle, asking the frame when it is not known yet (from a click). */
+async function ensureHandle() {
+  await scheduler.connect();
+  if (getHandle()) return getHandle();
+  const handle = await services.whoami();
+  if (!HANDLE.test(handle ?? '')) throw new Error('Link devicebasedauth.org to your SubEtha account first: open a channel and Connect to post.');
+  setHandle(handle);
+  return handle;
+}
+const remindDialog = scheduler ? createRemindDialog({
+  async onSave({ text, due, fire, at, link, place }) {
+    const handle = await ensureHandle();
+    const { readable, ...content } = reminderContent({ text, due, at, link, place });
+    await scheduler.save({ kind: 'r', id: newMediaId(), topic: topicName(handle, REMINDERS), content, cron: onceCron(fire), once: true, label: text, at: fire }, { confirm: confirmCost });
+    setStatus(`Reminder saved: ${readable}.`);
+  },
+}) : null;
+let laterPost = null;   // the post Post later is scheduling: { post, resolve }
+const postLater = scheduler ? createPostLaterDialog({
+  explain: cron => services.cronly.explainCron(cron, { timezone: 'America/Chicago' }),
+  async onSave({ once, at, repeat, cron }) {
+    const { post } = laterPost;
+    await ensureHandle();
+    await scheduler.save({ kind: 'p', id: post.id, topic: post.topic, content: post.content, cron: once ? onceCron(at) : cron, once, label: post.label,
+      ...(once ? { at } : { repeat }) }, { confirm: confirmCost });
+    const done = laterPost; laterPost = null; done.resolve(true);
+  },
+}) : null;
+postLater?.dialog.addEventListener('close', () => { if (laterPost) { const done = laterPost; laterPost = null; done.resolve(false); } });
+function postLaterFor(post) {
+  return new Promise(resolve => { laterPost = { post, resolve }; postLater.open({ label: post.label }); });
+}
+const scheduledPanel = scheduler ? createScheduledPanel({ scheduler, push: services.push ?? null, confirm: confirmCost }) : null;
+if (scheduledPanel) scheduledPanel.onRemind = () => remindDialog.open({});
+/** A reminder that arrived: said in the status bar, with Show to fly to its place or open its map. */
+function showReminder(reminder) {
+  if (!reminder || reminder.stale) return;
+  const when = new Date(reminder.due).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  const show = element('button', 'Show', { type: 'button', id: 'reminder-show' });
+  show.onclick = () => {
+    if (reminder.link) return openSharedMap(reminder.link);
+    if (reminder.at) { const [lat, lon] = pinLocation({ at: reminder.at }); map.setView([lat, lon], Math.max(map.getZoom(), 17), motion); }
+  };
+  setStatus(`Reminder: ${reminder.text}${reminder.place ? ` at ${reminder.place}` : ''}, ${when}. `, ...(reminder.link || reminder.at ? [show] : []));
+}
+/** Reminders sent since this browser last looked, where it has connected before (no new question). */
+async function checkReminders() {
+  if (!scheduler || !getHandle() || !services.subetha) return;
+  try {
+    if (!(await scheduler.reconnect())) return;
+    const messages = await services.subetha.poll([REMINDERS]);
+    for (const message of messages) showReminder(decodeReminder(message));
+  } catch { /* offline or not linked: they wait on SubEtha */ }
+}
+// A tapped notification hands over the topic and id; the page reads the message itself.
+services?.push?.onOpen(async ({ name, id }) => {
+  if (name !== REMINDERS) return;
+  try {
+    await scheduler.reconnect();
+    showReminder(decodeReminder(await services.subetha.get(name, id)));
+    await services.subetha.ack(name, id, { via: 'webpush' }).catch(() => {});
+  } catch (error) { setStatus(`Could not read the reminder: ${error.message}`); }
+});
+
 // Where a map or pin can be posted: its own channel and area, then the channels followed.
 const sharePost = SELF_CONTAINED ? null : createSharePost({
   async choices({ pin = null }) {
@@ -399,11 +476,18 @@ const eventLayer = createEventLayer(L, map, data.groups.get('events'), {
     }
     void openChannel(channel);
   },
+  onRemind: SELF_CONTAINED || !services ? null : async id => {
+    const event = findEvent(id);
+    if (!event) return;
+    const link = mapFragment();
+    remindDialog?.open({ text: event.title, due: Date.parse(event.start), at: event.at, place: event.place ? await mediaPlaceName(event.place) : null,
+      ...(link.length <= 2000 ? { link } : {}) });
+  },
   onShare: SELF_CONTAINED ? null : id => {
     const event = findEvent(id);
     if (!event) return;
     const { id: _, ...rest } = event;
-    const link = [...event.md].length > SHARE_NOTE ? { link: urlState.build(snapshot()).hash } : {};
+    const link = [...event.md].length > SHARE_NOTE ? { link: mapFragment() } : {};
     void sharePost?.open({ share: { kind: 'event', id: newMediaId(), event: rest, ...link }, context: { pin: event } });
   },
 });
@@ -445,6 +529,8 @@ const editor = createPinEditor({
 
 const without = (record, key) => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+/** This map's fragment (#v1.…), for a share or reminder that opens it. */
+const mapFragment = () => new URL(urlState.build(snapshot()).href).hash;
 function snapshot() {
   const center = map.getCenter();
   return type.normalize({ src: title.value, map: { ...current.map,
@@ -697,6 +783,7 @@ void data.loaded.then(() => {
   overlays.redraw('grid'); readout.update();
 });
 if (channelList) menuButton('Channels', 'channels-open', () => channelList.open());
+if (scheduledPanel) menuButton('Scheduled', 'scheduled-open', () => void scheduledPanel.open());
 menuButton('About', 'about-open', () => about.open());
 await navigate();
 
@@ -716,6 +803,7 @@ if (posts) {
     refresh();
     showUnread();
     watchUnread();
+    void checkReminders();
   });
   map.on('moveend', refresh);
   addEventListener('online', refresh);

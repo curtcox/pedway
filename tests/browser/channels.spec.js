@@ -489,6 +489,120 @@ test.describe('sharing maps and pins', () => {
   });
 });
 
+// cronly, as the frame reaches it: prices, actions, jobs, runs and cron explanations.
+async function fakeCronly(context) {
+  const log = { actions: {}, jobs: {}, removed: [], quotes: 0, runs: {} };
+  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'X-Cost-Micros' };
+  await context.route('https://cronly.org/**', async route => {
+    const request = route.request(), url = new URL(request.url()), method = request.method();
+    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: { ...cors, 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' } });
+    if (url.searchParams.get('dry_run') === '1') { log.quotes++; return route.fulfill({ headers: cors, json: { price_microdollars: 50, sufficient: true } }); }
+    const [, kind, name, extra] = /^\/api\/(actions|jobs|cron|runs)(?:\/([^/]+))?(?:\/(.+))?$/.exec(url.pathname) ?? [];
+    const full = name && decodeURIComponent(name);
+    if (kind === 'cron') return route.fulfill({ headers: cors, json: { explanation: 'At 09:00 on Monday.', next_fires: [] } });
+    if (kind === 'actions' && method === 'PUT') { log.actions[full] = JSON.parse(request.postData()); return route.fulfill({ headers: cors, json: { ok: true } }); }
+    if (kind === 'jobs' && method === 'PUT') { log.jobs[full] = JSON.parse(request.postData()); return route.fulfill({ headers: cors, json: { ok: true } }); }
+    if (kind === 'jobs' && method === 'DELETE') { delete log.jobs[full]; log.removed.push(full); return route.fulfill({ headers: cors, json: { ok: true } }); }
+    if (kind === 'jobs' && extra === 'pause') { log.jobs[full].enabled = false; return route.fulfill({ headers: cors, json: { ok: true } }); }
+    if (kind === 'jobs' && !full) return route.fulfill({ headers: cors, json: { items: Object.entries(log.jobs).map(([job, value]) => ({ name: job, value, runtime: null })) } });
+    if (kind === 'runs') return route.fulfill({ headers: cors, json: { items: log.runs[url.searchParams.get('job')] ?? [] } });
+    return route.fulfill({ status: 404, headers: cors, json: { error: 'not_found' } });
+  });
+  return log;
+}
+// A browser that approved Pedway at devicebasedauth.org before: the frame answers at once.
+// (The frame's own key, KEPT in FAKE_FRAME, is not one of Pedway's.)
+const approvedBefore = page => page.addInitScript(([frameKey, appKey]) => {
+  localStorage.setItem(location.origin === 'https://devicebasedauth.org' ? frameKey : appKey, 'yes');
+}, ['approved', 'pedway.services-consented']);
+
+test.describe('reminders and scheduled posts', () => {
+  const LUNCH = { id: 'e1', title: 'Lunch on the Pedway', start: '2099-12-12T12:00:00-06:00', at: 'dp3wq08p0' };
+
+  test('Remind me on an event saves a one-time cronly job that posts to your private reminders topic', async ({ page, context }) => {
+    await fakeFrame(context);
+    await fakeSubEtha(context);
+    const cronly = await fakeCronly(context);
+    await setViewer(page, { handle: 'me' });
+    await open(page);
+    await open(page, await build(page, { src: 'Lunch', map: { view: { c: [41.88386, -87.62693], z: 17 }, events: [LUNCH] } }));
+    await page.evaluate(() => pedway.events.open('e1'));
+    await popup(page).getByRole('button', { name: 'Remind me: Lunch on the Pedway' }).click();
+    await expect(page.locator('#remind-text')).toHaveValue('Lunch on the Pedway');
+    await expect(page.locator('#remind-when')).toHaveValue('2099-12-12T12:00');
+    await expect(page.locator('#remind-lead')).toHaveValue('1h');
+    await page.locator('#remind-save').click();
+    await page.frameLocator('#fk-dba-frame iframe.fk-dba-frame').locator('#approve').click();
+    await expect(page.locator('#app-status')).toContainText('Reminder saved: Lunch on the Pedway, 2099-12-12 12:00');
+    const [name] = Object.keys(cronly.jobs);
+    expect(name).toMatch(/^pedway--r-m[0-9a-z]+$/);
+    expect(cronly.jobs[name]).toMatchObject({ action: name, cron: '0 11 12 12 *', timezone: 'America/Chicago', missed: 'run_once' });
+    const action = cronly.actions[name];
+    expect(action).toMatchObject({ type: 'http', method: 'POST', url: 'https://subetha.us/', headers: { Authorization: '{{dba.subetha.us}}' } });
+    const body = JSON.parse(action.body);
+    expect(body).toMatchObject({ topic: '@me/pedway_reminders', title: 'Reminder: Lunch on the Pedway', tags: ['reminder'] });
+    expect(JSON.parse(body.message)).toMatchObject({ pedway: 'reminder', v: 1, text: 'Lunch on the Pedway', due: '2099-12-12T18:00:00.000Z', at: 'dp3wq08p0' });
+    // It carries the map, so Show opens it from any device.
+    expect(JSON.parse(body.message).link).toMatch(/^#v1\./);
+    // Each save was priced first: the action and the job.
+    expect(cronly.quotes).toBe(2);
+
+    // Scheduled lists it, and Cancel removes it from cronly.
+    await page.evaluate(() => document.getElementById('scheduled-open').click());
+    const row = page.locator(`#scheduled-list [data-job="${name.replace('pedway--', '')}"]`);
+    await expect(row).toContainText('Reminder: Lunch on the Pedway');
+    await row.getByRole('button', { name: 'Cancel: Lunch on the Pedway' }).click();
+    await expect(page.locator('#scheduled-status')).toHaveText('Lunch on the Pedway is cancelled.');
+    expect(cronly.removed).toEqual([name]);
+    await expect(page.locator('#scheduled-empty')).toBeVisible();
+  });
+
+  test('Post later schedules a channel post that repeats every week', async ({ page, context }) => {
+    await fakeFrame(context);
+    await fakeSubEtha(context);
+    const cronly = await fakeCronly(context);
+    await approvedBefore(page);
+    await setViewer(page, { handle: 'me', publisher: 'Pat' });
+    await open(page);
+    await openChannel(page);
+    await page.locator('#channel-text').fill('Market opens at nine');
+    await page.locator('#channel-post-later').click();
+    await expect(page.locator('#post-later-what')).toHaveText("Macy's: Market opens at nine");
+    await page.locator('#post-later-how').selectOption('week');
+    await page.locator('#post-later-save').click();
+    await expect(page.locator('#post-later-status')).toHaveText('Choose at least one day of the week.');
+    await page.locator('#post-later-day-1').check();
+    await page.locator('#post-later-save').click();
+    await expect(page.locator('#post-later-dialog')).toBeHidden();
+    await expect(page.locator('#channel-send-state')).toHaveText('Scheduled. See More → Scheduled.');
+    await expect(page.locator('#channel-text')).toHaveValue('');
+    const [name] = Object.keys(cronly.jobs);
+    expect(name).toMatch(/^pedway--p-m[0-9a-z]+$/);
+    expect(cronly.jobs[name]).toMatchObject({ cron: '0 9 * * 1', timezone: 'America/Chicago', missed: 'skip' });
+    const body = JSON.parse(cronly.actions[name].body);
+    expect(body.topic).toBe('@me/pedway_p-w114824291');
+    expect(JSON.parse(body.message)).toMatchObject({ kind: 'text', place: 'w114824291', text: 'Market opens at nine', by: { name: 'Pat' } });
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => document.getElementById('scheduled-open').click());
+    await expect(page.locator('#scheduled-list .scheduled-item')).toContainText('Every Mon at 9:00 AM');
+  });
+
+  test('a reminder sent while away shows when the app opens, with Show', async ({ page, context }) => {
+    await fakeFrame(context);
+    const due = new Date(Date.now() + 3600e3).toISOString();
+    const reminder = { id: ULID(40), time: Math.floor(Date.now() / 1000), event: 'message', topic: '@me/pedway_reminders', title: 'Reminder: Lunch',
+      message: JSON.stringify({ pedway: 'reminder', v: 1, text: 'Lunch', due, at: 'dp3wq08p0', place: "Macy's" }) };
+    await fakeSubEtha(context, { topics: { '@me/pedway_reminders': { posts: [reminder] } } });
+    await fakeCronly(context);
+    await approvedBefore(page);
+    await setViewer(page, { handle: 'me' });
+    await open(page);
+    await expect(page.locator('#app-status')).toContainText("Reminder: Lunch at Macy's");
+    await page.locator('#reminder-show').click();
+    await expect.poll(() => page.evaluate(() => pedway.map.getZoom())).toBeGreaterThanOrEqual(17);
+  });
+});
+
 test.describe('posts on the map', () => {
   const ALICE_POST = postEnvelope(ULID(1), 'alice', 'p-w114824291', item('a1', 'Windows are up', { by: { name: 'Alice' } }));
   const marker = (page, id) => page.locator(`.post-marker[data-media="${id}"]`);

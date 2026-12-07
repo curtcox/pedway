@@ -117,6 +117,29 @@ test('sharing on SubEtha, its shared view, unread badges and shared pins have no
   await audit(page, '#share-post-dialog');
 });
 
+test('Scheduled, Remind me and Post later have no WCAG A/AA problems', async ({ page, context }) => {
+  const cors = { 'Access-Control-Allow-Origin': '*' };
+  await context.route('https://subetha.us/**', route => route.fulfill({ status: 404, headers: cors, body: '{}' }));
+  await page.addInitScript(key => localStorage.setItem(key, JSON.stringify({ handle: 'me' })), 'pedway.viewer.v1');
+  await open(page);
+  await page.evaluate(() => document.getElementById('scheduled-open').click());
+  await expect(page.locator('#scheduled-connect')).toBeVisible();
+  await audit(page, '#scheduled-dialog');
+  await page.locator('#scheduled-remind').click();
+  await expect(page.locator('#remind-dialog')).toBeVisible();
+  await page.locator('#remind-save').click();
+  await expect(page.locator('#remind-status')).toHaveText('Say what to remind you of.');
+  await audit(page, '#remind-dialog');
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => pedway.channels.open({ channel: 'p-w114824291', place: 'w114824291', title: "Macy's", lat: 41.88386, lon: -87.62693 }));
+  await page.locator('#channel-text').fill('Market opens at nine');
+  await page.locator('#channel-post-later').click();
+  await page.locator('#post-later-how').selectOption('week');
+  await audit(page, '#post-later-dialog');
+  await page.locator('#post-later-how').selectOption('cron');
+  await audit(page, '#post-later-dialog');
+});
+
 test('the Add media dialog has no WCAG A/AA problems at either step', async ({ page }) => {
   await open(page);
   await page.evaluate(() => pedway.data.loaded);

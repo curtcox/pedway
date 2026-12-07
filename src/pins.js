@@ -14,7 +14,7 @@ function icon(L, pin) {
   return L.divIcon({ html: node, className: 'pin-marker', iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -14] });
 }
 
-function popup(pin, onEdit, onChannel, onShare) {
+function popup(pin, onEdit, onChannel, onShare, onRemind) {
   const body = element('div', null, { className: 'pin-popup', 'data-pin': pin.id });
   body.append(element('h3', pin.label || 'Pin'));
   if (pin.md) { const note = element('div', null, { className: 'pin-note' }); note.append(renderRich(pin.md)); body.append(note); }
@@ -29,6 +29,11 @@ function popup(pin, onEdit, onChannel, onShare) {
     channel.onclick = () => onChannel(pin.id);
     body.append(channel);
   }
+  if (onRemind) {
+    const remind = element('button', 'Remind me', { type: 'button', className: 'pin-remind', 'aria-label': `Remind me: ${pin.label || 'this pin'}` });
+    remind.onclick = () => onRemind(pin.id);
+    body.append(remind);
+  }
   if (onShare) {
     const share = element('button', 'Share', { type: 'button', className: 'pin-share', 'aria-label': `Share ${pin.label || 'this pin'} on SubEtha` });
     share.onclick = () => onShare(pin.id);
@@ -37,7 +42,7 @@ function popup(pin, onEdit, onChannel, onShare) {
   return body;
 }
 
-export function createPinLayer(L, map, { onEdit, onMove, onChannel = null, onShare = null }) {
+export function createPinLayer(L, map, { onEdit, onMove, onChannel = null, onShare = null, onRemind = null }) {
   const group = L.layerGroup().addTo(map), markers = new Map();
   return {
     group,
@@ -46,7 +51,7 @@ export function createPinLayer(L, map, { onEdit, onMove, onChannel = null, onSha
       for (const pin of pins) {
         const name = pin.label || 'Pin';
         const marker = L.marker(pinLocation(pin), { icon: icon(L, pin), title: name, alt: name, keyboard: true, draggable: true, autoPan: true })
-          .bindPopup(() => popup(pin, onEdit, onChannel, onShare), { minWidth: 200, maxWidth: 300 }).addTo(group);
+          .bindPopup(() => popup(pin, onEdit, onChannel, onShare, onRemind), { minWidth: 200, maxWidth: 300 }).addTo(group);
         marker.getElement()?.setAttribute('data-pin', pin.id);
         marker.on('dragend', () => {
           const { lat, lng } = marker.getLatLng();

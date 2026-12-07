@@ -57,7 +57,7 @@ export function setupView(topic) {
  * resolves [{ text, label }] completing a # or @ word being typed.
  */
 export function createChannelView({ services = null, store = Promise.resolve(null), files, onSave, onSuggest = null, onOutbox = () => {}, onKept = () => {}, onSettings = () => {},
-  onProfile = () => {}, onSentProfile = () => {}, onRead = () => {}, onOpenMap = () => {}, onAddPin = () => {}, onAddEvent = () => {}, complete = null }) {
+  onProfile = () => {}, onSentProfile = () => {}, onRead = () => {}, onOpenMap = () => {}, onAddPin = () => {}, onAddEvent = () => {}, onPostLater = null, complete = null }) {
   // The close event comes a moment after closing; a channel opened again by then keeps going.
   const ui = createDialog('Channel', { id: 'channel-dialog', onClose: () => { if (!ui.dialog.open) stop(); } });
   const heading = ui.dialog.querySelector('h2');
@@ -104,7 +104,9 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
   const sendState = element('p', '', { className: 'channel-send-state', id: 'channel-send-state', role: 'status' });
   const setup = element('div', null, { className: 'channel-setup', id: 'channel-setup', hidden: '' });
   const writing = element('div', null, { className: 'channel-writing' });
-  writing.append(replying, textLabel, text, send);
+  // Post later (E3): cronly posts it at a time, or again and again.
+  const later = element('button', 'Post later…', { type: 'button', id: 'channel-post-later' });
+  writing.append(replying, textLabel, text, send, ...(onPostLater ? [later] : []));
   compose.append(who, connect, connectNote, writing, sendState, setup);
   // Posting needs the kit's services; the frame's approval panel is the kit's own dialog.
   const frame = services?.available ? services : null;
@@ -599,17 +601,30 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
     await queueEntry({ id: shared.id, topic, handle, share: body, body: { topic, ...message }, place: where });
     render();
   }
-  compose.onsubmit = async event => {
-    event.preventDefault();
-    const handle = getHandle();
+  // The post being written, as an item and its SubEtha message; null (saying why) when it cannot be one.
+  function composed() {
     const body = text.value.trim();
-    if (!handle || !body) return;
+    if (!getHandle() || !body) return null;
     const name = getPublisher();
     // A topic's posts carry only a rough location (about 5 km), so they stay off the map.
     const item = { id: newMediaId(), kind: 'text', at: encodeGeohash(place.lat, place.lon, place.kind === 'topic' ? 5 : 9), ...(place.place ? { place: place.place } : {}),
       time: fromChicagoWall(toChicagoWall(Date.now())), ...(name ? { by: { name } } : {}), text: body };
-    let message;
-    try { message = encodePost(item, { re: replyTo?.id ?? null, placeName: place.title }); } catch (error) { sendState.textContent = error.message; return; }
+    try { return { item, message: encodePost(item, { re: replyTo?.id ?? null, placeName: place.title }) }; }
+    catch (error) { sendState.textContent = error.message; return null; }
+  }
+  later.onclick = async () => {
+    const post = composed();
+    if (!post) { if (!text.value.trim()) { sendState.textContent = 'Write the post first.'; text.focus(); } return; }
+    const { content_type, ...content } = post.message;
+    const done = await onPostLater({ id: post.item.id, topic: topicOf(getHandle()), content, label: `${place.title}: ${post.item.text.slice(0, 60)}`, channel: place.channel });
+    if (done) { text.value = ''; replyTo = null; showReply(); hideSuggestions(); sendState.textContent = 'Scheduled. See More → Scheduled.'; }
+  };
+  compose.onsubmit = async event => {
+    event.preventDefault();
+    const handle = getHandle();
+    const post = composed();
+    if (!post) return;
+    const { item, message } = post;
     const topic = topicOf(handle);
     await queueEntry({ id: item.id, topic, handle, item, body: { topic, ...message },
       place: { channel: place.channel, place: place.place ?? null, title: place.title, lat: place.lat, lon: place.lon, kind: place.kind } });
