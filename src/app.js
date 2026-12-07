@@ -9,7 +9,7 @@ import { createMediaPanel } from './media-panel.js';
 import { createMediaViewer } from './media-viewer.js';
 import { createChannelView, setupView } from './channel-view.js';
 import { openServices } from './services.js';
-import { placeChannel, parseChannel, parseShareFragment, channelLabel, parseTopic } from './channels.js';
+import { placeChannel, spotChannel, parseChannel, parseShareFragment, channelLabel, parseTopic } from './channels.js';
 import { createProfiles } from './profiles.js';
 import { createPersonView } from './person-view.js';
 import { createChannelList } from './channel-list.js';
@@ -25,6 +25,7 @@ import { createMediaPublisher, fetchMediaFile, autoLoadable } from './hashbin-me
 import { createPinEditor } from './pin-editor.js';
 import { createShare } from './share.js';
 import { pinAt, pinLocation, inChicago, LIMITS, LAYERS, OVERLAYS, LEVELS, BASES } from './doc.js';
+import { encodeGeohash } from './geo/geohash.js';
 import { createDataLayers, createPanes, POI_KINDS } from './layers.js';
 import { tileInsideBox } from './base-map.js';
 import { SELF_CONTAINED } from './deployment.js';
@@ -35,7 +36,7 @@ import { createGps } from './gps.js';
 import { createSearch } from './search.js';
 import { locationView } from './location-view.js';
 import { externalLinks } from './external.js';
-import { getLayerDefaults, setLayerDefaults, getFormat, getAutoLoad, getFollows, setFollows, getChannels, getHandle, getMutes, getHidden, getLastRead, markRead } from './viewer-settings.js';
+import { getLayerDefaults, setLayerDefaults, getFormat, getAutoLoad, getFollows, setFollows, getChannels, getHandle, getMutes, getHidden, getLastRead, markRead, getSpotNames, setSpotName } from './viewer-settings.js';
 import { createFileActions } from './file-actions.js';
 import { startOffline } from './offline.js';
 import { createAbout } from './about.js';
@@ -92,6 +93,20 @@ L.control.scale({ imperial: true, metric: true }).addTo(map);
 const pins = createPinLayer(L, map, {
   onEdit: id => { const pin = findPin(id); if (pin) { pins.close(); editor.open(pin); } },
   onMove: (id, lat, lon) => setPins(current.map.pins.map(p => p.id === id ? pinAt(lat, lon, p) : p)),
+  // A pin's channel opens; a pin without one gets a spot channel, kept in the map (C8).
+  onChannel: SELF_CONTAINED ? null : id => {
+    const pin = findPin(id);
+    if (!pin) return;
+    let channel = pin.ch;
+    if (!channel) {
+      const [lat, lon] = pinLocation(pin);
+      channel = spotChannel(encodeGeohash(lat, lon, 9));
+      setPins(current.map.pins.map(p => p.id === id ? { ...p, ch: channel } : p));
+    }
+    if (pin.label && parseChannel(channel)?.kind === 'spot' && setSpotName(channel, pin.label)) void channels?.publishProfile({ click: Boolean(getHandle()) }).catch(() => {});
+    pins.close();
+    void openChannel(channel);
+  },
 });
 createPanes(map);
 const latlonFormat = () => getFormat() === 'dms' ? 'dms' : 'decimal';
@@ -188,7 +203,12 @@ const channels = SELF_CONTAINED ? null : createChannelView({ services, store: ch
     return channelSuggestions(query, { features: await data.places(), near: place?.lat != null ? [place.lat, place.lon] : mapCentre(), followed, names });
   } });
 // Where a channel is and what it is called, from the map's data.
-const channelName = async channel => (await locateChannel(channel, id => data.feature(id).catch(() => null)).catch(() => null))?.name ?? null;
+// A spot has no name in the data: this map's pin, this viewer's own name for it, or a followed profile's.
+function spotName(channel) {
+  return current.map.pins.find(pin => pin.ch === channel && pin.label)?.label ?? getSpotNames()[channel] ?? profiles?.spotName(channel, getFollows()) ?? null;
+}
+const channelName = async channel => parseChannel(channel)?.kind === 'spot' ? spotName(channel)
+  : (await locateChannel(channel, id => data.feature(id).catch(() => null)).catch(() => null))?.name ?? null;
 const locate = async channel => { const found = await locateChannel(channel, id => data.feature(id).catch(() => null)); return found ? [found.lat, found.lon] : null; };
 /** Opens any channel by name: a place's (named from the data), an area's or a topic's. move: centre the map on it. */
 async function openChannel(channel, { move = false } = {}) {
@@ -197,7 +217,8 @@ async function openChannel(channel, { move = false } = {}) {
   await data.loaded.catch(() => {});
   const found = await locateChannel(channel, id => data.feature(id).catch(() => null)).catch(() => null);
   const [lat, lon] = found ? [found.lat, found.lon] : mapCentre();
-  const title = parsed.kind === 'topic' ? channelLabel(channel) : found?.name ?? (parsed.kind === 'area' ? `Area ${parsed.key}` : channelLabel(channel).slice(1));
+  const title = parsed.kind === 'topic' ? channelLabel(channel) : parsed.kind === 'spot' ? spotName(channel) ?? `Spot ${parsed.key}`
+    : found?.name ?? (parsed.kind === 'area' ? `Area ${parsed.key}` : channelLabel(channel).slice(1));
   personView?.close(); channelList?.close(); map.closePopup();
   if (move && found) whenSettled(() => map.setView([lat, lon], Math.max(map.getZoom(), 17), { animate: false }));
   channels.open({ channel, title, place: parsed.kind === 'place' ? parsed.key : null, lat, lon });

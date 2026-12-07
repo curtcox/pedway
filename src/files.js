@@ -1,7 +1,7 @@
 // Map files: the app's own JSON document, and GeoJSON for other mapping tools.
 // Pure functions, so they run under node:test as well as in the browser.
 import { encodeGeohash, decodeGeohash, GEOHASH_PATTERN } from './geo/geohash.js';
-import { ICONS, LIMITS, DEFAULT_PIN, inChicago, normalizePin, normalizeMediaItem, pinLocation, mediaLocation, type } from './doc.js';
+import { ICONS, LIMITS, DEFAULT_PIN, PIN_CHANNEL, inChicago, normalizePin, normalizeMediaItem, pinLocation, mediaLocation, type } from './doc.js';
 import { KIND_NAMES, mediaUrl } from './media.js';
 
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -40,7 +40,7 @@ export function toGeoJSON(doc) {
       return {
         type: 'Feature', id: pin.id,
         geometry: { type: 'Point', coordinates: [round(lon, 6), round(lat, 6)] },
-        properties: { name: pin.label, description: pin.md, 'marker-color': pin.color, icon: pin.icon, geohash: pin.at },
+        properties: { name: pin.label, description: pin.md, 'marker-color': pin.color, icon: pin.icon, geohash: pin.at, ...(pin.ch ? { pedwayChannel: pin.ch } : {}) },
       };
     }).concat(doc.map.media.map(mediaFeature)),
   };
@@ -92,6 +92,7 @@ export function fromGeoJSON(value) {
       md: [...firstText(props.description, props.md, props.notes, props.note)].slice(0, LIMITS.md).join(''),
       icon: ICONS.includes(props.icon) ? props.icon : DEFAULT_PIN.icon,
       color: colour(props['marker-color'] ?? props.color),
+      ...(typeof props.pedwayChannel === 'string' && PIN_CHANNEL.test(props.pedwayChannel) ? { ch: props.pedwayChannel } : {}),
     });
     ids.add(pin.id); pins.push(pin);
   }

@@ -68,6 +68,23 @@ export function getProfileSent() {
 }
 export const setProfileSent = sent => write({ profileSent: sent ? { message: String(sent.message), at: Number(sent.at) } : null });
 
+// Names this viewer gave spot channels (C8): spots have none in the data. Sent in the profile.
+const SPOT = /^s-[0-9b-hjkmnp-z]{9}$/, NAMES_LIMIT = 100;
+export function getSpotNames() {
+  const { spotNames } = read();
+  if (!spotNames || typeof spotNames !== 'object') return {};
+  return Object.fromEntries(Object.entries(spotNames).filter(([channel, name]) => SPOT.test(channel) && typeof name === 'string' && name.trim()).map(([c, n]) => [c, n.trim().slice(0, 80)]));
+}
+export function setSpotName(channel, name) {
+  const clean = String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!SPOT.test(channel) || !clean) return false;
+  const current = getSpotNames();
+  if (current[channel] === clean) return false;
+  delete current[channel];
+  write({ spotNames: Object.fromEntries([...Object.entries(current), [channel, clean]].slice(-NAMES_LIMIT)) });
+  return true;
+}
+
 // Unread posts (docs/services-plan.md, U): the newest message id seen in each channel. It
 // stays on this device; nothing about reading travels anywhere.
 const READ_LIMIT = 300;

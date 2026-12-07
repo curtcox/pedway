@@ -19,11 +19,11 @@ export function featureCentre(feature) {
 
 /**
  * Where a channel is: { name, lat, lon } for a place (from feature(id), which resolves a
- * data feature or null) or an area; null for a topic or a place the data lacks.
+ * data feature or null), an area or a spot; null for a topic or a place the data lacks.
  */
 export async function locateChannel(channel, feature) {
   const parsed = parseChannel(channel);
-  if (parsed?.kind === 'area') { const { lat, lon } = decodeGeohash(parsed.key); return { name: null, lat, lon }; }
+  if (parsed?.kind === 'area' || parsed?.kind === 'spot') { const { lat, lon } = decodeGeohash(parsed.key); return { name: null, lat, lon }; }
   if (parsed?.kind !== 'place') return null;
   const found = await feature(parsed.key);
   const centre = featureCentre(found);

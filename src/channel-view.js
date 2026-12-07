@@ -13,7 +13,7 @@ import { renderRich, personLink, linkRow, shareHref } from './mentions.js';
 import { ownProfile, profileDue } from './profiles.js';
 import { fileCard, showFile } from './media-view.js';
 import { getFollows, setFollows, getMutes, setMutes, getHidden, setHidden, getHandle, setHandle, getPublisher,
-  getChannels, setChannels, getPosted, addPosted, getProfileAuto, getProfileSent, setProfileSent } from './viewer-settings.js';
+  getChannels, setChannels, getPosted, addPosted, getProfileAuto, getProfileSent, setProfileSent, getSpotNames } from './viewer-settings.js';
 import { copyText } from './location-view.js';
 
 export const CONSOLE_URL = `${SUBETHA_ORIGIN}/console/`;
@@ -448,7 +448,7 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
   async function publishProfile({ click = false, force = false, send = true } = {}) {
     const handle = getHandle();
     if (!frame || !handle || (!force && !getProfileAuto())) return false;
-    const message = ownProfile({ name: getPublisher(), posts: getPosted(), follows: getChannels() });
+    const message = ownProfile({ name: getPublisher(), posts: getPosted(), follows: getChannels(), names: getSpotNames() });
     const queued = profileWaiting();
     if (!force && !(queued ? queued.body.message !== message.message : profileDue(message, getProfileSent()))) return false;
     for (const entry of waiting.filter(isProfile)) await removeEntry(entry.id);
@@ -579,7 +579,7 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
       place = { ...next, kind }; replyTo = null;
       heading.textContent = kind === 'topic' ? next.title : `${next.title}: channel`;
       about.textContent = `${kind === 'topic' ? `Posts in ${next.title}` : `Posts about ${next.title}`} from the people you follow. SubEtha keeps them up to 30 days. What you post here is public.`;
-      share.set(shareHref({ channels: [{ channel: next.channel, name: kind === 'place' ? next.title : null }] }));
+      share.set(shareHref({ channels: [{ channel: next.channel, name: kind === 'place' || kind === 'spot' ? next.title : null }] }));
       sendState.textContent = ''; setup.hidden = true; showReply();
       renderPeople(); renderCompose();
       people.open = !getFollows().length;

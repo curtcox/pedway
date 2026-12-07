@@ -14,7 +14,7 @@ function icon(L, pin) {
   return L.divIcon({ html: node, className: 'pin-marker', iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -14] });
 }
 
-function popup(pin, onEdit) {
+function popup(pin, onEdit, onChannel) {
   const body = element('div', null, { className: 'pin-popup', 'data-pin': pin.id });
   body.append(element('h3', pin.label || 'Pin'));
   if (pin.md) { const note = element('div', null, { className: 'pin-note' }); note.append(renderRich(pin.md)); body.append(note); }
@@ -22,10 +22,17 @@ function popup(pin, onEdit) {
   const edit = element('button', 'Edit', { type: 'button', className: 'pin-edit' });
   edit.onclick = () => onEdit(pin.id);
   body.append(edit);
+  // The pin's channel, or a new one at this spot (docs/services-plan.md, C8).
+  if (onChannel) {
+    const channel = element('button', pin.ch ? 'Channel' : 'Open a channel here', { type: 'button', className: 'pin-channel',
+      'aria-label': pin.ch ? `Channel: ${pin.label || 'this pin'}` : `Open a channel here, at ${pin.label || 'this pin'}` });
+    channel.onclick = () => onChannel(pin.id);
+    body.append(channel);
+  }
   return body;
 }
 
-export function createPinLayer(L, map, { onEdit, onMove }) {
+export function createPinLayer(L, map, { onEdit, onMove, onChannel = null }) {
   const group = L.layerGroup().addTo(map), markers = new Map();
   return {
     group,
@@ -34,7 +41,7 @@ export function createPinLayer(L, map, { onEdit, onMove }) {
       for (const pin of pins) {
         const name = pin.label || 'Pin';
         const marker = L.marker(pinLocation(pin), { icon: icon(L, pin), title: name, alt: name, keyboard: true, draggable: true, autoPan: true })
-          .bindPopup(() => popup(pin, onEdit), { minWidth: 200, maxWidth: 300 }).addTo(group);
+          .bindPopup(() => popup(pin, onEdit, onChannel), { minWidth: 200, maxWidth: 300 }).addTo(group);
         marker.getElement()?.setAttribute('data-pin', pin.id);
         marker.on('dragend', () => {
           const { lat, lng } = marker.getLatLng();

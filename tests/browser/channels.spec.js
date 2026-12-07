@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { blankTiles, open, build, snapshot, written, popup } from './helpers.js';
+import { blankTiles, open, build, snapshot, written, popup, openPin } from './helpers.js';
 
 // Stand-ins for SubEtha and devicebasedauth.org's frame. SubEtha answers each topic as a
 // real relay would: posts for a topic someone posted to, 404 for one nobody has, 403 for one
@@ -383,6 +383,32 @@ test('unread posts show as a count at their channel’s place until the channel 
   // The Channels list says so too.
   await page.evaluate(() => pedway.channelList.open());
   await expect(page.locator('#channels-dialog .channel-unread')).toHaveText('1 unread');
+});
+
+test('a pin opens a channel at its spot, which the map then carries with its unread count', async ({ page, context }) => {
+  const SPOT = 's-dp3wq08p0';
+  const spotPost = postEnvelope(ULID(5), 'alice', SPOT, { id: 'b1', kind: 'text', at: 'dp3wq08p0', time: '2026-11-28T17:05:00-06:00', text: 'Shade here' });
+  await fakeSubEtha(context, { topics: { [`@alice/pedway_${SPOT}`]: { posts: [spotPost] } } });
+  await setViewer(page, { follows: ['alice'] });
+  await open(page);
+  const href = await build(page, { src: 'Spots', map: { view: { c: [41.88386, -87.62693], z: 17 }, pins: [{ id: 'p1', at: 'dp3wq08p0', label: 'Bench' }] } });
+  await open(page, href);
+  await openPin(page, 'p1');
+  await popup(page).getByRole('button', { name: 'Open a channel here, at Bench' }).click();
+  await expect(page.locator('#channel-dialog h2')).toHaveText('Bench: channel');
+  await expect.poll(() => shown(page)).toContain(ULID(5));
+  expect((await snapshot(page)).map.pins[0].ch).toBe(SPOT);
+  await page.keyboard.press('Escape');
+
+  // Whoever opens the map's link sees the pin's channel, and its posts unread there.
+  await written(page);
+  // A fresh viewer who follows alice (the init script sets that again on reload).
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+  await expect(page.locator('.unread-badge')).toHaveAttribute('aria-label', '1 unread post at Bench');
+  await openPin(page, 'p1');
+  await expect(popup(page).getByRole('button', { name: 'Channel: Bench' })).toBeVisible();
 });
 
 test.describe('posts on the map', () => {

@@ -28,7 +28,7 @@ const MIME = /^[a-z]+\/[a-z0-9.+-]{1,60}$/, EXT = /^[a-z0-9]{1,8}$/, HANDLE = /^
 // An OpenStreetMap node, way or relation id, as the data snapshot writes them (w114824291 is Macy's).
 const OSM_ID = /^[nwr][1-9][0-9]{0,12}$/;
 // A SubEtha channel topic in Pedway's namespace (src/channels.js), and a message id (a ULID).
-const POST_TOPIC = /^@[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/pedway_[pgt]-[A-Za-z0-9-]{1,54}$/;
+const POST_TOPIC = /^@[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/pedway_(?:[pgst]-[A-Za-z0-9-]{1,54}|shared)$/;
 const MESSAGE_ID = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
 const SUBETHA_HANDLE = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/;
 // A date and time with its offset from UTC, to the minute or the second.
@@ -78,9 +78,10 @@ function normalizeSwitches(value = {}, defaults, what) {
   return result;
 }
 
+export const PIN_CHANNEL = /^(?:p-[nwr][1-9][0-9]{0,12}|g-[0-9b-hjkmnp-z]{7}|s-[0-9b-hjkmnp-z]{9})$/;
 export function normalizePin(pin) {
   if (!plain(pin)) fail('Each pin must be an object.');
-  only(pin, ['id', 'at', 'label', 'icon', 'color', 'md'], 'pin');
+  only(pin, ['id', 'at', 'label', 'icon', 'color', 'md', 'ch'], 'pin');
   if (typeof pin.id !== 'string' || !ID.test(pin.id) || pin.id.length > LIMITS.id) fail('Pin id must be 1 to 16 letters, digits, - or _.');
   if (typeof pin.at !== 'string' || !GEOHASH_PATTERN.test(pin.at) || pin.at.length < 5) fail(`Pin ${pin.id} needs a geohash location of at least 5 characters.`);
   const { lat, lon } = decodeGeohash(pin.at);
@@ -88,7 +89,10 @@ export function normalizePin(pin) {
   const icon = pin.icon ?? DEFAULT_PIN.icon, color = (pin.color ?? DEFAULT_PIN.color).toLowerCase();
   if (!ICONS.includes(icon)) fail(`Pin ${pin.id} has an unknown icon.`);
   if (!COLOR.test(color)) fail(`Pin ${pin.id} colour must look like #rrggbb.`);
-  return { id: pin.id, at: pin.at, label: text(pin.label, LIMITS.label, 'Pin label'), icon, color, md: text(pin.md, LIMITS.md, 'Pin note') };
+  // A pin's channel (docs/services-plan.md, C8): a place, area or spot, so whoever opens the map finds it.
+  if (pin.ch !== undefined && (typeof pin.ch !== 'string' || !PIN_CHANNEL.test(pin.ch))) fail(`Pin ${pin.id} channel must be a place, area or spot channel.`);
+  return { id: pin.id, at: pin.at, label: text(pin.label, LIMITS.label, 'Pin label'), icon, color, md: text(pin.md, LIMITS.md, 'Pin note'),
+    ...(pin.ch ? { ch: pin.ch } : {}) };
 }
 
 function wholeNumber(value, max, what) {
