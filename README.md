@@ -26,6 +26,9 @@ Live site: https://curtcox.github.io/pedway/
   and publishing to HashBin, which waits for Pedway's HashBin client ID; place
   channels on SubEtha are built for reading and posting text, offline too; the rest of
   channels and scheduling are planned).
+* [docs/services-plan.md](docs/services-plan.md): the plan for Fragment Kit
+  0.6.0, sharing maps and pins over SubEtha, unread counts on the map, and
+  reminders on cronly.
 
 ## Development
 

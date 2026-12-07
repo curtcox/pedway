@@ -13,6 +13,9 @@ own documents:
   downtown base map, coordinate overlays and the self-contained build.
 * [docs/media-and-chat.md](docs/media-and-chat.md): the plan for photos, audio,
   video and place channels, through HashBin, SubEtha and cronly (not built yet).
+* [docs/services-plan.md](docs/services-plan.md): the plan for Fragment Kit
+  0.6.0 and its SubEtha and cronly services: sharing maps and pins, events and
+  reminders, establishing channels, and unread posts on the map.
 
 ---
 
@@ -403,3 +406,7 @@ used. Snapshots, schemas and refreshes are described in
    built too, which finishes M. Place channels are built for reading and
    posting text, with an outbox and offline reading (C1–C4). See
    [docs/media-and-chat.md](docs/media-and-chat.md).
+9. **Fragment Kit 0.6.0, SubEtha and cronly:** upgrade once 0.6.0 is released,
+   then sharing maps and pins, unread counts on the map, channels at pins and
+   points, events, reminders and scheduled posts. See
+   [docs/services-plan.md](docs/services-plan.md).
