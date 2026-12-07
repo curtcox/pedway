@@ -4,7 +4,6 @@
 // no account and goes straight to SubEtha (src/subetha.js).
 import { createServices, ServiceError, DBA_FRAME } from './kit.js';
 import { parseTopic, PROFILE } from './channels.js';
-import { frameAttachment } from './dba-attach.js';
 
 /** Where services may run: the site itself, and the local servers the tests and `npm run serve` use. */
 export const DEPLOYMENTS = Object.freeze({
@@ -56,8 +55,7 @@ export function serviceName(topic) {
  */
 export async function openServices({ config, type, storage = globalThis.localStorage, make = createServices, href } = {}) {
   if (!config?.services) return null;
-  const kit = await make({ config, type, ...(href ? { href } : {}),
-    ...(globalThis.document ? { attach: frameAttachment({ frameUrl: config.services.dba.frame }) } : {}) });
+  const kit = await make({ config, type, ...(href ? { href } : {}) });
   if (!kit) return null;
   const consented = () => { try { return storage?.getItem(`${config.storagePrefix}.${CONSENT_KEY}`) === 'yes'; } catch { return false; } };
   const remember = value => { try { storage?.setItem(`${config.storagePrefix}.${CONSENT_KEY}`, value ? 'yes' : 'no'); } catch {} };

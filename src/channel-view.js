@@ -194,7 +194,11 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
     }
     if (share.kind === 'event') {
       li.append(element('p', eventTimeText(share.event), { className: 'event-when' }));
-      if (share.event.md) { const note = element('div', null, { className: 'media-text channel-share-note' }); note.append(renderRich(share.event.md)); li.append(note); }
+      if (share.event.md) {
+        const note = element('div', null, { className: 'media-text channel-share-note' }); note.append(renderRich(share.event.md));
+        li.append(note);
+        if (share.cut) li.append(element('p', 'The rest of the note is in the map.', { className: 'media-hint' }));
+      }
       const addEvent = element('button', 'Add to my map', { type: 'button', className: 'channel-share-add' });
       addEvent.onclick = () => { addEvent.disabled = true; addEvent.textContent = onAddEvent(share.event) ? 'Added to the map' : 'Already on the map'; };
       actions.append(addEvent);
@@ -661,7 +665,7 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
       place = { ...next, kind }; replyTo = null;
       heading.textContent = kind === 'topic' || kind === SHARED ? next.title : `${next.title}: channel`;
       about.textContent = kind === SHARED
-        ? 'Maps and pins the people you follow shared with the people who follow them. SubEtha keeps them up to 30 days.'
+        ? 'Maps, pins and events the people you follow shared with the people who follow them. SubEtha keeps them up to 30 days.'
         : `${kind === 'topic' ? `Posts in ${next.title}` : `Posts about ${next.title}`} from the people you follow. SubEtha keeps them up to 30 days. What you post here is public.`;
       tools.hidden = kind === SHARED;
       if (kind !== SHARED) share.set(shareHref({ channels: [{ channel: next.channel, name: kind === 'place' || kind === 'spot' ? next.title : null }] }));
@@ -687,7 +691,7 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
       const waitingShare = { channel: place.channel, share: shared };
       if (!getHandle()) {
         pendingShare = waitingShare;
-        sendState.textContent = `Connect to post ${shareName(shared).replace(/^(Map|Pin)/, kind => kind.toLowerCase())}.`;
+        sendState.textContent = `Connect to post ${shareName(shared).replace(/^(Map|Pin|Event)/, kind => kind.toLowerCase())}.`;
         connect.hidden = false;
         connect.focus();
         return true;

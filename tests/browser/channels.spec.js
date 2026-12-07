@@ -15,13 +15,14 @@ function postEnvelope(id, handle, channel, item, extra = {}) {
 }
 async function fakeSubEtha(context, { topics = {}, stream = {}, whoami = { handle: 'me' } } = {}) {
   // down: SubEtha cannot be reached; refuse: { status, json } answers the next posts.
-  const log = { polls: [], streams: [], posts: [], policies: {}, down: false, refuse: null };
+  const log = { polls: [], streams: [], posts: [], policies: {}, prices: 0, down: false, refuse: null };
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'X-Message-Id, X-Cost-Micros' };
   await context.route('https://subetha.us/**', async route => {
     const request = route.request(), url = new URL(request.url());
     if (log.down) return route.abort('internetdisconnected');
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { ...cors, 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' } });
     if (url.pathname === '/v1/whoami') return route.fulfill({ headers: cors, json: whoami });
+    if (url.pathname === '/v1/prices') { log.prices++; return route.fulfill({ headers: cors, json: { skus: { deliver_push: { price_nanos: { standard: 1000 } }, endpoint_day: { price_nanos: { standard: 500 } } } } }); }
     // topics:setup: an app device sets the part of its own topic's policy SubEtha lets it.
     if (url.pathname.startsWith('/v1/topics/') && request.method() === 'PUT') {
       if (log.refusePolicy) return route.fulfill({ status: 403, headers: cors, json: { error: 'forbidden' } });
@@ -742,6 +743,36 @@ test.describe('reminders and scheduled posts', () => {
     await expect(page.locator('#app-status')).toContainText("Reminder: Lunch at Macy's");
     await page.locator('#reminder-show').click();
     await expect.poll(() => page.evaluate(() => pedway.map.getZoom())).toBeGreaterThanOrEqual(17);
+  });
+
+  test('Scheduled quotes notifications only after connecting', async ({ page, context }) => {
+    await fakeFrame(context);
+    const subetha = await fakeSubEtha(context);
+    await fakeCronly(context);
+    await setViewer(page, { handle: 'me' });
+    await open(page);
+    const supported = await page.evaluate(() => Boolean(pedway.services?.push?.status().supported));
+    test.skip(!supported, 'Web Push is unavailable in this browser');
+    await page.evaluate(() => document.getElementById('scheduled-open').click());
+    await expect(page.locator('#scheduled-connect')).toBeVisible();
+    expect(subetha.prices).toBe(0);
+    await page.locator('#scheduled-notify').click();
+    await expect(page.locator('#scheduled-status')).toHaveText('Connect first to turn on notifications.');
+    await page.locator('#scheduled-connect').click();
+    await page.frameLocator('#fk-dba-frame iframe.fk-dba-frame').locator('#approve').click();
+    await expect(page.locator('#scheduled-connect')).toBeHidden();
+    await expect.poll(() => subetha.prices).toBe(1);
+  });
+
+  test('an event’s spot channel is watched for unread posts when its map opens', async ({ page, context }) => {
+    const SPOT = 's-dp3wq08p0';
+    const spotPost = postEnvelope(ULID(45), 'alice', SPOT, { id: 'e45', kind: 'text', at: 'dp3wq08p0', time: '2026-11-28T17:05:00-06:00', text: 'Table by the east door' });
+    await fakeSubEtha(context, { topics: { [`@alice/pedway_${SPOT}`]: { posts: [spotPost] } } });
+    await setViewer(page, { follows: ['alice'] });
+    await open(page);
+    const href = await build(page, { src: 'Lunch', map: { view: { c: [41.88386, -87.62693], z: 17 }, events: [{ ...LUNCH, ch: SPOT }] } });
+    await open(page, href);
+    await expect(page.locator('.unread-badge')).toHaveAttribute('aria-label', '1 unread post at Lunch on the Pedway');
   });
 });
 

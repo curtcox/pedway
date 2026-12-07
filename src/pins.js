@@ -19,26 +19,28 @@ function popup(pin, onEdit, onChannel, onShare, onRemind, canRemind) {
   body.append(element('h3', pin.label || 'Pin'));
   if (pin.md) { const note = element('div', null, { className: 'pin-note' }); note.append(renderRich(pin.md)); body.append(note); }
   body.append(locationView(...pinLocation(pin)), externalLinks(...pinLocation(pin), pin.label));
+  const actions = element('div', null, { className: 'media-actions' });
   const edit = element('button', 'Edit', { type: 'button', className: 'pin-edit' });
   edit.onclick = () => onEdit(pin.id);
-  body.append(edit);
+  actions.append(edit);
   // The pin's channel, or a new one at this spot (docs/services-plan.md, C8).
   if (onChannel) {
     const channel = element('button', pin.ch ? 'Channel' : 'Open a channel here', { type: 'button', className: 'pin-channel',
       'aria-label': pin.ch ? `Channel: ${pin.label || 'this pin'}` : `Open a channel here, at ${pin.label || 'this pin'}` });
     channel.onclick = () => onChannel(pin.id);
-    body.append(channel);
+    actions.append(channel);
   }
   if (onRemind && canRemind()) {
     const remind = element('button', 'Remind me', { type: 'button', className: 'pin-remind', 'aria-label': `Remind me: ${pin.label || 'this pin'}` });
     remind.onclick = () => onRemind(pin.id);
-    body.append(remind);
+    actions.append(remind);
   }
   if (onShare) {
     const share = element('button', 'Share', { type: 'button', className: 'pin-share', 'aria-label': `Share ${pin.label || 'this pin'} on SubEtha` });
     share.onclick = () => onShare(pin.id);
-    body.append(share);
+    actions.append(share);
   }
+  body.append(actions);
   return body;
 }
 
@@ -51,7 +53,7 @@ export function createPinLayer(L, map, { onEdit, onMove, onChannel = null, onSha
       for (const pin of pins) {
         const name = pin.label || 'Pin';
         const marker = L.marker(pinLocation(pin), { icon: icon(L, pin), title: name, alt: name, keyboard: true, draggable: true, autoPan: true })
-          .bindPopup(() => popup(pin, onEdit, onChannel, onShare, onRemind, canRemind), { minWidth: 200, maxWidth: 300 }).addTo(group);
+          .bindPopup(() => popup(pin, onEdit, onChannel, onShare, onRemind, canRemind), { minWidth: 200, maxWidth: 300, autoPanPaddingBottomRight: [12, 36] }).addTo(group);
         marker.getElement()?.setAttribute('data-pin', pin.id);
         marker.on('dragend', () => {
           const { lat, lng } = marker.getLatLng();

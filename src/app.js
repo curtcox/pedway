@@ -212,6 +212,7 @@ function showOutbox({ waiting, failed }) {
 // Profiles (C2): what the people this viewer follows post to and follow.
 const profiles = SELF_CONTAINED ? null : createProfiles({ store: channelStore });
 let unread = new Map();   // channel → unread posts (showUnread)
+let postsReady = false;   // true once kept posts and profiles have loaded on startup
 // Follows, mutes and followed channels changed somewhere: everything that shows them follows,
 // and the profile is sent again if its channels changed (from a click, so it can connect).
 function channelSettings({ from = null } = {}) {
@@ -238,9 +239,11 @@ const channels = SELF_CONTAINED ? null : createChannelView({ services, store: ch
     return channelSuggestions(query, { features: await data.places(), near: place?.lat != null ? [place.lat, place.lon] : mapCentre(), followed, names });
   } });
 // Where a channel is and what it is called, from the map's data.
-// A spot has no name in the data: this map's pin, this viewer's own name for it, or a followed profile's.
+// A spot has no name in the data: this map's pin or event, this viewer's own name for it, or a followed profile's.
 function spotName(channel) {
-  return current.map.pins.find(pin => pin.ch === channel && pin.label)?.label ?? getSpotNames()[channel] ?? profiles?.spotName(channel, getFollows()) ?? null;
+  return current.map.pins.find(pin => pin.ch === channel && pin.label)?.label
+    ?? (current.map.events ?? []).find(event => event.ch === channel && event.title)?.title
+    ?? getSpotNames()[channel] ?? profiles?.spotName(channel, getFollows()) ?? null;
 }
 const channelName = async channel => parseChannel(channel)?.kind === 'spot' ? spotName(channel)
   : (await locateChannel(channel, id => data.feature(id).catch(() => null)).catch(() => null))?.name ?? null;
@@ -409,11 +412,11 @@ function showUnread() {
   unreadTotal = total;
   if (total) void navigator.setAppBadge?.(total)?.catch(() => {}); else void navigator.clearAppBadge?.()?.catch(() => {});
 }
-// Which channels to keep live: those this map's pins name, those followed, then those with kept posts.
+// Which channels to keep live: those this map's pins and events name, those followed, then those with kept posts.
 function watchUnread() {
   if (!posts) return;
   const kept = posts.envelopes().slice().sort((a, b) => (a.id < b.id ? 1 : -1)).map(envelope => parseTopic(envelope.topic)?.channel).filter(Boolean);
-  const named = current.map.pins.map(pin => pin.ch).filter(Boolean);
+  const named = [...current.map.pins, ...(current.map.events ?? [])].map(item => item.ch).filter(Boolean);
   void posts.watch([...watchedChannels({ named, followed: getChannels(), kept }), SHARED]);
 }
 const viewer = createMediaViewer({ placeName: mediaPlaceName, files: mediaFiles, isPost, onShowOnMap: id => showMediaOnMap(id) });
@@ -475,6 +478,7 @@ const findEvent = id => (current.map.events ?? []).find(event => event.id === id
 function setEvents(list) {
   current = type.normalize({ ...current, src: title.value, map: { ...current.map, events: list } });
   eventLayer.render(current.map.events ?? []);
+  if (postsReady) watchUnread();
   changed();
 }
 const eventLayer = createEventLayer(L, map, data.groups.get('events'), {
@@ -561,6 +565,7 @@ const findPin = id => current.map.pins.find(pin => pin.id === id);
 function setPins(list) {
   current = type.normalize({ ...current, src: title.value, map: { ...current.map, pins: list } });
   pins.render(current.map.pins);
+  if (postsReady) watchUnread();
   changed();
 }
 function setMedia(list) {
@@ -646,6 +651,7 @@ function apply(doc) {
   eventLayer.render(current.map.events ?? []);
   showMedia();
   data.show(current.map);
+  if (postsReady) watchUnread();
   whenSettled(() => map.setView(current.map.view.c, current.map.view.z, { animate: false }));
   written = fingerprint(current);
 }
@@ -820,6 +826,7 @@ if (posts) {
     await posts.refreshFollowed();
     refresh();
     showUnread();
+    postsReady = true;
     watchUnread();
     void checkReminders();
   });

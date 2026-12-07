@@ -169,6 +169,7 @@ export function createScheduledPanel({ scheduler, push = null, confirm = cost =>
       list.replaceChildren(...jobs.map(row));
       empty.hidden = jobs.length > 0;
       connect.hidden = true;
+      void quoteNotify();
     } catch (error) {
       list.replaceChildren(); empty.hidden = true;
       connect.hidden = false;
@@ -187,19 +188,33 @@ export function createScheduledPanel({ scheduler, push = null, confirm = cost =>
     notifyNote.textContent = !state.supported ? 'This browser cannot show notifications for web apps.'
       : state.enabled ? 'Reminders notify this device.' : `Reminders can notify this device. ${state.note}`;
   }
-  // The permission prompt must come from the click itself, so the price is asked for first.
-  let quoted = null;
+  // The permission prompt must come from the click itself, so the price is asked for once connected.
+  let quoted = null, quoting = false;
+  async function quoteNotify() {
+    if (!push || !push.status().supported || push.status().enabled || quoting) return;
+    quoting = true;
+    try { quoted = await push.quote(['reminders']).catch(() => null); }
+    finally { quoting = false; }
+  }
   notify.onclick = () => {
-    if (!quoted) { status.textContent = 'Getting the price of notifications…'; return; }
-    push.enable({ names: ['reminders'], confirmedCost: quoted.cost })
+    if (!quoted) {
+      if (!connect.hidden) { status.textContent = 'Connect first to turn on notifications.'; return; }
+      status.textContent = quoting ? 'Getting the price of notifications…' : 'Getting the price of notifications — try again in a moment.';
+      if (!quoting) void quoteNotify();
+      return;
+    }
+    const cost = quoted.cost;
+    push.enable({ names: ['reminders'], confirmedCost: cost })
       .then(() => { status.textContent = 'Reminders will notify this device.'; renderNotify(); })
-      .catch(error => { status.textContent = error.message; });
+      .catch(error => {
+        if (error?.code === 'quote_required') { quoted = null; void quoteNotify(); }
+        status.textContent = error.message;
+      });
   };
   return { ...ui,
     set onRemind(callback) { onRemind = callback; },
     async open() {
-      status.textContent = ''; connect.hidden = true; renderNotify(); ui.open();
-      if (push && !push.status().enabled) quoted = await push.quote(['reminders']).catch(() => null);
+      status.textContent = ''; connect.hidden = true; quoted = null; renderNotify(); ui.open();
       // Connected before in this browser: the list comes at once. Otherwise Connect asks first.
       if (scheduler.available && await scheduler.reconnect().catch(() => false)) await refresh();
       else { connect.hidden = !scheduler.available; empty.hidden = true; if (!scheduler.available) status.textContent = 'Scheduling is not available in this copy of Pedway Tools.'; }
