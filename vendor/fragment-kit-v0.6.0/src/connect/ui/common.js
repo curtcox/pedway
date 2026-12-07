@@ -30,7 +30,11 @@ export function paidAction({ label, quote, run, status, document, onDone = () =>
         let pending;
         try { pending = run(price.cost); } catch (error) { showError(status, error, document); return; }
         status.textContent = 'Working…';
-        Promise.resolve(pending).then(result => { status.textContent = 'Done.'; onDone(result); }, error => showError(status, error, document));
+        Promise.resolve(pending).then(result => {
+          // A gate on devicebasedauth.org holds it: it appears under "Waiting for approval" with its reserved amount.
+          if (typeof result?.pending === 'string') { status.textContent = 'Waiting for approval on devicebasedauth.org. See "Waiting for approval".'; return; }
+          status.textContent = 'Done.'; onDone(result);
+        }, error => showError(status, error, document));
       }, document, { className: 'fk-connect-confirm' });
       const cancel = button('Cancel', () => { confirm.remove(); cancel.remove(); start.hidden = false; status.textContent = 'Cancelled.'; }, document);
       start.hidden = true; wrap.append(confirm, cancel);

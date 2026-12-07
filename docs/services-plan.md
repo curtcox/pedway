@@ -7,8 +7,11 @@ extends [media-and-chat.md](media-and-chat.md) (channels C, scheduling S) and is
 part of [PLAN.md](../PLAN.md).
 
 Status: built, except what needs other repositories (see "Changes in other
-repositories"). Fragment Kit is vendored from `536d063` as v0.6.0 until the
-release is cut (K0); `vendor-sync --check --published` waits for that release.
+repositories"). Fragment Kit is vendored from its main branch (`a2e6178`,
+which adds cronly one-time runs and SubEtha `topics:setup`) in
+`vendor/fragment-kit-v0.6.0/` until a release has those; `vendor-sync --check
+--published` waits for it. Re-vendor from the release that has them (0.7.0
+unless 0.6.0 is cut from `a2e6178`) and rename the directory with it.
 
 ## As built
 
@@ -34,8 +37,15 @@ the plan below, this list wins.
   (`src/shared-pins.js`) with **Add to my map**, **Open its map** and **Hide**.
 * **C8.** Spot channels (`s-<geohash9>`) and a pin's or event's `ch` are built,
   and a spot's name travels in the poster's profile. **Setting policy from the
-  app is not:** the kit has no `subetha.policy()`, so a new channel still shows
-  the one-time console step. **Open a channel here** is in pin and event popups.
+  app** is built: once a post shows its channel or profile is private, Pedway
+  calls `subetha.setPolicy` with public reading, 30 days and caps of 10¢ a day
+  and $1 a month, and says so. It needs SubEtha's `topics:setup`, which is not
+  live (SubEtha branch `claude/dba-topic-policy` and devicebasedauth.org's
+  catalog), so Pedway asks for it only where `localStorage['pedway.topic-setup']`
+  is `'yes'` (`TOPIC_SETUP` in `src/services.js`): asking for an action the
+  catalog lacks would stop connecting. Without it, or when SubEtha refuses, the
+  one-time console step shows as before. Make it the default once both are
+  deployed. Reminders stay private. **Open a channel here** is in pin and event popups.
   A long press on the map still adds a pin, whose popup then opens the spot's
   channel; there is no separate long-press menu.
 * **E1.** As planned (`src/events.js`, `src/events-layer.js`,
@@ -45,7 +55,13 @@ the plan below, this list wins.
   (`pedway--r-<id>` for reminders, `pedway--p-<id>` for posts), each POSTing its
   whole SubEtha message, instead of one `pedway--publish` action. The kit cannot
   delete actions, so **Cancel** removes the job and leaves its action, which
-  costs nothing while no job runs it. **Remind me** is on events, pins, places, media
+  costs nothing while no job runs it. Something that happens **once within 30
+  days** is a job with no schedule and one cronly one-time run at its UTC time
+  (`cronly.once`, priced as scheduling plus the run); **Cancel** cancels the run
+  (one already on its way cannot be), then the job; a one-time job has no
+  **Pause**, which would make cronly refuse its run, and **Scheduled** says when
+  cronly refused one or needs it checked. Further ahead it is a yearly schedule,
+  removed once it ran, as before. **Remind me** is on events, pins, places, media
   items and channel posts, and in **Scheduled** (More); it is left out where
   scheduling is not available.
   **Scheduled** lists jobs with **Run now**, **Pause**/**Resume** and **Cancel**
@@ -326,9 +342,10 @@ outbox key is `pedway-<item id>` only for posts sent the old way. Public reading
 | --- | --- | --- |
 | Fragment Kit | Release 0.6.0 from `536d063`; HEAD moves to 0.7.0-dev. | K |
 | Fragment Kit | `subetha.send` with a caller's idempotency key, and sends under a standing per-call limit without a quote each. | D3 (until then, one click per batch) |
-| Fragment Kit | `subetha.policy()` once SubEtha allows it. | C8 |
-| subetha | Let a DBA app device set `public_read`, `retention_s` and caps on its own namespace's topics (already media-and-chat C1's ask; now required). | C8 |
-| cronly | One-shot run-at schedules. | E2, E3 (workaround above) |
+| Fragment Kit | `subetha.policy()`/`setPolicy()` (`topics:setup`) and `cronly.once`: **done** on main (`a2e6178`); in no release yet. | C8, E2, E3 |
+| subetha | Let a DBA app device set `public_read`, `retention_s` and caps on its own namespace's topics: **done** on branch `claude/dba-topic-policy` (action `topics:setup`), not merged or deployed. | C8 |
+| devicebasedauth.org | `subetha:topics:setup` in the catalog: a patch, not merged or deployed. | C8 |
+| cronly | One-shot run-at schedules: **live** since 2026-12-06 (docs/one-shot-runs.md). | E2, E3 |
 | cronly, devicebasedauth.org | Confirm `{{dba.subetha.us}}` action proofs are deployed. | E2, E3 |
 | devicebasedauth.org | Frame v1.2 deployed; `subetha:notify` in the catalog. | D, E2 |
 

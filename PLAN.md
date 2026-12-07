@@ -24,7 +24,7 @@ own documents:
 | Concern | Decision |
 | --- | --- |
 | Runtime | Native ES modules with no build step. Dependencies are pinned and vendored under `vendor/`. |
-| URL state | Fragment Kit **v0.6.0** (from commit `536d063`, until the release is cut), vendored in `vendor/fragment-kit-v0.6.0/` without its optional browser AI engine (`npm run check` verifies the copy). |
+| URL state | Fragment Kit **v0.6.0** (from its main branch at `a2e6178`, until a release has cronly one-time runs and SubEtha `topics:setup`), vendored in `vendor/fragment-kit-v0.6.0/` without its optional browser AI engine (`npm run check` verifies the copy). |
 | Map engine | **Leaflet 1.9.4.** The downtown base map is drawn from GeoJSON on canvas; OpenStreetMap raster tiles cover the rest of the city. MapLibre GL is not used. |
 | Data | **Curated GeoJSON from OpenStreetMap**, built by a script (Overpass), stored in the repo as content-addressed snapshots and refreshed through a reviewed monthly pull request. The browser never calls Overpass. |
 | Geocoding | Chicago address-grid model and OSM corners first; OpenStreetMap Nominatim only when the user explicitly presses Go. |
@@ -407,7 +407,9 @@ used. Snapshots, schemas and refreshes are described in
    posting text, with an outbox and offline reading (C1–C4). See
    [docs/media-and-chat.md](docs/media-and-chat.md).
 9. **Fragment Kit 0.6.0, SubEtha and cronly:** built. The kit is vendored from
-   `536d063` until 0.6.0 is released; sharing maps and pins, unread counts on
-   the map, channels at pins and points, events, reminders and scheduled posts
-   work. Setting a channel's policy from the app waits for SubEtha. See
+   its main branch (`a2e6178`) until a release has what Pedway uses; sharing
+   maps and pins, unread counts on the map, channels at pins and points,
+   events, reminders and scheduled posts (one-time runs on cronly) work.
+   Opening a channel to readers from the app is built and waits for SubEtha
+   and devicebasedauth.org to deploy `topics:setup`. See
    [docs/services-plan.md](docs/services-plan.md).

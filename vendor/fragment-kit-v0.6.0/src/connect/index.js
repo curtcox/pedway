@@ -9,16 +9,24 @@ import { createSubetha } from './subetha.js';
 import { createPush } from './push.js';
 import { createHashbin } from './hashbin.js';
 import { createBalances } from './balance.js';
+import { createPending } from './gated.js';
+import { createNotjustme } from './notjustme.js';
 import { createBudget } from '../ai/budget.js';
 import { createStorage } from '../core/storage.js';
 
-export { validateServicesConfig, servicesDeployment, DBA_FRAME, MANIFEST_DBA_FRAMES, LEGACY_DBA_FRAME, SERVICES, SHARED_HOSTS, isSharedHost } from './config.js';
+export { validateServicesConfig, servicesDeployment, DBA_FRAME, DURABLE_DBA_FRAME, MANIFEST_DBA_FRAMES, LEGACY_DBA_FRAME, SERVICES, SHARED_HOSTS, isSharedHost } from './config.js';
 export { ServiceError } from './errors.js';
-export { createDbaFrame, FRAME_VERSION, FRAME_LIMITS, REQUEST_STATES } from './dba.js';
+export { createDbaFrame, FRAME_VERSION, FRAME_LIMITS, REQUEST_STATES, GATE_STATES } from './dba.js';
+export { PENDING_STATES, PENDING_LIMIT, requestDigest } from './gated.js';
+export { NOTJUSTME_ORIGIN, REQUEST_STATES as NOTJUSTME_STATES } from './notjustme.js';
+export { createP2pmfaHandoffs, P2PMFA_ORIGIN, p2pmfaCID } from './p2pmfa.js';
 export { PUSH_MESSAGES, parseHandover } from './push.js';
 export { createConnectPanel } from './ui/consent.js';
+export { createPendingList } from './ui/pending.js';
 export { createJobsPanel } from './ui/jobs.js';
 export { createMessagesPanel } from './ui/messages.js';
+export { createRequestsPanel } from './ui/requests.js';
+export { createP2pmfaNotice } from './ui/p2pmfa.js';
 
 /** Grants requested from the frame: per-app namespaces, the app's actions, the monthly cap. */
 export function servicesGrants(services) {
@@ -35,6 +43,8 @@ export function servicesGrants(services) {
   }
   // HashBin ignores resources; its grant always covers the whole HashBin account.
   if (services.hashbin) grants.push({ audience: SERVICES.hashbin.audience, actions: services.hashbin.actions.map(a => `hashbin:${a}`), limits: cap('hashbin') });
+  // Always the listed secrets: the vault treats a credential without resources as the person's own device.
+  if (services.notjustme) grants.push({ audience: SERVICES.notjustme.audience, actions: ['notjustme:request'], resources: services.notjustme.secrets.map(id => `secret:${id}`), limits: cap('notjustme') });
   return grants;
 }
 
@@ -42,6 +52,8 @@ export function servicesGrants(services) {
 export const MANIFEST_LIMIT = 8 * 1024;
 /** One composite consent; the issuer monitors the combined cap as well as each site caveat. */
 export function servicesManifest(services, { name, purpose, origin }) {
+  // devicebasedauth.org app manifests name only its own sibling sites; an app that uses notjustme.us connects with plain grants.
+  if (services.notjustme) throw new ServiceError('config', 'Invalid services configuration: devicebasedauth.org app manifests cannot include notjustme.us yet; the app connects with plain grants.');
   // Whole code points only, so a cut never leaves half a surrogate pair; never blank after trimming.
   const clean = (value, fallback, max) => { let out = ''; for (const c of String(value || '').replace(/[\p{Cc}\p{Cf}]/gu, '').trim()) { if (out.length + c.length > max) break; out += c; } return out.trim() || fallback; };
   const manifest = { dba_app: 1, name: clean(name, 'Static web app', 100), origins: [origin],
@@ -65,19 +77,51 @@ export async function createServices({ config, type, href, budget: suppliedBudge
   const manifest = () => servicesManifest(services, { name: config.name, purpose: services.purpose ?? config.description, origin: location?.origin ?? new URL(href ?? deployment.base).origin });
   const frame = createDbaFrame({ frameUrl: services.dba.frame, document, location, attach, timeout: frameTimeout });
   let balances = null;
-  const transport = createTransport({ frame, onBalance: (service, value) => balances?.observe(service, value) });
-  const paid = createPaid({ budget, ...(now ? { now } : {}) });
-  balances = createBalances({ transport, paid, allowed: Object.keys(SERVICES).filter(name => services[name]?.actions.includes('account:read')) });
   const available = !reason;
+  // Calls a gate holds (frame release 1.4) are kept as pending operations: ids and digests only.
+  const pending = available ? createPending({ storage, budget, frame, ...(now ? { now } : {}) }) : null;
+  const transport = createTransport({ frame, pending, onBalance: (service, value) => balances?.observe(service, value) });
+  const paid = createPaid({ budget, pending, ...(now ? { now } : {}) });
+  balances = createBalances({ transport, paid, allowed: Object.keys(SERVICES).filter(name => services[name]?.actions.includes('account:read')) });
   const cronly = available && services.cronly ? createCronly({ transport, paid, config: services.cronly }) : null;
   const subetha = available && services.subetha ? createSubetha({ transport, paid, config: services.subetha, storage }) : null;
   const hashbin = available && services.hashbin ? createHashbin({ transport, paid, config: services.hashbin }) : null;
+  const notjustme = available && services.notjustme ? createNotjustme({ transport, paid, frame, config: services.notjustme, window: document?.defaultView ?? globalThis.window, document }) : null;
   const push = subetha && services.subetha.push ? createPush({ transport, paid, subetha, config: services.subetha, storage, appName: config.name, navigator, Notification, PushManager }) : null;
+  // Each paid operation, the method that resumes it, and how many arguments come before its options.
+  const resumable = {
+    ...(cronly ? { 'cronly.jobs.save': [cronly.jobs.save, 2], 'cronly.jobs.pause': [cronly.jobs.pause, 1], 'cronly.jobs.resume': [cronly.jobs.resume, 1], 'cronly.jobs.remove': [cronly.jobs.remove, 1],
+      'cronly.actions.save': [cronly.actions.save, 2], 'cronly.run': [cronly.run, 2], 'cronly.triggers.create': [cronly.triggers.create, 2], 'cronly.triggers.revoke': [cronly.triggers.revoke, 2] } : {}),
+    ...(subetha ? { 'subetha.send': [subetha.send, 2] } : {}),
+    ...(hashbin ? { 'hashbin.publish': [hashbin.publish, 1], 'hashbin.aliases.create': [hashbin.aliases.create, 2] } : {}),
+  };
+  const plainObject = value => value && typeof value === 'object' && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
+  const pendingApi = pending ? Object.freeze({
+    list: () => pending.list(),
+    get: id => pending.get(id),
+    refresh: () => pending.refresh(),
+    cancel: id => pending.cancel(id),
+    onChange: listener => pending.onChange(listener),
+    /**
+     * From a click: sends a held call once its gate allows it. Pass the original call's arguments again (the document,
+     * message or definition); the kit rebuilds the request and refuses one whose digest differs. Resolves with the
+     * original method's result.
+     */
+    resume(id, ...args) {
+      const item = pending.get(id);
+      if (!item) return Promise.reject(new ServiceError('not_found', 'There is no such waiting request.'));
+      const entry = resumable[item.operation];
+      if (!entry) return Promise.reject(new ServiceError('unavailable', 'This app cannot resume that request.'));
+      const [method, arity] = entry, options = plainObject(args[arity]) ? args[arity] : {};
+      const { confirmedCost: _ignored, ...rest } = options;
+      return method(...Array.from({ length: arity }, (_, i) => args[i]), { ...rest, pending: id });
+    },
+  }) : null;
   let destroyed = false;
   const live = () => { if (destroyed) throw new ServiceError('closed', 'Services are closed.'); };
   const unavailable = () => new ServiceError('unavailable', reason);
   const client = {
-    available, reason, deployment: deployment ? { ...deployment } : null, budget, cronly, subetha, hashbin, push,
+    available, reason, deployment: deployment ? { ...deployment } : null, budget, cronly, subetha, hashbin, notjustme, push, pending: pendingApi,
     /** What the consent dialog shows before anything is sent. */
     describe() {
       const destinations = [];
@@ -87,7 +131,10 @@ export async function createServices({ config, type, href, budget: suppliedBudge
         names: services.subetha.wholeAccount ? (services.subetha.actions.includes('account:read') ? 'every topic your subetha account can reach, and the account balance' : 'every topic on your subetha account') : services.subetha.namespaces.map(ns => `topics @you/${ns}_…`).join(', ') });
       if (services.hashbin) destinations.push({ service: 'hashbin', origin: SERVICES.hashbin.origin, namespaces: [], actions: [...services.hashbin.actions],
         names: 'your whole HashBin account (HashBin access cannot be limited to names)' + (services.hashbin.actions.includes('account:read') ? ', and the account balance' : '') });
-      return { available, reason, manifest: available ? manifest() : null, via: new URL(services.dba.frame).origin, destinations, budget: { ...services.budget }, sharedOrigin: Boolean(deployment?.shared), push: push ? services.subetha.push.notification : null,
+      if (services.notjustme) destinations.push({ service: 'notjustme', origin: SERVICES.notjustme.origin, namespaces: [], actions: ['request'],
+        names: `drills on ${services.notjustme.secrets.length === 1 ? 'one secret' : `${services.notjustme.secrets.length} secrets`} (${services.notjustme.secrets.join(', ')}), and nothing else on your account; approving and revealing stay on notjustme.us` });
+      // Plain grants (no app manifest) when notjustme.us is included: devicebasedauth.org then monitors no combined budget.
+      return { available, reason, manifest: available && !services.notjustme ? manifest() : null, combinedBudget: !services.notjustme, via: new URL(services.dba.frame).origin, destinations, budget: { ...services.budget }, sharedOrigin: Boolean(deployment?.shared), push: push ? services.subetha.push.notification : null,
         balances: Object.keys(SERVICES).filter(name => services[name]?.actions.includes('account:read')) };
     },
     async status() {
@@ -101,7 +148,7 @@ export async function createServices({ config, type, href, budget: suppliedBudge
       if (!available) throw unavailable();
       if (consented !== true) throw new ServiceError('consent', 'Review where requests go and allow them first.');
       // Explicit old frame URLs keep their original protocol; never silently try another route.
-      if (services.dba.frame === LEGACY_DBA_FRAME) return frame.connect(servicesGrants(services), config.name);
+      if (services.dba.frame === LEGACY_DBA_FRAME || services.notjustme) return frame.connect(servicesGrants(services), config.name);
       return frame.connectManifest(manifest());
     },
     /** Last balance each site reported on an ordinary reply; free, may be stale or absent. */
@@ -118,7 +165,7 @@ export async function createServices({ config, type, href, budget: suppliedBudge
       if (typeof operation === 'string' && operation.startsWith('hashbin.') && hashbin) return hashbin.quote(operation, ...args);
       return Promise.reject(new ServiceError('invalid', 'Unknown or disabled paid operation.'));
     },
-    destroy() { destroyed = true; frame.destroy(); },
+    destroy() { destroyed = true; pending?.destroy(); frame.destroy(); },
   };
   return Object.freeze(client);
 }

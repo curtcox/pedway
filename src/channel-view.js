@@ -318,7 +318,7 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
         private: mine ? 'Your posts here are not public yet.' : `${at(handle)}’s posts here are not public.`,
         error: `${at(handle)}: ${result.message}` }[result.status];
       notes.append(element('li', text));
-      if (mine && result.status === 'private') showSetup(result.topic);
+      if (mine && result.status === 'private') void showSetup(result.topic);
     });
     render();
     if (!live.length) { state.textContent = ''; return; }
@@ -447,7 +447,17 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
   }
   connect.onclick = () => linkAccount();
 
-  function showSetup(topic) {
+  /** Opens one of this viewer's topics to readers where Pedway may (topics:setup); false otherwise or when SubEtha refused. */
+  async function openTopic(topic) {
+    if (!services?.canOpenTopics) return false;
+    try { return await services.openTopic(topic); } catch { return false; }
+  }
+  async function showSetup(topic) {
+    if (await openTopic(topic)) {
+      setup.replaceChildren(element('p', `Opened ${topic} to everyone: people who follow you see your posts here now. SubEtha keeps them 30 days; your account pays when they are read, at most 10¢ a day and $1 a month.`, { id: 'channel-opened' }));
+      setup.hidden = false;
+      return;
+    }
     setup.replaceChildren(...setupView(topic));
     setup.querySelector('.channel-setup-copy').id = 'channel-setup-copy';
     setup.hidden = false;
@@ -553,7 +563,8 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
           setProfileSent({ message: entry.body.message, at: Date.now() });
           onSentProfile(entry.handle, { ...answer, topic: entry.topic, content_type: 'application/json', message: entry.body.message });
           const check = await pollTopic(entry.topic, { since: answer.id }).catch(() => null);
-          onProfile({ state: check?.status === 'private' ? 'private' : 'sent' });
+          const opened = check?.status === 'private' && await openTopic(entry.topic);
+          onProfile({ state: check?.status === 'private' && !opened ? 'private' : 'sent' });
           continue;
         }
         if (outcome === 'sent') {
@@ -568,7 +579,7 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
             sendState.textContent = 'Posted.';
             // A topic is private until its owner opens it up in SubEtha's console.
             const check = await pollTopic(entry.topic, { since: answer.id }).catch(() => null);
-            if (check?.status === 'private') showSetup(entry.topic);
+            if (check?.status === 'private') await showSetup(entry.topic);
           }
           continue;
         }

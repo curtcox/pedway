@@ -12,10 +12,20 @@ export const DEPLOYMENTS = Object.freeze({
   'http://127.0.0.1:8000/': { dba: true }, 'http://localhost:8000/': { dba: true },
   'http://127.0.0.1:8001/': { dba: true }, 'http://localhost:8001/': { dba: true },
 });
+/**
+ * Whether Pedway asks devicebasedauth.org for SubEtha's topics:setup, so it can open its own
+ * channels to readers (setPolicy) without the console step. Off until devicebasedauth.org's
+ * catalog and SubEtha both offer it (docs/services-plan.md, C8): asking for an action the
+ * catalog lacks would stop connecting. A browser opts in with localStorage
+ * 'pedway.topic-setup' = 'yes'; the tests do.
+ */
+export const TOPIC_SETUP = (() => { try { return globalThis.localStorage?.getItem('pedway.topic-setup') === 'yes'; } catch { return false; } })();
+/** What a public channel's policy is: anyone reads it for 30 days; reading costs its owner at most 10¢ a day and $1 a month. */
+export const PUBLIC_TOPIC = Object.freeze({ publicRead: true, retentionSeconds: 30 * 86400, dailyCap: 0.1, monthlyCap: 1 });
 /** config.services for Fragment Kit (src/config.js). */
 export const SERVICES_CONFIG = Object.freeze({
   dba: { frame: DBA_FRAME },
-  subetha: { routes: ['dba'], namespaces: ['pedway'], actions: ['publish', 'subscribe', 'notify'], push: { notification: 'text' }, budget: { month: 1 } },
+  subetha: { routes: ['dba'], namespaces: ['pedway'], actions: ['publish', 'subscribe', 'notify', ...(TOPIC_SETUP ? ['topics:setup'] : [])], push: { notification: 'text' }, budget: { month: 1 } },
   cronly: { routes: ['dba'], namespaces: ['pedway'], actions: ['read', 'run', 'change'], budget: { month: 1 } },
   deployments: DEPLOYMENTS,
   budget: { day: 0.25, month: 2 },
@@ -99,6 +109,17 @@ export async function openServices({ config, type, storage = globalThis.localSto
         throw new ServiceError('price', `This post would cost $${quote.cost.toFixed(4)}, more than Pedway sends without asking.`);
       }
       return kit.subetha.send(name, value, { confirmedCost: quote.cost });
+    },
+    /** Whether Pedway may open its topics to readers itself (topics:setup was asked for). */
+    get canOpenTopics() { return Boolean(kit.subetha?.setPolicy) && config.services.subetha?.actions?.includes('topics:setup'); },
+    /**
+     * Opens one of this account's channel or profile topics to everyone (PUBLIC_TOPIC), free.
+     * Resolves false where Pedway may not; throws what SubEtha said when it refused.
+     */
+    async openTopic(topic) {
+      if (!this.canOpenTopics) return false;
+      const policy = await kit.subetha.setPolicy(serviceName(topic), PUBLIC_TOPIC);
+      return policy.publicRead === true;
     },
   };
 }

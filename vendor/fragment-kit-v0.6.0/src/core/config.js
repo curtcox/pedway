@@ -20,7 +20,7 @@ export function createConfig(input, { document = globalThis.document } = {}) {
   }
   const maxBytes = input.maxBytes ?? MAX_BYTES;
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new Error('Invalid maxBytes.');
-  return Object.freeze({ ...input, ai: validateAiConfig(input.ai), canonicalOrigin, recoveryOrigin, maxBytes,
+  return Object.freeze({ ...input, ai: validateAiConfig(input.ai), p2pmfa: validateP2pmfaConfig(input.p2pmfa), canonicalOrigin, recoveryOrigin, maxBytes,
     hashbinClientId: input.hashbinClientId ?? document?.querySelector('meta[name="hashbin-client-id"]')?.content ?? '',
     docs: safeURL(input.docs, canonicalOrigin).href, gallery: safeURL(input.gallery, canonicalOrigin).href,
     storagePrefix: input.storagePrefix.replace(/:$/, ''),
@@ -37,6 +37,17 @@ export function isAppURL(input, config) {
     const expected = new URL(base);
     return url.origin === expected.origin && [expected.pathname, expected.pathname + 'index.html'].includes(url.pathname);
   });
+}
+
+/**
+ * `p2pmfa: { check, signedLinks }`: links out to app.p2pmfa.org from a click. No requests, no consent, no keys.
+ * Undefined means off.
+ */
+export function validateP2pmfaConfig(p2pmfa) {
+  if (p2pmfa === undefined) return undefined;
+  if (!p2pmfa || typeof p2pmfa !== 'object' || Array.isArray(p2pmfa) || Object.keys(p2pmfa).some(k => !['check', 'signedLinks'].includes(k))) throw new Error('Invalid P2PMFA configuration field.');
+  for (const key of ['check', 'signedLinks']) if (p2pmfa[key] !== undefined && typeof p2pmfa[key] !== 'boolean') throw new Error(`P2PMFA ${key} must be boolean.`);
+  return Object.freeze({ check: p2pmfa.check === true, signedLinks: p2pmfa.signedLinks === true });
 }
 
 /** Validate AI configuration without loading the opt-in AI entry point. */

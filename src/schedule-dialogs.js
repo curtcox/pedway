@@ -133,11 +133,15 @@ export function createScheduledPanel({ scheduler, push = null, confirm = cost =>
 
   const when = job => job.meta?.repeat ? repeatText(job.meta.repeat)
     : job.meta?.at ? `On ${new Date(job.meta.at).toLocaleString('en-US', { timeZone: 'America/Chicago', dateStyle: 'medium', timeStyle: 'short' })}`
-      : `On the schedule ${job.cron ?? 'unknown'}`;
+      : job.cron ? `On the schedule ${job.cron}` : 'Once';
+  // A one-time run cronly did not send, in words; nothing for one that waits or went.
+  const ONCE_STATES = { refused: 'cronly refused to send it (a changed job, funds or limits): cancel it and schedule it again.',
+    needs_attention: 'cronly could not tell whether it was sent: check before you schedule it again.', cancelled: 'Cancelled.' };
   function row(job) {
     const li = element('li', null, { className: 'scheduled-item', 'data-job': job.name });
     const label = job.meta?.label || job.name;
     li.append(element('strong', `${job.kind === 'reminder' ? 'Reminder' : 'Post'}: ${label}`), element('p', `${when(job)}${job.enabled ? '' : ' (paused)'}`, { className: 'media-hint' }));
+    if (ONCE_STATES[job.once?.state]) li.append(element('p', ONCE_STATES[job.once.state], { className: 'scheduled-once-state' }));
     const actions = element('div', null, { className: 'media-actions' });
     const act = (text, name, run, after) => {
       const button = element('button', text, { type: 'button', className: name, 'aria-label': `${text}: ${label}` });
@@ -149,8 +153,11 @@ export function createScheduledPanel({ scheduler, push = null, confirm = cost =>
       actions.append(button);
     };
     act('Run now', 'scheduled-run', () => scheduler.runNow(job.name, { confirm }), `${label} runs now.`);
-    if (job.enabled) act('Pause', 'scheduled-pause', () => scheduler.pause(job.name, { confirm }), `${label} is paused.`);
-    else act('Resume', 'scheduled-resume', () => scheduler.resume(job.name, { confirm }), `${label} is on again.`);
+    // Pausing a job with one run would make cronly refuse that run, so only the others pause.
+    if (!job.meta?.onceId) {
+      if (job.enabled) act('Pause', 'scheduled-pause', () => scheduler.pause(job.name, { confirm }), `${label} is paused.`);
+      else act('Resume', 'scheduled-resume', () => scheduler.resume(job.name, { confirm }), `${label} is on again.`);
+    }
     act('Cancel', 'scheduled-cancel', () => scheduler.cancel(job.name, { confirm }), `${label} is cancelled.`);
     li.append(actions);
     return li;

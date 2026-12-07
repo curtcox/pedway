@@ -1,14 +1,18 @@
 import { ServiceError } from './errors.js';
 
 export const DBA_FRAME = 'https://devicebasedauth.org/frame/v1.2/';
+/** Release 1.4: 1.2 plus durable gate requests (DBA B20 FK1). Opt-in until DBA deploys it; then it becomes the default. */
+export const DURABLE_DBA_FRAME = 'https://devicebasedauth.org/frame/v1.4/';
 /** Immutable frame releases with composite manifests (same protocol; 1.2 knows more shared hosts). */
-export const MANIFEST_DBA_FRAMES = Object.freeze(['https://devicebasedauth.org/frame/v1.1/', DBA_FRAME]);
+export const MANIFEST_DBA_FRAMES = Object.freeze(['https://devicebasedauth.org/frame/v1.1/', DBA_FRAME, DURABLE_DBA_FRAME]);
 export const LEGACY_DBA_FRAME = 'https://devicebasedauth.org/frame/v1/';
 /** Exact service origins and DBA audiences. The frame enforces the same list. */
 export const SERVICES = Object.freeze({
   cronly: Object.freeze({ origin: 'https://cronly.org', audience: 'cronly.org', actions: Object.freeze(['read', 'run', 'change', 'account:read']) }),
-  subetha: Object.freeze({ origin: 'https://subetha.us', audience: 'subetha.us', actions: Object.freeze(['publish', 'subscribe', 'notify', 'account:read']) }),
+  subetha: Object.freeze({ origin: 'https://subetha.us', audience: 'subetha.us', actions: Object.freeze(['publish', 'subscribe', 'notify', 'account:read', 'topics:setup']) }),
   hashbin: Object.freeze({ origin: 'https://hashbin.org', audience: 'hashbin.org', actions: Object.freeze(['content:write', 'aliases:read', 'aliases:write', 'aliases:purchase', 'account:read']) }),
+  // The vault. A kit app may only ask to use a secret; approving and managing stay on notjustme.us (device-signed statements).
+  notjustme: Object.freeze({ origin: 'https://notjustme.us', audience: 'notjustme.us', actions: Object.freeze(['request']) }),
 });
 export const NAMESPACE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
@@ -90,14 +94,35 @@ function hashbin(value, combined) {
   return result;
 }
 
+/**
+ * notjustme.us: `request` only, on the secrets the app lists. The grant always names them (`secret:<id>`), because
+ * the vault treats an unscoped credential as the person's own device (its STATUS K3). Revealing into the app (N1)
+ * waits for the vault's requester frame.
+ */
+function notjustme(value, combined) {
+  only(value, ['routes', 'actions', 'secrets', 'reveal', 'budget'], 'notjustme');
+  if (!Array.isArray(value.routes) || value.routes.length !== 1 || value.routes[0] !== 'dba') fail('notjustme.routes must be ["dba"]; no other route exists in this version');
+  if (!Array.isArray(value.actions) || value.actions.length !== 1 || value.actions[0] !== 'request') fail('notjustme.actions must be ["request"]; approving and managing happen on notjustme.us');
+  if (value.reveal !== undefined && value.reveal !== false) fail('notjustme.reveal is not available yet: it needs the notjustme.us requester frame');
+  const secrets = value.secrets;
+  if (!Array.isArray(secrets) || !secrets.length || secrets.length > 8 || new Set(secrets).size !== secrets.length || secrets.some(id => typeof id !== 'string' || !/^sec_[0-9a-f]{20}$/.test(id))) fail('notjustme.secrets must list 1–8 distinct secret ids (sec_ and 20 hex digits)');
+  const result = { routes: ['dba'], wholeAccount: false, actions: ['request'], secrets: [...secrets], reveal: false };
+  if (value.budget !== undefined) {
+    only(value.budget, ['month'], 'notjustme.budget');
+    if (!microBudget(value.budget.month) || value.budget.month > combined.month) fail('notjustme.budget.month must be 0–services.budget.month USD with at most six decimals');
+    result.budget = { month: value.budget.month };
+  }
+  return result;
+}
+
 /** Validate `config.services`. Invalid configuration throws; undefined means services are off. */
 export function validateServicesConfig(services, { slug } = {}) {
   if (services === undefined) return undefined;
-  only(services, ['dba', 'cronly', 'subetha', 'hashbin', 'deployments', 'budget', 'purpose'], 'services');
+  only(services, ['dba', 'cronly', 'subetha', 'hashbin', 'notjustme', 'deployments', 'budget', 'purpose'], 'services');
   only(services.dba, ['frame'], 'services.dba');
   const frame = base(services.dba.frame, 'services.dba.frame');
   if (frame.protocol === 'https:' && ![...MANIFEST_DBA_FRAMES, LEGACY_DBA_FRAME].includes(frame.href)) fail(`services.dba.frame must be exactly ${DBA_FRAME}`);
-  if (!services.cronly && !services.subetha && !services.hashbin) fail('enable cronly, subetha or hashbin');
+  if (!services.cronly && !services.subetha && !services.hashbin && !services.notjustme) fail('enable cronly, subetha, hashbin or notjustme');
   only(services.deployments, Object.keys(services.deployments ?? {}), 'services.deployments');
   const deployments = {};
   for (const [href, value] of Object.entries(services.deployments)) {
@@ -114,6 +139,7 @@ export function validateServicesConfig(services, { slug } = {}) {
   const result = { ...(services.purpose ? { purpose: services.purpose } : {}), dba: { frame: frame.href }, deployments, budget: { day: services.budget.day, month: services.budget.month } };
   for (const name of ['cronly', 'subetha']) if (services[name] !== undefined) result[name] = service(name, services[name], slug, result.budget);
   if (services.hashbin !== undefined) result.hashbin = hashbin(services.hashbin, result.budget);
+  if (services.notjustme !== undefined) result.notjustme = notjustme(services.notjustme, result.budget);
   return deepFreeze(result);
 }
 function deepFreeze(value) { for (const item of Object.values(value)) if (item && typeof item === 'object') deepFreeze(item); return Object.freeze(value); }

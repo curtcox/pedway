@@ -6,9 +6,11 @@ const money = value => Number.isSafeInteger(value) && value >= 0;
  * Fake cronly.org main (J8 money replies, job-scoped DBA grants, documented run `result`):
  * the routes and shapes src/connect/cronly.js uses. Test fixture only.
  */
-export function createFakeCronly({ prices = { change: 1000, run: 2000, read: 0 }, output = 'ok', balance = 5_000_000 } = {}) {
-  const jobs = new Map(), actions = new Map(), runs = [], triggers = new Map(), idempotent = new Map();
-  const state = { jobs, actions, runs, triggers, requests: [], output, linked: true, balance };
+export function createFakeCronly({ prices = { change: 1000, run: 2000, read: 0, once: 100 }, output = 'ok', balance = 5_000_000 } = {}) {
+  const jobs = new Map(), actions = new Map(), runs = [], triggers = new Map(), idempotent = new Map(), once = new Map();
+  const state = { jobs, actions, runs, triggers, once, requests: [], output, linked: true, balance };
+  // cronly docs/one-shot-runs.md: the definition a one-time run was reviewed against; editing the job changes it.
+  const definitionHash = name => `def_${name}_${JSON.stringify(jobs.get(name)).length}`;
   let sequence = 0;
   // Every JSON reply carries the money fields and headers (src/index.js on main).
   const reply = (value, status = 200, cost = 0) => json({ ...value, cost_microdollars: cost, balance_microdollars: state.balance }, status, { 'x-cost-microdollars': String(cost), 'x-balance-microdollars': String(state.balance) });
@@ -75,6 +77,38 @@ export function createFakeCronly({ prices = { change: 1000, run: 2000, read: 0 }
         const run = { id, job: name, status: 'success', trigger: 'manual', created_at: now, scheduled_at: new Date(now).toISOString(), finished_at: now + 5, cost_microdollars: prices.run, http_status: 200, reason: null, error: null, duration_ms: 5, response_excerpt: state.output, content_type: 'text/plain' };
         runs.unshift(run); if (idem) idempotent.set(`run:${name}:${idem}`, id);
         return reply({ run: { id, job: name, status: 'queued', reserved_microdollars: prices.run, created_at: now, trigger: 'manual' }, reserved_microdollars: prices.run });
+      }
+      if (parts[3] === 'once') {
+        const list = once.get(name) ?? new Map(); once.set(name, list);
+        const row = value => Object.fromEntries(Object.entries(value).filter(([k]) => ['id', 'at', 'state', 'run_id', 'created_at', 'finished_at', 'reason', 'execution_limit_microdollars', 'definition_hash'].includes(k)));
+        if (parts.length === 4 && request.method === 'GET') { if (!need('read', resource)) return error(403, 'forbidden'); return reply({ items: [...list.values()].map(row) }); }
+        if (parts.length === 5 && request.method === 'GET') { if (!need('read', resource)) return error(403, 'forbidden'); return list.has(parts[4]) ? reply({ once: row(list.get(parts[4])) }) : error(404, 'not_found'); }
+        if (parts.length === 4 && request.method === 'POST') {
+          if (!need('run', resource)) return error(403, 'forbidden'); if (!jobs.has(name)) return error(404, 'not_found');
+          const body = await request.json();
+          if (Object.keys(body).some(k => !['at', 'input', 'definition_hash', 'execution_limit_microdollars'].includes(k))) return error(400, 'invalid_once');
+          const at = Date.parse(body.at);
+          if (typeof body.at !== 'string' || !/Z$/.test(body.at) || !(at > Date.now()) || at > Date.now() + 30 * 86400e3) return error(400, 'invalid_once_time');
+          if (dry) return reply({ quote_microdollars: prices.once, execution_quote_microdollars: prices.run, definition_hash: definitionHash(name) });
+          if (!idem) return error(400, 'idempotency_required');
+          const id = `once${idem.replace(/[^A-Za-z0-9]/g, '')}`.padEnd(16, '0').slice(0, 64);
+          if (list.has(id)) return reply({ once: row(list.get(id)) });
+          if (body.definition_hash !== definitionHash(name) || !(body.execution_limit_microdollars >= prices.run)) return error(409, 'quote_changed');
+          if (state.balance < prices.once) return error(402, 'insufficient_balance', { needed_microdollars: prices.once, required_microdollars: prices.once, deposit_url: 'https://cronly.org/app.html#account' });
+          state.balance -= prices.once;
+          const value = { id, at: new Date(at).toISOString(), state: 'scheduled', created_at: Date.now(), input: body.input ?? {}, execution_limit_microdollars: body.execution_limit_microdollars, definition_hash: body.definition_hash };
+          list.set(id, value);
+          return reply({ once: row(value), execution_quote_microdollars: prices.run }, 200, prices.once);
+        }
+        if (parts.length === 5 && request.method === 'DELETE') {
+          if (!need('run', resource)) return error(403, 'forbidden');
+          const value = list.get(parts[4]); if (!value) return error(404, 'not_found');
+          if (!['scheduled', 'cancelled'].includes(value.state)) return error(409, 'already_dispatched');
+          const price = value.state === 'cancelled' ? 0 : prices.once;
+          if (dry) return reply({ quote_microdollars: price });
+          if (value.state === 'scheduled') { state.balance -= price; Object.assign(value, { state: 'cancelled', finished_at: Date.now() }); }
+          return reply({ once: row(value) }, 200, price);
+        }
       }
       if (parts[3] === 'triggers') {
         if (!jobs.has(name)) return error(404, 'not_found');

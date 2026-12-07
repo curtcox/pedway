@@ -1,6 +1,8 @@
 import { ServiceError } from './errors.js';
 import { SERVICES } from './config.js';
 import { readResponse } from '../core/bytes.js';
+import { requestDigest, heldError } from './gated.js';
+import { FRAME_LIMITS } from './dba.js';
 
 export const RESPONSE_LIMIT = 4 * 1024 * 1024;
 export const LINE_LIMIT = 64 * 1024;
@@ -8,7 +10,7 @@ export const LINE_LIMIT = 64 * 1024;
 export const LINK_PAGES = Object.freeze({ cronly: 'https://cronly.org/app.html#account', subetha: 'https://subetha.us/console/#tab=devices', hashbin: 'https://hashbin.org/account#dba' });
 export const DEPOSIT_PAGES = Object.freeze({ cronly: 'https://cronly.org/app.html#account', subetha: 'https://subetha.us/console/#tab=billing', hashbin: 'https://hashbin.org/deposit.html' });
 const HEADERS = ['Accept', 'Content-Type', 'Idempotency-Key', 'If-None-Match', 'Last-Event-ID', 'X-Dry-Run'];
-const LABELS = { cronly: 'cronly', subetha: 'subetha', hashbin: 'HashBin' };
+const LABELS = { cronly: 'cronly', subetha: 'subetha', hashbin: 'HashBin', notjustme: 'notjustme.us' };
 const STATUS_CODES = { 401: 'unauthorized', 402: 'payment_required', 403: 'forbidden', 404: 'not_found', 409: 'conflict', 413: 'too_large', 429: 'rate_limited', 503: 'unavailable' };
 const MESSAGES = {
   unauthorized: 'was not authorized. Connect again.', payment_required: 'needs more account balance.', forbidden: 'refused this request for this app.',
@@ -69,8 +71,36 @@ export function httpError(service, status, json, headers) {
   return error;
 }
 
-export function createTransport({ frame, timeout = 30000, onBalance = () => {} }) {
-  async function send({ service, method = 'GET', path, query, body, raw, contentType, headers = {}, signal, stream = false, maxBytes = RESPONSE_LIMIT }) {
+export function createTransport({ frame, timeout = 30000, onBalance = () => {}, pending = null }) {
+  /**
+   * `paid` is the call's reservation. A gate that holds the request (frame release 1.4) turns into a pending operation;
+   * a reservation from `paid.reserve(..., {pending})` resumes that operation instead of sending a new request.
+   */
+  async function sendRequest(request, { service, paid, stream }) {
+    if (paid?.resuming) {
+      if (await requestDigest(request.method, request.url, request.body, request.headers['Content-Type']) !== paid.digest) {
+        paid.release();
+        throw new ServiceError('digest_mismatch', 'That is not the request that is waiting for approval. Resume it with the same document and options.', { service });
+      }
+      let response;
+      try { response = await frame.resume({ gateRequest: paid.gateRequest, ...request }); }
+      catch (error) { paid.failed(error); throw error; }
+      paid.sent();
+      return response;
+    }
+    // A durable request only where a hold can be kept: a paid, buffered call, with room in the frame's 8 per origin.
+    const durable = Boolean(paid && pending && !stream && frame.durable && pending.openCount() < FRAME_LIMITS.gateRequests);
+    try { return await frame.request({ ...request, stream, durable }); }
+    catch (error) {
+      if (!(error instanceof ServiceError) || error.code !== 'gate_pending' || !error.gate || !paid || !pending || stream) throw error;
+      const digest = await requestDigest(request.method, request.url, request.body, request.headers['Content-Type']);
+      let id;
+      try { id = pending.hold({ service, operation: paid.operation, args: paid.args, confirmed: paid.confirmed, key: paid.key, budgetId: paid.budgetId, digest, gate: error.gate }); }
+      catch (failure) { frame.cancelGate(error.gate.gateRequest).catch(() => {}); paid.settle(0); throw failure; }
+      throw heldError(id);
+    }
+  }
+  async function send({ service, method = 'GET', path, query, body, raw, contentType, headers = {}, signal, stream = false, maxBytes = RESPONSE_LIMIT, paid }) {
     const info = SERVICES[service];
     if (!info || typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//')) throw new ServiceError('config', 'Invalid service request.');
     const url = new URL(path, info.origin);
@@ -90,7 +120,7 @@ export function createTransport({ frame, timeout = 30000, onBalance = () => {} }
     }
     const signals = [signal, stream ? null : AbortSignal.timeout(timeout)].filter(Boolean);
     const combined = signals.length ? AbortSignal.any(signals) : undefined;
-    const response = await frame.request({ method, url: url.href, headers: outgoing, body: text, stream, signal: combined });
+    const response = await sendRequest({ method, url: url.href, headers: outgoing, body: text, signal: combined }, { service, paid, stream });
     if (stream && response.ok) return response;
     let bytes;
     try { bytes = await readResponse(response, response.ok ? maxBytes : LINE_LIMIT); }

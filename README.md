@@ -76,7 +76,8 @@ node scripts/grid-survey.mjs "State Street"   # street crossings for calibrating
 ```
 
 Vendored dependencies are pinned in `vendor/`, each with its provenance: Fragment
-Kit v0.6.0 (vendored from commit `536d063` until the release is cut, without its
+Kit v0.6.0 (vendored from its main branch at `a2e6178` until a release has what
+Pedway uses, without its
 optional browser AI engine), Leaflet 1.9.4, marked 18.1.2
 and DOMPurify 3.4.17. `protomaps-leaflet` is a dev dependency used only by
 `pmtiles-survey-draw.mjs`.

@@ -1,5 +1,53 @@
 # Changelog
 
+## Unreleased (planned 0.7.0)
+
+Slice C (`todo/p2pmfa_notjustme_plan.md`). These commits come after the prepared 0.6.0, which
+should be cut from `536d063`, the last commit before them.
+
+- Services: cronly one-time runs (`cronly.once.schedule|list|get|cancel`), live on cronly since
+  2026-12-06. The quote carries `executionCost`; scheduling sends the quote's definition hash and
+  execution limit with an idempotency key. The fake cronly serves them.
+- Services: subetha `topics:setup` (`subetha.policy(name)`, `subetha.setPolicy(name, fields)`) lets an
+  app create its topics and set public reading, retention, caps and rate limits without a console
+  step. Needs subetha branch `claude/dba-topic-policy` deployed and `subetha:topics:setup` in
+  devicebasedauth.org's catalog; neither is live yet. The fake subetha serves it.
+
+- Services: approving on devicebasedauth.org no longer reads as "Connection was declined" in
+  Firefox. The frame's own `hide` closed the kit dialog, and Firefox delivered the queued
+  `close` event before the frame's `connected`; only a close the person makes now declines.
+- Services: the devicebasedauth.org frame is embedded with `referrerpolicy="origin"` instead of
+  `no-referrer`. Firefox 157 masked `location.ancestorOrigins` to `"null"` under `no-referrer`,
+  and the frame refuses that, so services could not connect in Firefox.
+- Services: paid calls a devicebasedauth.org gate holds (a P2PMFA circle or a vault procedure)
+  become pending operations with frame release 1.4 (DBA B20 FK1: `durable: true` requests,
+  `pending`, `gate_status`, `resume`, `cancel_gate`; at most 8 per origin, then calls wait as
+  before). Pending states are `waiting`, `ready`, `done`, `denied`, `expired`, `cancelled` and
+  `uncertain` (the draft's `vetoed` and the frame state `used` are gone); a resume the gate
+  has not allowed fails `gate_pending` and stays open (`gate_not_ready` is gone).
+  `services.dba.frame` may be `DURABLE_DBA_FRAME` (`/frame/v1.4/`), opt-in until DBA deploys it;
+  the default stays `/frame/v1.2/`. `services.pending` lists,
+  refreshes, resumes (from a click, with the original arguments, checked against a stored
+  digest, sent once with the original idempotency key) and cancels them. Only ids and digests
+  are stored; the confirmed price stays reserved until it is sent or released. Older frames
+  behave as before. The connect panel shows "Waiting for approval".
+- Services: `services.notjustme` (actions `['request']` only; `reveal` refused; `secrets`, 1–8 ids,
+  required: the DBA grant always names them as `secret:<id>` resources). Apps open
+  drills under a secret's procedure (nothing is released; the kit sends only the public half of
+  a fresh P-256 key), get, list, cancel and watch requests, and open notjustme.us to approve.
+  Such apps connect with plain DBA grants (manifests name only DBA's sibling sites), so DBA
+  keeps no combined monthly limit for them; the consent dialog says so. New
+  `createRequestsPanel`. Tested against a fake vault only; live use needs notjustme.us K1–K3.
+- URL state reads P2PMFA signed links, `#<CID>~P2PMFA-LINK1.<token>` and
+  `#v1.<payload>~P2PMFA-LINK1.<token>`: `parse` adds `signature: {scheme, token}`; a malformed
+  token after those forms fails visibly; `~` elsewhere stays text. Nothing writes signed links
+  yet (`build`/`link` with `signature` throw). Readers before this version misread such links.
+- P2PMFA handoffs: `config.p2pmfa: {check, signedLinks}` and `createP2pmfaHandoffs` open
+  `https://app.p2pmfa.org` routes (`#/check`, `#/verify-link`, `#/sign-link`) from a click with
+  only a CID and a token; `createP2pmfaNotice` shows a signed link's notice and the buttons. The
+  kit verifies nothing. `#/check` exists in P2PMFA (FK1, not deployed); the link routes need FK2.
+- Budget ledger: `reserve(cost, {id:true})` and `adjust(id, cost)`; ledgers without ids load.
+
 ## 0.6.0 — unreleased
 
 - Services follow devicebasedauth.org frame release 1.2 (`/frame/v1.2/`, now the default;

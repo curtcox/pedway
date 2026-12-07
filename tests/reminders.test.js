@@ -60,18 +60,25 @@ test('the action posts one fixed message with the job’s own proof; jobs keep C
 });
 
 // A stand-in for the kit's cronly client: every paid call needs the quoted cost.
-function fakeCronly({ price = 0.001, runs = {} } = {}) {
-  const calls = [], jobs = new Map(), quoted = new Map();
+function fakeCronly({ price = 0.001, runs = {}, once = false, execution = 0.002 } = {}) {
+  const calls = [], jobs = new Map(), quoted = new Map(), runsOnce = new Map();
   const paid = operation => async (...args) => {
     const options = args.pop();
     assert.equal(options.confirmedCost, quoted.get(operation), `${operation} is confirmed at its quote`);
     calls.push([operation, ...args]);
     if (operation === 'cronly.jobs.save') jobs.set(args[0], args[1]);
     if (operation === 'cronly.jobs.remove') jobs.delete(args[0]);
+    if (operation === 'cronly.once.schedule') { const id = `once${String(runsOnce.size).padStart(12, '0')}`; runsOnce.set(id, { id, at: args[1].at, state: 'scheduled' }); return runsOnce.get(id); }
+    if (operation === 'cronly.once.cancel') {
+      const run = runsOnce.get(args[1]);
+      if (run.state === 'dispatched') throw Object.assign(new Error('already_dispatched'), { code: 'conflict' });
+      run.state = 'cancelled'; return run;
+    }
     return {};
   };
-  return { calls, jobs, client: {
-    async quote(operation) { quoted.set(operation, price); return { cost: price }; },
+  return { calls, jobs, runsOnce, client: {
+    async quote(operation) { quoted.set(operation, price); return { cost: price, ...(operation === 'cronly.once.schedule' ? { executionCost: execution } : {}) }; },
+    ...(once ? { once: { schedule: paid('cronly.once.schedule'), cancel: paid('cronly.once.cancel'), async get(name, id) { return runsOnce.get(id); } } } : {}),
     actions: { save: paid('cronly.actions.save') },
     jobs: { save: paid('cronly.jobs.save'), remove: paid('cronly.jobs.remove'), pause: paid('cronly.jobs.pause'), resume: paid('cronly.jobs.resume'),
       async list() { return [...jobs].map(([name, value]) => ({ name, cron: value.cron, enabled: true, runtime: null })).concat([{ name: 'other', cron: '* * * * *' }]); } },
@@ -81,7 +88,7 @@ function fakeCronly({ price = 0.001, runs = {} } = {}) {
 }
 const memory = () => { const values = new Map(); return { getItem: key => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) }; };
 
-test('the scheduler saves an action and a job, lists them with their labels, and tidies one-time jobs that ran', async () => {
+test('without one-time runs, the scheduler saves an action and a yearly job, lists them with their labels, and tidies one-time jobs that ran', async () => {
   const fake = fakeCronly({ runs: { 'r-m1': [{ status: 'success' }] } });
   let time = DUE - 86400e3;
   const scheduler = createScheduler({ services: { available: true, cronly: fake.client }, storage: memory(), now: () => time });
@@ -97,6 +104,59 @@ test('the scheduler saves an action and a job, lists them with their labels, and
   assert.equal(await scheduler.tidy(), 1);
   assert.deepEqual([...fake.jobs.keys()], ['p-m2']);
   assert.deepEqual(Object.keys(scheduler.remembered()), ['p-m2']);
+});
+
+test('a one-time reminder within 30 days is a job with no schedule and one cronly one-time run', async () => {
+  const fake = fakeCronly({ once: true, runs: { 'r-m1': [{ status: 'success' }] } });
+  let time = DUE - 86400e3;
+  const scheduler = createScheduler({ services: { available: true, cronly: fake.client }, storage: memory(), now: () => time });
+  const content = reminderContent({ text: 'Lunch', due: DUE });
+  await scheduler.save({ kind: 'r', id: 'm1', topic: '@me/pedway_reminders', content, cron: onceCron(DUE), once: true, label: 'Lunch', at: DUE });
+  assert.deepEqual(fake.calls.map(call => call.slice(0, 2)), [['cronly.actions.save', 'r-m1'], ['cronly.jobs.save', 'r-m1'], ['cronly.once.schedule', 'r-m1']]);
+  assert.equal(fake.jobs.get('r-m1').cron, null);
+  assert.equal(fake.jobs.get('r-m1').enabled, true);
+  assert.deepEqual(fake.calls[2][2], { at: new Date(DUE).toISOString() });
+  const [listed] = await scheduler.list();
+  assert.equal(listed.once.state, 'scheduled');
+  // Its run has not gone: nothing to tidy, even after its time.
+  time = DUE + 10 * 60e3;
+  assert.equal(await scheduler.tidy(), 0);
+  // Once it went and succeeded, the job is removed without cancelling the run.
+  fake.runsOnce.get(scheduler.remembered()['r-m1'].onceId).state = 'dispatched';
+  assert.equal(await scheduler.tidy(), 1);
+  assert.deepEqual(fake.calls.map(call => call[0]).slice(3), ['cronly.jobs.remove']);
+  assert.deepEqual([...fake.jobs.keys()], []);
+
+  // Further ahead than cronly's 30 days, it is a yearly schedule as before.
+  time = DUE - 60 * 86400e3;
+  await scheduler.save({ kind: 'r', id: 'm2', topic: '@me/pedway_reminders', content, cron: onceCron(DUE), once: true, label: 'Lunch', at: DUE });
+  assert.equal(fake.jobs.get('r-m2').cron, onceCron(DUE));
+  assert.equal(scheduler.remembered()['r-m2'].onceId, undefined);
+});
+
+test('cancelling a one-time reminder cancels its run, then its job; one already on its way stays', async () => {
+  const fake = fakeCronly({ once: true });
+  const scheduler = createScheduler({ services: { available: true, cronly: fake.client }, storage: memory(), now: () => DUE - 86400e3 });
+  const content = reminderContent({ text: 'Lunch', due: DUE });
+  await scheduler.save({ kind: 'r', id: 'm1', topic: '@me/pedway_reminders', content, cron: onceCron(DUE), once: true, label: 'Lunch', at: DUE });
+  await scheduler.save({ kind: 'r', id: 'm2', topic: '@me/pedway_reminders', content, cron: onceCron(DUE), once: true, label: 'Lunch', at: DUE });
+  await scheduler.cancel('r-m1');
+  assert.deepEqual(fake.calls.slice(6).map(call => call.slice(0, 2)), [['cronly.once.cancel', 'r-m1'], ['cronly.jobs.remove', 'r-m1']]);
+  fake.runsOnce.get(scheduler.remembered()['r-m2'].onceId).state = 'dispatched';
+  await assert.rejects(scheduler.cancel('r-m2'), /already on its way/);
+  assert.ok(fake.jobs.has('r-m2'));
+});
+
+test('a one-time run is asked about by its scheduling and its run together', async () => {
+  const fake = fakeCronly({ once: true, price: 0.0001, execution: POST_PRICE_LIMIT });
+  const scheduler = createScheduler({ services: { available: true, cronly: fake.client }, storage: memory(), now: () => DUE - 86400e3 });
+  const asked = [];
+  await assert.rejects(scheduler.save({ kind: 'r', id: 'm1', topic: '@me/pedway_reminders', content: { message: '{}' }, cron: onceCron(DUE), once: true, label: 'x', at: DUE },
+    { confirm: async cost => { asked.push(cost); return false; } }), error => error.code === 'price');
+  assert.equal(asked.length, 1);
+  assert.ok(Math.abs(asked[0] - (0.0001 + POST_PRICE_LIMIT)) < 1e-9);
+  // The job it saved for the run is gone again.
+  assert.deepEqual([...fake.jobs.keys()], []);
 });
 
 test('a dear save asks first, and a no stops it before anything is saved', async () => {

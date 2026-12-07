@@ -18,6 +18,37 @@ const plain = value => value && typeof value === 'object' && !Array.isArray(valu
 const bad = what => { throw new ServiceError('invalid', `Invalid ${what}.`, { service: SERVICE }); };
 const bytes = value => new TextEncoder().encode(value).length;
 const missing = error => error instanceof ServiceError && error.code === 'not_found';
+/**
+ * The part of a topic's policy an app may set with `topics:setup` (subetha docs/static-web-apps.md):
+ * kit name → [subetha field, kind]. Money is USD in the kit and integer micro-dollars at subetha.
+ */
+export const TOPIC_POLICY_FIELDS = Object.freeze({
+  publicRead: ['public_read', 'boolean'], retentionSeconds: ['retention_s', 'count'],
+  dailyCap: ['daily_cap_micros', 'usd'], monthlyCap: ['monthly_cap_micros', 'usd'], maxCostPerMessage: ['max_cost_per_message_micros', 'usd'],
+  ratePerMinute: ['rate_per_min', 'positive'], burst: ['burst', 'positive'],
+});
+function policyBody(value) {
+  if (!plain(value) || Object.keys(value).some(k => !Object.hasOwn(TOPIC_POLICY_FIELDS, k))) bad(`topic policy (only ${Object.keys(TOPIC_POLICY_FIELDS).join(', ')})`);
+  const body = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (v === undefined) continue;
+    const [field, kind] = TOPIC_POLICY_FIELDS[k];
+    if (kind === 'boolean') { if (typeof v !== 'boolean') bad(k); body[field] = v; }
+    else if (kind === 'usd') { const n = Math.round(v * 1e6); if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || !Number.isSafeInteger(n) || Math.abs(v * 1e6 - n) > 1e-6) bad(k); body[field] = n; }
+    else { if (!Number.isSafeInteger(v) || v < (kind === 'positive' ? 1 : 0)) bad(k); body[field] = v; }
+  }
+  return body;
+}
+/** What the app may see of a topic's policy, in kit names (null when unset). */
+function policyView(policy) {
+  const p = plain(policy) ? policy : {};
+  const out = {};
+  for (const [k, [field, kind]] of Object.entries(TOPIC_POLICY_FIELDS)) {
+    const v = p[field];
+    out[k] = kind === 'boolean' ? v === true : kind === 'usd' ? (Number.isSafeInteger(v) && v >= 0 ? usd(v) : null) : (Number.isSafeInteger(v) && v >= 0 ? v : null);
+  }
+  return Object.freeze(out);
+}
 const sleep = (ms, signal) => new Promise(resolve => { const timer = setTimeout(resolve, ms); signal?.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true }); });
 
 export function createSubetha({ transport, paid, config, storage, now = () => Date.now(), retryMs = MISSING_TOPIC_RETRY }) {
@@ -132,18 +163,37 @@ export function createSubetha({ transport, paid, config, storage, now = () => Da
       const { json } = await transport.send({ service: SERVICE, method: 'POST', path: '/', body, headers: { 'X-Dry-Run': '1' } });
       return paid.remember(operation, [name, value], usd(json?.price_microdollars) ?? usd(json?.estimate_usd_micros));
     },
-    async send(name, value, { confirmedCost, signal } = {}) {
+    /**
+     * This app's topic's policy (needs `subscribe`), or null when the topic does not exist yet.
+     * Free. Only the fields `setPolicy` may change are returned.
+     */
+    async policy(name, { signal } = {}) {
+      can('subscribe'); const target = await topic(name, signal);
+      try { const { json } = await call({ path: `/v1/topics/${target}`, signal }); return policyView(json?.policy); }
+      catch (error) { if (missing(error)) return null; throw error; }
+    },
+    /**
+     * Creates this app's topic or changes the part of its policy an app may set (needs `topics:setup`):
+     * `{publicRead, retentionSeconds, dailyCap, monthlyCap, maxCostPerMessage, ratePerMinute, burst}`.
+     * The fields it sends replace those fields; the rest of the policy stays as the account set it. Free.
+     */
+    async setPolicy(name, value, { signal } = {}) {
+      can('topics:setup'); const body = { policy: policyBody(value) }; const target = await topic(name, signal);
+      const { json } = await call({ method: 'PUT', path: `/v1/topics/${target}`, body, signal });
+      return policyView(json?.policy);
+    },
+    send: paid.gated(async (name, value, { confirmedCost, signal, pending } = {}) => {
       can('publish'); const body = content(value);
-      const reservation = paid.reserve('subetha.send', [name, value], confirmedCost);
+      const reservation = paid.reserve('subetha.send', [name, value], confirmedCost, { pending });
       let response, target;
       // One idempotency key per confirmed send: a retried request is answered as a duplicate, not charged again.
-      try { target = await topic(name, signal); response = await transport.send({ service: SERVICE, method: 'POST', path: '/', body: { topic: target, ...body }, headers: { 'Idempotency-Key': crypto.randomUUID() }, signal }); }
+      try { target = await topic(name, signal); response = await transport.send({ service: SERVICE, method: 'POST', path: '/', body: { topic: target, ...body }, headers: { 'Idempotency-Key': reservation.key }, signal, paid: reservation }); }
       catch (error) { if (error instanceof ServiceError && error.cost !== undefined) reservation.settle(error.cost); throw error; }
       reservation.settle(cost(response));
       for (const wake of [...(waiting.get(target) ?? [])]) wake();
       const id = response.headers.get('x-message-id') ?? response.json?.id;
       return Object.freeze({ id: typeof id === 'string' && MESSAGE_ID.test(id) ? id : null, duplicate: response.headers.get('x-duplicate') === '1' });
-    },
+    }),
     /**
      * Catches up each topic from its last seen message, then streams new ones (NDJSON over fetch through the frame).
      * Topics subetha has not seen yet are checked again every minute, or as soon as this app sends to one, and joined once they exist.

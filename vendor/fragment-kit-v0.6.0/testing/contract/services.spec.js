@@ -131,6 +131,48 @@ test('a subetha account without a handle shows a link to choose one', async ({ p
   await expect(status).toHaveText('0 new messages.');
 });
 
+test('a paid call a gate holds waits under "Waiting for approval", with no message text stored', async ({ page, context }) => {
+  const probe = await instrument(page, context);
+  await ready(page);
+  await adapter.openMore(page);
+  await page.locator('#services-open').click();
+  const services = page.getByRole('dialog', { name: 'Services' });
+  await services.getByRole('button', { name: 'Connect services…' }).click();
+  await page.getByRole('dialog', { name: 'Connect services' }).getByRole('button', { name: 'Allow and connect' }).click();
+  await page.frameLocator('iframe[title="devicebasedauth.org"]').getByRole('button', { name: 'Approve (fake)' }).click();
+  await expect(services.getByText('Connected through devicebasedauth.org.')).toBeVisible();
+  const waiting = services.getByRole('region', { name: 'Waiting for approval' });
+  await expect(waiting).toBeHidden();
+  const messages = services.locator('.fk-connect-messages'), status = messages.locator('.fk-connect-status').last();
+  const sendHeld = async text => {
+    await messages.getByLabel('Message text').fill(text);
+    await messages.getByRole('button', { name: 'Send', exact: true }).click();
+    const confirm = messages.getByRole('button', { name: /^Confirm send/ });
+    await expect(confirm).toBeVisible();
+    // Hold the send itself, not its price quote.
+    await fakeFrame(page).evaluate(() => window.fakeCore.holdNext({ missing: '2 of 3 approvals' }));
+    await confirm.click();
+    await expect(status).toHaveText('Waiting for approval on devicebasedauth.org. See "Waiting for approval".');
+  };
+  await sendHeld('secret plans for the party');
+  // Frame 1.4 sends the summary of what is missing only with gate_status.
+  await expect(waiting.getByRole('listitem')).toHaveText(/^subetha send — inbox — waiting for approval — up to \$0\.000500 held Cancel$/);
+  await waiting.getByRole('button', { name: 'Check approvals' }).click();
+  await expect(waiting.getByRole('listitem')).toHaveText(/^subetha send — inbox — waiting for approval — 2 of 3 approvals — up to \$0\.000500 held Cancel$/);
+  await fakeFrame(page).evaluate(() => window.fakeCore.decideGate(window.fakeCore.gates[0], 'denied'));
+  await waiting.getByRole('button', { name: 'Check approvals' }).click();
+  await expect(waiting.getByRole('listitem')).toHaveText('subetha send — inbox — denied');
+  await sendHeld('second note');
+  await waiting.getByRole('button', { name: 'Cancel subetha send' }).click();
+  await expect(waiting.getByRole('status')).toHaveText('Cancelled; its reserved amount is released.');
+  await expect(waiting.getByRole('listitem')).toHaveText(['subetha send — inbox — cancelled', 'subetha send — inbox — denied']);
+  expect(await fakeFrame(page).evaluate(() => window.fakeServices['subetha.us'].messages.length)).toBe(0);
+  const storage = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
+  expect(storage).not.toContain('secret plans');
+  expect(storage).not.toContain('second note');
+  expect(probe.live).toEqual([]);
+});
+
 test('an unreachable frame fails visibly with no fallback route', async ({ page, context }) => {
   const probe = await instrument(page, context);
   await ready(page);

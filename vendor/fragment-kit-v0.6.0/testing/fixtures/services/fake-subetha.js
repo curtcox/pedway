@@ -13,7 +13,7 @@ const encoder = new TextEncoder();
 export function createFakeSubetha({ handle = 'alice', prices = { publish: 500, whoami: 100, deliverPush: 6000, endpointDayNanos: 9200 } } = {}) {
   const messages = [], listeners = new Set(), endpoints = new Map(), subscriptions = [], deliveries = [], known = new Set(), idempotent = new Map();
   const account = { handle };
-  const state = { account, messages, endpoints, subscriptions, deliveries, known, requests: [], acks: [], linked: true, vapid: VAPID };
+  const state = { account, messages, endpoints, subscriptions, deliveries, known, requests: [], acks: [], linked: true, vapid: VAPID, policies: new Map() };
   let sequence = 0, endpointSequence = 0;
   const nextId = () => String(++sequence).padStart(26, '0');
   const error = (status, code, extra = {}) => json({ error: code, http: status, message: code.replace(/_/g, ' '), ...extra }, status);
@@ -62,6 +62,23 @@ export function createFakeSubetha({ handle = 'alice', prices = { publish: 500, w
     if (url.pathname === '/v1/dba/summary' && request.method === 'GET') {
       if (!allows(grant, 'subetha:account:read') || grant.resources) return error(403, 'forbidden');
       return json({ credential_spend_version: 1, site: 'subetha.us', handle: account.handle, status: 'active', balance_microdollars: 2_500_000, held_microdollars: 1000, spent_today_microdollars: 30, spent_month_microdollars: 900, caps: { daily_microdollars: 1_000_000, monthly_microdollars: null }, as_of: '2026-12-06T00:00:00.000Z', cost_microdollars: 3 }, 200, { 'x-cost-microdollars': '3', 'x-cost-micros': '3', 'x-balance-microdollars': '2500000' });
+    }
+    // Topic policy (subetha docs/static-web-apps.md): a device reads its topic's policy with subscribe,
+    // and sets only the topics:setup fields with topics:setup, keeping the rest.
+    const topicPath = /^\/v1\/topics\/(@[^/]+\/[^/]+)$/.exec(url.pathname);
+    if (topicPath && request.method === 'GET') {
+      if (!can('subscribe', topicPath[1])) return error(403, 'forbidden');
+      return state.policies.has(topicPath[1]) ? json({ name: topicPath[1], owner: 'acct_fake', policy: state.policies.get(topicPath[1]), subscribers: {} }) : error(404, 'not_found');
+    }
+    if (topicPath && request.method === 'PUT') {
+      if (!can('topics:setup', topicPath[1])) return error(403, 'forbidden');
+      const asked = (await request.json()).policy ?? {};
+      const setup = ['public_read', 'retention_s', 'daily_cap_micros', 'monthly_cap_micros', 'max_cost_per_message_micros', 'rate_per_min', 'burst'];
+      if (Object.keys(asked).some(k => !setup.includes(k))) return error(403, 'forbidden');
+      const existed = state.policies.has(topicPath[1]);
+      const kept = Object.fromEntries(Object.entries(state.policies.get(topicPath[1]) ?? {}).filter(([k]) => !setup.includes(k)));
+      state.policies.set(topicPath[1], { ...kept, ...asked }); known.add(topicPath[1]);
+      return json({ name: topicPath[1], owner: 'acct_fake', policy: state.policies.get(topicPath[1]) }, existed ? 200 : 201);
     }
     if (url.pathname === '/v1/config' && request.method === 'GET') return json({ environment: 'fake', clerk_publishable_key: null, vapid_public_key: VAPID });
     if (url.pathname === '/' && request.method === 'POST') {

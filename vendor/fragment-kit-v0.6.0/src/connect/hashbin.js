@@ -77,22 +77,22 @@ export function createHashbin({ transport, paid, config }) {
      * Uploads `value` (bytes or text) after a quote. Resolves with the verified CID: HashBin's answer must match the
      * CID computed here from the same bytes. Uploading bytes HashBin already holds extends them, and is charged again.
      */
-    async publish(value, { confirmedCost, signal, ...options } = {}) {
+    publish: paid.gated(async (value, { confirmedCost, signal, pending, ...options } = {}) => {
       can('content:write');
       const { data, contentType, retentionMonths } = content(value, options);
       // Hashing is local; the reservation still precedes every request.
       const cid = await computeCID(data);
-      const reservation = paid.reserve('hashbin.publish', [cid, contentType, retentionMonths], confirmedCost);
+      const reservation = paid.reserve('hashbin.publish', [cid, contentType, retentionMonths], confirmedCost, { pending });
       // HashBin refuses (409 max_cost_exceeded) before charging more than the confirmed price.
-      const query = { retention_months: retentionMonths, max_cost_cents: Math.ceil(confirmedCost * 100 - 1e-9) };
+      const query = { retention_months: retentionMonths, max_cost_cents: Math.ceil(reservation.confirmed * 100 - 1e-9) };
       let result;
-      try { result = await transport.send({ service: SERVICE, method: 'POST', path: '/api/content', query, raw: data, contentType, signal }); }
+      try { result = await transport.send({ service: SERVICE, method: 'POST', path: '/api/content', query, raw: data, contentType, signal, paid: reservation }); }
       catch (error) { if (error instanceof ServiceError && error.cost !== undefined) reservation.settle(error.cost); throw error; }
       const json = result.json ?? {};
-      reservation.settle(costOf(result.headers, json) ?? cents(json.cost_cents) ?? confirmedCost);
+      reservation.settle(costOf(result.headers, json) ?? cents(json.cost_cents) ?? reservation.confirmed);
       if (json.cid !== cid) throw new ServiceError('invalid_response', 'HashBin content does not match its CID.', { service: SERVICE });
       return Object.freeze({ cid, size: data.length, expiresAt: time(json.expires_at), cost: cents(json.cost_cents), extended: result.status === 200 });
-    },
+    }),
     aliases: Object.freeze({
       /** This account's personal aliases, its remaining daily changes and the monthly price. */
       list: ({ signal } = {}) => listAliases(signal),
@@ -104,16 +104,17 @@ export function createHashbin({ transport, paid, config }) {
         return Object.freeze({ cid: json.cid, source: json.source === 'personal' ? 'personal' : 'global' });
       },
       /** Buys a personal alias for `months` (default 12) after a quote. The request id makes a retry safe. */
-      async create(name, cid, { months: term = 12, confirmedCost, signal } = {}) {
+      create: paid.gated(async (name, cid, { months: term = 12, confirmedCost, signal, pending } = {}) => {
         can('aliases:purchase');
         aliasName(name); aliasCid(cid); months(term);
-        const reservation = paid.reserve('hashbin.aliases.create', [name, cid, term], confirmedCost);
+        const reservation = paid.reserve('hashbin.aliases.create', [name, cid, term], confirmedCost, { pending });
         let json;
-        try { json = await call({ method: 'POST', path: '/api/user/aliases/personal', body: { name, cid, months: term, request_id: crypto.randomUUID() }, signal }); }
+        // The request id is the reservation's key, so a resumed purchase is the same request.
+        try { json = await call({ method: 'POST', path: '/api/user/aliases/personal', body: { name, cid, months: term, request_id: reservation.key }, signal, paid: reservation }); }
         catch (error) { if (error instanceof ServiceError && error.cost !== undefined) reservation.settle(error.cost); throw error; }
-        reservation.settle(cents(json.charged_cents) ?? confirmedCost);
+        reservation.settle(cents(json.charged_cents) ?? reservation.confirmed);
         return aliasView(json.alias);
-      },
+      }),
       /** Points a personal alias at another CID. Free, but counts toward HashBin's 100 changes a day. */
       async point(name, cid, { signal } = {}) {
         can('aliases:write');

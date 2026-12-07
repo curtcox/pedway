@@ -31,7 +31,7 @@ all other fields are defaults. Small `run=0` and `view` flags remain in the quer
 `build` returns `{href, plain, qrCandidate, long, fallback}`. `scrub` removes old
 source/example/OAuth parameters and declared settings, preserving unrelated
 query parameters. Passing `{run:false, view, url}` controls presentation/base.
-A draft for 0.7.0 adds an optional P2PMFA signature after CID and `v1.` fragments; see
+Unreleased on `main` (planned 0.7.0): parse reads an optional P2PMFA signature after CID and `v1.` fragments; see
 "Signed links" under Services, Slice C.
 
 ## DocumentType
@@ -318,14 +318,16 @@ explicit user action applies it (`jobsPanel.load(definition)` fills the editor o
 `config.services` is validated by `validateServicesConfig`; invalid configuration
 throws `ServiceError` code `config`. `dba.frame` must be exactly
 `https://devicebasedauth.org/frame/v1.2/` (the default), `/frame/v1.1/` (same protocol),
-or an HTTP loopback URL for development.
+`/frame/v1.4/` (`DURABLE_DBA_FRAME`: 1.2 plus durable gate requests; built in DBA, not yet
+deployed, so it fails visibly to load until DBA deploys it), or an HTTP loopback URL for
+development.
 An explicitly configured `/frame/v1/` remains supported with its original grants-only consent;
 it has no combined budget monitor. There is no silent fallback between frame releases.
 `cronly` and `subetha` each take `routes` (only `['dba']` in this version),
 `namespaces`, `wholeAccount`, `actions` and an optional `budget:{month}` share (at most
 `services.budget.month`). cronly actions are a subset of `read`, `run`, `change`,
 `account:read`; `prose` and `secrets:write` are refused. subetha actions are a
-subset of `publish`, `subscribe`, `notify`, `account:read`; `notify` needs `subscribe` and
+subset of `publish`, `subscribe`, `notify`, `account:read`, `topics:setup`; `notify` needs `subscribe` and
 `subetha.push` (`{notification:'generic'|'text'}`, default `generic`). DBA applies a
 grant's resources to every action in it and a manifest holds one grant per site, so
 `account:read` needs `wholeAccount:true`; a whole-account subetha grant that holds it
@@ -381,7 +383,9 @@ The owner may approve fewer sites than asked; a request to a site the credential
 name fails before sending with code `not_granted`. Creation does no network work
 and creates no frame; `status()` never creates one. The frame is created on the
 first `connect({consented:true})`, which must follow the consent dialog from a
-user action. `describe()` gives what that dialog lists: exact service origins,
+user action. The frame is embedded with `referrerpolicy="origin"`: it sees the app's origin,
+never its path, and `location.ancestorOrigins` keeps the real origin the frame must check.
+`describe()` gives what that dialog lists: exact service origins,
 the namespaces, the actions, the budget, which balances may be read and that requests go
 through DBA.
 Recovery deployments show why services are unavailable; an app that enables DBA
@@ -410,7 +414,14 @@ from a click so the user can choose one; null is not cached.
 `{items, nextCursor, summary}`), `runs.get(id)` (cronly's documented `result`: output type,
 text, content type, truncation, console, error), `triggers.list(name)`,
 `triggers.create(name,{rate?,verify?},{confirmedCost})`, `triggers.revoke(name,id,{confirmedCost})`
-and `explainCron(text,{timezone?})`. A job definition is cronly's (`action`, `cron`,
+and `explainCron(text,{timezone?})`. `once.schedule(name,{at,input?},{confirmedCost})` runs a saved
+job once at a UTC instant up to 30 days ahead (`at`: a Date, epoch milliseconds or an ISO
+timestamp ending in Z): quote `cronly.once.schedule` first, whose `cost` is the scheduling price
+and `executionCost` the most the run may cost; scheduling sends the quote's definition hash and
+that execution limit, so a changed job or a higher price is refused. `once.list(name)`,
+`once.get(name,id)` and `once.cancel(name,id,{confirmedCost})` (409 `already_dispatched` once it
+may run) complete it; states are `scheduled`, `dispatching`, `dispatched`, `cancelled`, `refused`
+and `needs_attention`. A job definition is cronly's (`action`, `cron`,
 `timezone`, `overlap`, `missed`, `retries`, `enabled`, `budget` in USD, sent as integer
 micro-dollars) and names a namespaced action; actions are HTTPS `http` actions only, with
 cronly's body, header and status-range limits checked first; `{{var.}}`/`{{secret.}}`
@@ -423,7 +434,11 @@ A new trigger's URL and verification secret are returned once, shown once, never
 expired). Encrypted messages arrive with `encrypted:true` and no text. A topic subetha
 has not seen yet answers 404: polls treat it as empty and a live subscription joins it
 once it exists (checked every minute). The last seen message id per topic is kept in
-prefixed localStorage so opening the app catches up.
+prefixed localStorage so opening the app catches up. `policy(name)` (needs `subscribe`; free)
+reads a topic's `{publicRead, retentionSeconds, dailyCap, monthlyCap, maxCostPerMessage,
+ratePerMinute, burst}` (money in USD), or null before the topic exists; `setPolicy(name,fields)`
+(needs `topics:setup`; free) creates the topic or sets those fields, and subetha keeps the rest
+of the policy as the account set it.
 
 `services.hashbin` uploads at most 1 MiB through the frame (larger documents use
 `HashBinStore`): `publish(bytesOrText,{contentType?,retentionMonths?,confirmedCost})` →
@@ -488,8 +503,10 @@ iOS delivers Web Push only to installed web apps.
 
 ## Services, Slice C: P2PMFA and notjustme.us (draft for 0.7.0, not implemented)
 
-**Draft.** Nothing in this section exists in any release or on `main`'s runtime; 0.6.0 does
-not contain it. The plan, with the owner's decisions N1–N5, is `todo/p2pmfa_notjustme_plan.md`.
+**Draft.** Nothing in this section is in any release. "Pending operations", the drill part of
+`services.notjustme`, P2PMFA handoffs and the signed-link reader are built on `main`
+(unreleased, against fakes and fixtures); `reveal`, the circle-policy quote and the signed-link
+writer are not implemented. The plan, with the owner's decisions N1–N5, is `todo/p2pmfa_notjustme_plan.md`.
 Names and limits here may change until 0.7.0 is released; after that, this section is the
 contract. Parts marked *needs* depend on work in another repository that is not done.
 
@@ -508,54 +525,94 @@ Everything in the Services section above still applies. In addition:
 
 ```json
 "services": {
-  "notjustme": { "routes": ["dba"], "actions": ["request"], "reveal": false, "budget": { "month": 0.1 } }
+  "notjustme": { "routes": ["dba"], "actions": ["request"], "secrets": ["sec_0123456789abcdef0123"], "reveal": false, "budget": { "month": 0.1 } }
 },
 "p2pmfa": { "check": true, "signedLinks": true }
 ```
 
 - `services.notjustme.actions` is exactly `['request']`; `approve` and `manage` are refused
   (code `config`), because approvals are device-signed on notjustme.us. `routes` is `['dba']`.
-  `reveal` defaults to `false`; `true` needs a deployment whose `dba` is enabled and is refused
-  on shared hosts (`SHARED_HOSTS`). The audience is exactly `https://notjustme.us` (loopback
-  for development); `staging.notjustme.us` only with an explicit development flag.
-- The DBA grant for `notjustme:request` names the secrets the user picks at consent as
-  resources `secret:<id>` (*needs* notjustme.us to honour them). The kit refuses a secret id
-  outside the granted resources before sending (code `not_granted`).
-- `p2pmfa` is outside `services`: it makes no requests and needs no consent. `check` and
-  `signedLinks` default to `false`. The only origin it opens is `https://app.p2pmfa.org`.
+  `reveal` must be `false` or absent in this version (code `config`); `true` waits for
+  notjustme.us's requester frame (N1, V-5). The audience is exactly `https://notjustme.us`.
+- DBA app manifests name only devicebasedauth.org's sibling sites, so an app that includes
+  `notjustme` connects with plain grants: `describe().manifest` is `null`,
+  `describe().combinedBudget` is `false`, the consent dialog says DBA keeps no combined monthly
+  limit (each site's limit still applies, as does the kit's own day/month budget), and
+  `servicesManifest` refuses such a configuration (code `config`). *Needs* DBA FK4 to change.
+- `services.notjustme.secrets` is required: 1–8 distinct secret ids (`^sec_[0-9a-f]{20}$`). The DBA
+  grant for `notjustme:request` always names exactly those as resources `secret:<id>`, because
+  notjustme.us treats a credential without resources as the person's own device (every account
+  route, and reveals); with resources it allows only listing, opening drills, getting and
+  cancelling requests on those secrets (its K3, built, not deployed). The owner may narrow the
+  grant further when approving. The kit refuses a secret id that is not configured, or not in
+  the approved grant, before sending (code `not_granted`).
+- `p2pmfa` is outside `services` and validated by `createConfig` (`validateP2pmfaConfig`): it
+  makes no requests and needs no consent. `check` and `signedLinks` are booleans that default to
+  `false`; any other field throws. The only origin it opens is `https://app.p2pmfa.org`.
 
 ### Pending operations (gated calls)
 
-A paid request through the frame may be held by a DBA gate: a P2PMFA circle (DBA B19) or a
-vault procedure answered through a DBA `webhook` gate (N2). The caller's promise then
-resolves with `{pending: id}` instead of a result; it does not reject.
+**Built on `main` (C2), unreleased, tested against a fake frame only.** A paid request through
+the frame may be held by a DBA gate: a P2PMFA circle (DBA B19) or a vault procedure answered
+through a DBA `webhook` gate (N2). With frame release 1.4 or later (DBA B20 FK1, built in DBA
+but not deployed), the kit sends paid, buffered calls with `durable: true`; a gate that holds one
+answers `pending`, and the caller's promise then resolves with `{pending: id}` instead of a
+result; it does not reject. This applies to every quoted call: cronly saves, pause, resume,
+remove, run and trigger changes, subetha send, HashBin publish and alias purchase. The frame
+keeps at most 8 such requests per app origin: with 8 open, the next call is sent without
+`durable` and waits up to five minutes as with release 1.2. Older frames behave as before.
 
-`services.pending` exposes `list()`, `get(id)`, `resume(id, body)`, `cancel(id)` and
-`onChange(callback)` (returns an unsubscribe function). An item is
-`{id, service, operation, name, digest, state, notBefore, expiresAt, missing, cost}`:
+`services.pending` (null when services are unavailable) exposes `list()`, `get(id)`,
+`refresh()`, `resume(id, ...originalArguments)`, `cancel(id)` and `onChange(callback)` (returns
+an unsubscribe function; also called when another tab changes the list). An item is
+`{id, service, operation, name, digest, state, notBefore, expiresAt, missing, cost, created}`,
+where `name` is the call's first argument after quoting (a short job or topic name, or the
+HashBin CID), `cost` the confirmed price held, and times are epoch seconds (`created` is ms):
 
 | `state` | Meaning |
 | --- | --- |
-| `waiting` | The gate has not allowed the request yet. `missing` is DBA's plain-text summary (bounded to 200 characters), rendered as text |
+| `waiting` | The gate has not allowed the request yet. `missing` is DBA's plain-text summary (control characters removed, at most 200 characters), rendered as text |
 | `ready` | The gate allows it; `resume` may send it |
-| `done` | Sent and answered; the original promise's result is available once from `get` |
-| `denied`, `vetoed`, `expired`, `cancelled` | Finished without sending; the reservation is released |
-| `uncertain` | Sent, but the reply was lost. Only a read-only check is offered; it is never resent |
+| `done` | Sent and answered; `resume` returned the original method's result |
+| `denied`, `expired`, `cancelled` | Finished without sending; the reservation is released |
+| `uncertain` | Sent, but the reply was lost. It is never resent and its reservation stays held |
 
-- `digest` is SHA-256 over the service, method, path and body bytes. The kit stores only
-  `{id, service, operation, name, digest, idempotencyKey, gateRequestId, state, notBefore,
-  expiresAt, cost}` in prefixed localStorage (`<prefix>:services:pending`), at most 20 items,
-  dropping the oldest finished ones first. It never stores a body.
-- `resume(id, body)` must be called from a click. The app supplies the body again (from its
-  document or draft); a body whose digest differs fails with code `digest_mismatch` and sends
-  nothing. Only one tab resumes an item at a time (a storage-event lock); others get code
-  `busy`. The resent request reuses the original idempotency key.
-- The kit-budget reservation made by the original click stays held while the item is
-  `waiting` or `ready` and is released when it finishes without sending. A `done` item records
-  the reported cost.
-- *Needs* DBA frame 1.4 (durable gate requests that can be resumed and cancelled by id).
-  With frame 1.2 or 1.3 the kit keeps today's behaviour: the frame waits five minutes, then the
-  call fails with `gate_timeout`; no item is created.
+- `refresh()` asks the frame for each open item's state (`gate_status`, one metered DBA read
+  each, at most every 2 seconds per request); the frame's `pending`, `allowed`, `denied` and
+  `expired` become `waiting`, `ready`, `denied` and `expired`, and a gate request the frame no
+  longer knows is `expired`. `missing` is empty until the first `refresh()`. `cancel(id)`
+  withdraws it (`cancel_gate`) and releases the reservation: `cancelled`, or `expired` when DBA
+  had already decided (an approval is then given up, not sent). Both need a connected frame.
+  DBA keeps an approval only five minutes, so resume soon after an item turns `ready`.
+- `resume(id, ...originalArguments)` must be called from a click. The app passes the original
+  call's arguments again (for example `resume(id, documentText, {contentType})`); a
+  `confirmedCost` among them is ignored, because the originally confirmed price is reused
+  (HashBin's `max_cost_cents` included). The kit rebuilds the request and compares its digest,
+  SHA-256 over the method, full URL, content type and body bytes, with the stored one; a
+  difference fails with code `digest_mismatch` and sends nothing. A different first argument
+  fails with code `invalid`, as does an item that is not `waiting` or `ready`. The frame
+  refuses a request that does not match (`gate_mismatch`); one the gate has not allowed yet
+  comes back `gate_pending` without being carried out. Both leave the item open. A resume
+  the gate denies fails with `gate_denied` and the item becomes `denied`. The resent request reuses the original
+  idempotency key (and, for an alias purchase, the original request id).
+- One tab resumes an item at a time: a 60-second lease in the stored item; another tab gets code
+  `busy` until it ends.
+- The kit stores only `{id, service, operation, name, digest, key, gateRequest, budgetId, cost,
+  state, notBefore, expiresAt, missing, created, lease}` in prefixed localStorage
+  (`<prefix>:services:pending`, at most 64 KiB), at most 20 items, dropping the oldest finished
+  ones first; a list of 20 open items refuses another (code `limit_exceeded`, and the new gate
+  request is withdrawn). It never stores a body, message text, credential or proof. A damaged
+  list reads as empty.
+- The kit-budget reservation made by the original click stays held while the item is open and
+  is released when it finishes without sending. Paid reservations now carry a ledger id
+  (`budget.reserve(cost, {id:true})`), so a later page load can settle or release them with
+  `budget.adjust(id, cost)`; older ledgers without ids still load.
+- *Needs* DBA frame 1.4. A frame that never sends `pending` (1.2, 1.3) keeps today's behaviour:
+  it waits five minutes, then the call fails with `gate_timeout`, and no item is created. No
+  frame URL for 1.4 is accepted yet; the kit adds it once devicebasedauth.org publishes it.
+- UI: `createConnectPanel` shows a "Waiting for approval" list (`createPendingList`) with
+  Check approvals and Cancel. It offers Send now for a `ready` item only when the app passes
+  `onResume(item)`, since only the app can supply the original arguments.
 - With frame 1.3 or later and a known gate, `services.quote` adds
   `gate: {quorum, minimumWaitSeconds}` from the capped `dba:circles:read` policy read; that
   read is itself quoted. Without it, a quote may say only that the account can require others'
@@ -563,50 +620,77 @@ resolves with `{pending: id}` instead of a result; it does not reject.
 
 ### `services.notjustme`
 
-- `requests.open(secretId, {purpose}, {confirmedCost})` → `{digest, state}`. `purpose` is
-  1–280 plain-text characters; the vault shows it, the requester and the app origin to the
-  approvers (*needs* notjustme.us). Quoted first like every paid call; while the vault
-  publishes no price, the quote is zero and any cost a reply reports is recorded.
-- `requests.get(secretId, digest)` and `requests.list(secretId)` → bounded
-  `{digest, state, openedAt, expiresAt, missing}` items, with `state` one of the vault's
-  `open`, `ready`, `released`, `rehearsed`, `cancelled`, `vetoed`, `denied`, `expired`.
-  Reads are not quoted.
-- `requests.cancel(secretId, digest)`.
-- `requests.watch(secretId, digest, {signal, onState})` polls while the page is visible,
-  at most once a minute, and stops at a final state. There is no push in this version.
-- `handoff.approve(secretId, digest)` opens the request's page on `https://notjustme.us` in a
-  new tab, from a click, with `noopener` and no other data.
-- `reveal(secretId, digest, onValue)` exists only when `reveal:true` (N1) and *needs*
-  notjustme.us's embeddable requester frame (V-5); without it, it fails with code
-  `unavailable`. It must be called from a click. The vault frame, not the kit, makes the
-  ephemeral key, gathers the shares, rebuilds the value and re-keys the secret, and then posts
-  the value once to the exact embedder origin. The kit calls `onValue(string)` once
-  (at most 4 KiB of text) and keeps no reference. The value is never written to storage,
-  URLs, documents, drafts, the library, reports or logs. Before connecting, the consent dialog
-  says that this app's origin will see the value. This is the one exception to "credentials
-  and keys never reach the app origin"; AGENTS.md changes together with the implementation.
+Built on `main` against a fake vault (`testing/fixtures/services/fake-notjustme.js`), except
+`reveal`. `client.notjustme` is `null` unless configured and available.
+
+- `requests.open(secretId, {purpose, kind: 'drill'})` → a request view. Only drills in this
+  version: the procedure's people and witnesses check and sign, and nothing is released.
+  `purpose` is 1–280 plain-text characters (code `invalid` otherwise); the vault shows it to
+  approvers. The kit makes the ephemeral P-256 key the vault requires, sends only its public
+  half and discards the private half at once. Opening is not quoted (the vault charges
+  nothing yet; any cost a reply reports is recorded) and not resumable: the vault does not
+  deduplicate opens, so call it once per click.
+- A request view is frozen and bounded: `{secret, digest, state, final, kind, purpose,
+  matchingNumber, openedAt, expiresAt, missing}`, with `state` one of the vault's `open`,
+  `ready`, `released`, `rehearsed`, `cancelled`, `vetoed`, `denied`, `expired`; `purpose`
+  (≤ 500) and `missing` (≤ 200) are text with control and format characters removed.
+  `matchingNumber` (two digits) lets approvers check they see the same request.
+- `requests.get(secretId, digest)`; `requests.list(secretId)` → at most 100 views, newest
+  first (summaries: no `matchingNumber` or `missing`); `requests.cancel(secretId, digest)`.
+  Secret ids match `^sec_[0-9a-f]{20}$` and digests `^[A-Za-z0-9_-]{43}$` (code `invalid`).
+- `requests.watch(secretId, digest, {signal, onState, interval})` polls while the page is
+  visible, at most once a minute by default (never under 1 s), calls `onState` on each change
+  and resolves at a final state or abort. There is no push in this version.
+- `handoff.approve(secretId, digest)` opens `https://notjustme.us/app/#/s/<id>/r/<digest>` in a
+  new tab with `noopener,noreferrer` and nothing else, and returns that URL.
+- `createRequestsPanel({services, container, secrets})` (from `src/connect/index.js`): pick one
+  of the app's `secrets` (`{id, label}`), give a purpose, start a drill, follow and cancel
+  requests, and open notjustme.us to approve. Text only.
+- `reveal(secretId, digest, onValue)` is **not built**: it needs `reveal:true` (N1) and
+  notjustme.us's embeddable requester frame (V-5). It must be called from a click. The vault
+  frame, not the kit, makes the ephemeral key, gathers the shares, rebuilds the value and
+  re-keys the secret, and then posts the value once to the exact embedder origin. The kit calls
+  `onValue(string)` once (at most 4 KiB of text) and keeps no reference. The value is never
+  written to storage, URLs, documents, drafts, the library, reports or logs. Before
+  connecting, the consent dialog says that this app's origin will see the value. This is the
+  one exception to "credentials and keys never reach the app origin"; AGENTS.md changes
+  together with the implementation.
 
 ### P2PMFA handoffs
 
-`createP2pmfaHandoffs({config})` exposes `check(cid)`, `sign(cid)`, `verify(cid, token)` and
-`pasteToken(text)`. Each is a no-op unless its config flag is set, and each opens a new tab
-on `https://app.p2pmfa.org` from a click (*needs* P2PMFA's inbound routes, P-1 and P-2):
+`createP2pmfaHandoffs({config})` (from `src/connect/index.js`; built on `main`) exposes
+`check(cid)`, `verify(cid, token)`, `sign(cid)` and `pasteToken(text)`, plus `enabled` (the
+flags). A call whose flag is off throws code `unavailable`. Each opens a new tab on
+`https://app.p2pmfa.org`, and must be called from a click:
 
-| Call | Opens | Carries |
-| --- | --- | --- |
-| `check(cid)` | `#/check` | the CID |
-| `sign(cid)` | `#/sign-link` | the CID; the tab keeps an opener so it can return the token |
-| `verify(cid, token)` | `#/verify-link` | the CID and the token |
+| Call | Needs | Opens | Tab |
+| --- | --- | --- | --- |
+| `check(cid)` | `check` | `#/check?cid=<CID>` (P2PMFA FK1, built there, not deployed) | `noopener,noreferrer` |
+| `verify(cid, token)` | `signedLinks` | `#/verify-link?cid=<CID>&token=<token>` (P2PMFA FK2, built there, not deployed) | `noopener,noreferrer` |
+| `sign(cid, {signal})` | `signedLinks` | `#/sign-link?cid=<CID>` (P2PMFA FK2, built there, not deployed) | no `noopener` (N4), but see below |
 
-Nothing else is ever put in these URLs: no name, code, document text or setting. Results stay
-on app.p2pmfa.org; the kit never receives or shows a verification result.
+P2PMFA accepts only a full 94-character CID (a document over 64 bytes); a shorter kit CID,
+which embeds its content, a URL or anything else throws code `invalid` (`p2pmfaCID(value)`
+tells which). Nothing else is ever put in these URLs: no name, code, document text or setting.
+Results stay on app.p2pmfa.org; the kit never receives or shows a verification result.
 
-`sign` resolves with a token when the P2PMFA tab posts
-`{source: 'p2pmfa', type: 'link-token', cid, token}` from exactly `https://app.p2pmfa.org`
-for the same CID, or when the user pastes one (`pasteToken`). Anything else is ignored. The
-promise rejects with code `aborted` when the tab closes without a token.
+`sign` resolves when the user pastes the token P2PMFA shows (`pasteToken`, which trims and
+checks it and returns it). app.p2pmfa.org sends `Cross-Origin-Opener-Policy: same-origin`, so
+the tab has no opener and looks closed to the kit at once: N4's `postMessage` return cannot
+happen, and paste is the only path (P2PMFA `spec/link-v1.md`). The kit still accepts
+`{source: 'p2pmfa', type: 'link-token', cid, token}` from exactly that tab and
+`https://app.p2pmfa.org` for the same CID, should P2PMFA ever relax that header; anything else
+is ignored. `sign` rejects with code `blocked` if the browser refuses the tab, and `aborted`
+when `signal` aborts or a newer `sign` replaces it. Tokens are 349 characters. A token is
+useless until the writer exists (below).
 
-### Signed links (reader in 0.7.0; writer later)
+`createP2pmfaNotice({handoffs, intent, cid, container})` renders, beside a loaded document,
+"This link carries a P2PMFA signature. This app has not checked it; only P2PMFA can verify it."
+with "Verify in P2PMFA" for a signed link, and "Check who sent this" when checks are on. `cid`
+defaults to `intent.cid`; for a `v1.` link the app passes the document's CID. It never says
+"verified" and renders nothing when neither applies.
+
+### Signed links (reader built on `main`; writer later)
 
 A link may carry one P2PMFA token after its document part:
 
@@ -622,12 +706,13 @@ split is unambiguous. There, a `~` followed by anything but one valid token fail
 URL identity rule) and the document is not opened. In every other fragment form (legacy
 readers, `src=`, `h1=`, percent-encoded source) `~` stays ordinary text and no signature is
 recognised. The signature never
-changes the document, its CID or its drafts, and `build` drops it unless the caller passes it.
+changes the document, its CID or its drafts, and `build` drops it. The pattern is exported as
+`LINK_SIGNATURE`.
 
 Readers older than 0.7.0 misread these links: a CID followed by `~…` falls through to the
 percent-encoded source branch and opens the wrong document. **No kit writes signed links**
 until every fleet consumer has shipped a 0.7.0 or later reader for at least one minor release
-(see Versions). Until then `build({signature})` throws.
+(see Versions). Until then `build(doc, {signature})` and `link(url, cid, {signature})` throw.
 
 ## Bug reports and feature requests
 

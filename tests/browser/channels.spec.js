@@ -15,13 +15,20 @@ function postEnvelope(id, handle, channel, item, extra = {}) {
 }
 async function fakeSubEtha(context, { topics = {}, stream = {}, whoami = { handle: 'me' } } = {}) {
   // down: SubEtha cannot be reached; refuse: { status, json } answers the next posts.
-  const log = { polls: [], streams: [], posts: [], down: false, refuse: null };
+  const log = { polls: [], streams: [], posts: [], policies: {}, down: false, refuse: null };
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'X-Message-Id, X-Cost-Micros' };
   await context.route('https://subetha.us/**', async route => {
     const request = route.request(), url = new URL(request.url());
     if (log.down) return route.abort('internetdisconnected');
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: { ...cors, 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' } });
     if (url.pathname === '/v1/whoami') return route.fulfill({ headers: cors, json: whoami });
+    // topics:setup: an app device sets the part of its own topic's policy SubEtha lets it.
+    if (url.pathname.startsWith('/v1/topics/') && request.method() === 'PUT') {
+      const name = decodeURIComponent(url.pathname.slice('/v1/topics/'.length)), { policy } = JSON.parse(request.postData());
+      log.policies[name] = policy;
+      (topics[name] ??= { posts: [] }).status = policy.public_read ? 200 : 403;
+      return route.fulfill({ headers: cors, json: { name, policy } });
+    }
     if (request.method() === 'POST' && url.pathname === '/') {
       const body = JSON.parse(request.postData());
       // A dry run is the price of a send (Fragment Kit asks before every paid send).
@@ -215,6 +222,25 @@ test('Connect approves this browser at devicebasedauth.org; a post goes through 
   await expect(page.locator('#channel-setup')).toContainText('Only you can read @me/pedway_p-w114824291 so far.');
   await expect(page.locator('#channel-setup .channel-policy')).toContainText('"public_read": true');
   expect(JSON.parse(await page.evaluate(key => localStorage.getItem(key), VIEWER_KEY)).handle).toBe('me');
+});
+
+test('where devicebasedauth.org grants topics:setup, the first post opens the channel to readers itself', async ({ page, context }) => {
+  await fakeFrame(context);
+  const log = await fakeSubEtha(context);
+  await approvedBefore(page);
+  await page.addInitScript(key => localStorage.setItem(key, 'yes'), ['pedway', 'topic-setup'].join('.'));
+  await setViewer(page, { handle: 'me', publisher: 'Pat' });
+  await open(page);
+  await openChannel(page);
+  await page.locator('#channel-text').fill('Market opens at nine');
+  await page.locator('#channel-send').click();
+  await expect(page.locator('#channel-setup')).toContainText('Opened @me/pedway_p-w114824291 to everyone');
+  await expect(page.locator('#channel-setup .channel-policy')).toHaveCount(0);
+  expect(log.policies['@me/pedway_p-w114824291']).toEqual({ public_read: true, retention_s: 30 * 86400, daily_cap_micros: 100000, monthly_cap_micros: 1000000 });
+  // The device asked for the action when it connected; SubEtha's reminders topic stays private.
+  const manifest = JSON.parse(await page.frameLocator('#fk-dba-frame iframe.fk-dba-frame').locator('body').getAttribute('data-manifest'));
+  expect(JSON.stringify(manifest.grants.find(grant => grant.aud === 'subetha.us'))).toContain('topics:setup');
+  expect(Object.keys(log.policies).every(name => !name.endsWith('/pedway_reminders'))).toBe(true);
 });
 
 test('a place popup opens its channel, and a map can suggest people to follow', async ({ page, context }) => {
@@ -508,14 +534,28 @@ test.describe('sharing maps and pins', () => {
 
 // cronly, as the frame reaches it: prices, actions, jobs, runs and cron explanations.
 async function fakeCronly(context) {
-  const log = { actions: {}, jobs: {}, removed: [], quotes: 0, runs: {} };
+  const log = { actions: {}, jobs: {}, removed: [], quotes: 0, runs: {}, once: {} };
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'X-Cost-Micros' };
   await context.route('https://cronly.org/**', async route => {
     const request = route.request(), url = new URL(request.url()), method = request.method();
     if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: { ...cors, 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' } });
-    if (url.searchParams.get('dry_run') === '1') { log.quotes++; return route.fulfill({ headers: cors, json: { price_microdollars: 50, sufficient: true } }); }
     const [, kind, name, extra] = /^\/api\/(actions|jobs|cron|runs)(?:\/([^/]+))?(?:\/(.+))?$/.exec(url.pathname) ?? [];
     const full = name && decodeURIComponent(name);
+    // One-time runs (cronly's docs/one-shot-runs.md): a quote names the job's definition and the run's price.
+    if (kind === 'jobs' && extra === 'once' && method === 'POST') {
+      const body = JSON.parse(request.postData());
+      if (url.searchParams.get('dry_run') === '1') { log.quotes++; return route.fulfill({ headers: cors, json: { quote_microdollars: 100, execution_quote_microdollars: 50, definition_hash: 'def1' } }); }
+      const id = `run${String(Object.keys(log.once).length).padStart(13, '0')}`;
+      log.once[id] = { job: full, body, state: 'scheduled' };
+      return route.fulfill({ headers: cors, json: { once: { id, at: body.at, state: 'scheduled' }, execution_quote_microdollars: 50 } });
+    }
+    const onceId = kind === 'jobs' && /^once\/(.+)$/.exec(extra ?? '')?.[1];
+    if (onceId && url.searchParams.get('dry_run') !== '1') {
+      const run = log.once[onceId];
+      if (method === 'DELETE') run.state = 'cancelled';
+      return route.fulfill({ headers: cors, json: { once: { id: onceId, at: run.body.at, state: run.state } } });
+    }
+    if (url.searchParams.get('dry_run') === '1') { log.quotes++; return route.fulfill({ headers: cors, json: { price_microdollars: 50, sufficient: true } }); }
     if (kind === 'cron') return route.fulfill({ headers: cors, json: { explanation: 'At 09:00 on Monday.', next_fires: [] } });
     if (kind === 'actions' && method === 'PUT') { log.actions[full] = JSON.parse(request.postData()); return route.fulfill({ headers: cors, json: { ok: true } }); }
     if (kind === 'jobs' && method === 'PUT') { log.jobs[full] = JSON.parse(request.postData()); return route.fulfill({ headers: cors, json: { ok: true } }); }
@@ -572,6 +612,41 @@ test.describe('reminders and scheduled posts', () => {
     await expect(page.locator('#scheduled-status')).toHaveText('Lunch on the Pedway is cancelled.');
     expect(cronly.removed).toEqual([name]);
     await expect(page.locator('#scheduled-empty')).toBeVisible();
+  });
+
+  test('a reminder within 30 days is one cronly one-time run, which Cancel cancels', async ({ page, context }) => {
+    await fakeFrame(context);
+    await fakeSubEtha(context);
+    const cronly = await fakeCronly(context);
+    await approvedBefore(page);
+    await setViewer(page, { handle: 'me' });
+    await open(page);
+    const due = Math.ceil((Date.now() + 3 * 86400e3) / 3600e3) * 3600e3;
+    const wall = new Date(due).toLocaleString('sv-SE', { timeZone: 'America/Chicago' }).slice(0, 16).replace(' ', 'T');
+    await page.evaluate(() => document.getElementById('scheduled-open').click());
+    await page.locator('#scheduled-remind').click();
+    await page.locator('#remind-text').fill('Farmers market');
+    await page.locator('#remind-when').fill(wall);
+    await page.locator('#remind-lead').selectOption('0');
+    await page.locator('#remind-save').click();
+    await expect(page.locator('#app-status')).toContainText('Reminder saved: Farmers market');
+    const [name] = Object.keys(cronly.jobs);
+    // A job with no schedule of its own, and one run at the time, in UTC.
+    expect(cronly.jobs[name]).toMatchObject({ action: name, cron: null, enabled: true });
+    const [[id, run]] = Object.entries(cronly.once);
+    expect(run).toMatchObject({ job: name, state: 'scheduled', body: { at: new Date(due).toISOString(), definition_hash: 'def1', execution_limit_microdollars: 50 } });
+    // Priced first: the action, the job and the run.
+    expect(cronly.quotes).toBe(3);
+
+    await page.evaluate(() => document.getElementById('scheduled-open').click());
+    const row = page.locator(`#scheduled-list [data-job="${name.replace('pedway--', '')}"]`);
+    await expect(row).toContainText('Reminder: Farmers market');
+    // Pausing would make cronly refuse the run, so a one-time reminder has no Pause.
+    await expect(row.locator('.scheduled-pause')).toHaveCount(0);
+    await row.getByRole('button', { name: 'Cancel: Farmers market' }).click();
+    await expect(page.locator('#scheduled-status')).toHaveText('Farmers market is cancelled.');
+    expect(cronly.once[id].state).toBe('cancelled');
+    expect(cronly.removed).toEqual([name]);
   });
 
   test('Post later schedules a channel post that repeats every week', async ({ page, context }) => {
