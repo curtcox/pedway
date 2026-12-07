@@ -1,5 +1,5 @@
 // Dialog for a pin's label, icon, colour and markdown note, with a live preview.
-import { createDialog, element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { createDialog, element } from './kit.js';
 import { ICONS, LIMITS, pinLocation, inChicago } from './doc.js';
 import { encodeGeohash } from './geo/geohash.js';
 import { parseLocation, formatLocation } from './geo/formats.js';

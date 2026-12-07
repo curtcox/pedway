@@ -116,7 +116,7 @@ test('a photo takes the camera’s time, offers its position, loses its camera d
   // The map names the file by its CID; this browser holds the bytes, without the camera's EXIF.
   const stored = await page.evaluate(async cid => {
     const { readExif } = await import('./src/media-input.js');
-    const { verify } = await import('./vendor/fragment-kit-v0.5.0/src/core/cid.js');
+    const { verify } = await import('./vendor/fragment-kit-v0.6.0/src/core/cid.js');
     const blob = await (await pedway.mediaStore).get(cid);
     const bytes = new Uint8Array(await blob.arrayBuffer());
     return { exif: readExif(bytes.buffer), size: bytes.length, type: blob.type, verified: await verify(cid, bytes) };

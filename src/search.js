@@ -1,7 +1,7 @@
 // One search box for every way of naming a place: coordinates in any format,
 // Chicago addresses and corners, station and pin names, and, only when asked,
 // an OpenStreetMap address lookup.
-import { element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { element } from './kit.js';
 import { parseLocation, formatLocation } from './geo/formats.js';
 import { geocode } from './geo/geocode.js';
 import { inChicago } from './doc.js';

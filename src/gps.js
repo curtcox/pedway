@@ -1,7 +1,7 @@
 // "My location": watches the device position only after the user asks, draws it
 // with its accuracy circle, follows it until the map is dragged, and offers to
 // drop a pin there or jump to the nearest Pedway entrance.
-import { element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { element } from './kit.js';
 import { inChicago } from './doc.js';
 
 const metres = (a, b) => Math.hypot((a[0] - b[0]) * 111000, (a[1] - b[1]) * 82800);

@@ -1,4 +1,4 @@
-import { createConfig } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { createConfig } from './kit.js';
 
 export const config = createConfig({
   slug: 'pedway',

@@ -1,5 +1,5 @@
 // Share dialog: the current map's link, ready to copy or hand to the system share sheet.
-import { createDialog, element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { createDialog, element } from './kit.js';
 
 export function createShare({ urlState, getSnapshot, onQr, navigator = globalThis.navigator }) {
   const ui = createDialog('Share this map', { id: 'share-dialog' });

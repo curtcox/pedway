@@ -28,7 +28,7 @@ test('the page keeps a self-only script policy and allows map tiles', () => {
 
 test('the worker loads the manifest before the kit and keeps the tile cache', async () => {
   const worker = await fs.readFile(path.join(root, 'service-worker.js'), 'utf8');
-  assert.match(worker, /importScripts\('offline-assets\.js', 'vendor\/fragment-kit-v0\.5\.0\/src\/offline\/sw-core\.js'\)/);
+  assert.match(worker, /importScripts\('offline-assets\.js', 'vendor\/fragment-kit-v0\.6\.0\/src\/offline\/sw-core\.js'\)/);
   assert.match(worker, /extraCaches: \[TILE_CACHE\]/);
   assert.ok(worker.indexOf('FragmentKitOfflineConfig') < worker.indexOf('importScripts'));
   assert.match(worker, new RegExp(`TILE_CACHE = '${CACHE_PREFIX}-`));
@@ -51,7 +51,7 @@ test('staging copies the allowlist and leaves out tooling', async () => {
     const target = await stage(out);
     for (const entry of SHIP) await fs.access(path.join(target, entry));
     await fs.access(path.join(target, '.nojekyll'));
-    await assert.rejects(fs.access(path.join(target, 'vendor/fragment-kit-v0.5.0/tools')));
+    await assert.rejects(fs.access(path.join(target, 'vendor/fragment-kit-v0.6.0/tools')));
     await assert.rejects(fs.access(path.join(target, 'PLAN.md')));
     for (const entry of SKIP) await assert.rejects(fs.access(path.join(target, entry)));
     // The offline manifest covers every file the page needs, with matching hashes.
@@ -62,7 +62,7 @@ test('staging copies the allowlist and leaves out tooling', async () => {
     const { manifest } = await readSnapshot(DATA_DIR, await currentId());
     for (const file of ['index.html', 'style.css', 'src/app.js', 'src/offline.js', 'data/current.json', `data/snapshots/${manifest.id}.json`,
       manifest.files.pedway.path.replace(/^/, 'data/'), 'vendor/leaflet-1.9.4/leaflet.js',
-      'vendor/leaflet-1.9.4/images/marker-icon.png', 'vendor/fragment-kit-v0.5.0/src/offline/sw-core.js', 'vendor/fragment-kit-v0.5.0/vendor/lz-string-1.5.0.mjs']) {
+      'vendor/leaflet-1.9.4/images/marker-icon.png', 'vendor/fragment-kit-v0.6.0/src/offline/sw-core.js', 'vendor/fragment-kit-v0.6.0/vendor/lz-string-1.5.0.mjs']) {
       assert.ok(assets.assets.includes(file), file);
     }
     assert.ok(!assets.assets.includes('service-worker.js') && !assets.assets.includes('offline-assets.js'));

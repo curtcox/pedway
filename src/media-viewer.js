@@ -1,7 +1,7 @@
 // The media viewer (docs/media-and-chat.md, M6): one item at a time, larger than its
 // popup, with Previous and Next through the items the map shows, in the filter's order.
 // Arrow keys step through them, and so does a swipe across the picture on a phone.
-import { createDialog, element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { createDialog, element } from './kit.js';
 import { mediaLocation } from './doc.js';
 import { KIND_NAMES, mediaUrl, formatTime, publisherName } from './media.js';
 import { renderRich } from './mentions.js';

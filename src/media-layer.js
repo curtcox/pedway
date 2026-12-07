@@ -1,6 +1,6 @@
 // Draws a map document's media items as markers with popups (docs/media-and-chat.md).
 // What a popup shows of the item's file comes from src/media-view.js.
-import { element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { element } from './kit.js';
 import { mediaLocation } from './doc.js';
 import { KIND_NAMES, mediaUrl, mediaTitle, publisherName, formatTime } from './media.js';
 import { renderRich } from './mentions.js';

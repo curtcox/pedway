@@ -1,5 +1,5 @@
 // Draws a map document's pins as draggable markers with markdown popups.
-import { element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { element } from './kit.js';
 import { pinLocation, inChicago } from './doc.js';
 import { renderRich } from './mentions.js';
 import { locationView } from './location-view.js';

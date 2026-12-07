@@ -1,4 +1,4 @@
-import { createShell, createQrDialog, HashBinStore, element, openLibrary, createLibraryPanel } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { createShell, createQrDialog, HashBinStore, element, openLibrary, createLibraryPanel } from './kit.js';
 import { config, type, urlState } from './state.js';
 import { CHICAGO_BOUNDS, MIN_ZOOM, MAX_ZOOM, TILE_URL, TILE_ATTRIBUTION, LOOP_CENTER, DEFAULT_ZOOM } from './map-defaults.js';
 import { examples } from './examples.js';

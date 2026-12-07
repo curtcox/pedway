@@ -1,5 +1,5 @@
 // Draws the committed GeoJSON data and the panel that turns each layer on and off.
-import { element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { element } from './kit.js';
 import { DATA_LAYERS, POI_CATEGORIES } from './data-layers.js';
 import { MAP_LAYERS, LAYER_GROUPS, PANES, POI_MIN_ZOOM, OVERLAYS, BASE_MODES } from './map-layers.js';
 import { createBaseMap } from './base-map.js';

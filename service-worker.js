@@ -11,7 +11,7 @@ const TILE_FRESH = 7 * 24 * 3600e3;    // re-fetch tiles older than a week when 
 const TILE_TIMEOUT = 4000;             // then fall back to an older copy
 
 self.FragmentKitOfflineConfig = { extraCaches: [TILE_CACHE] };
-importScripts('offline-assets.js', 'vendor/fragment-kit-v0.5.0/src/offline/sw-core.js');
+importScripts('offline-assets.js', 'vendor/fragment-kit-v0.6.0/src/offline/sw-core.js');
 
 let puts = 0;
 async function trim(cache) {

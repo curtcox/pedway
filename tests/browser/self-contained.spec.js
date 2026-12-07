@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stage } from '../../scripts/stage.mjs';
-import { computeCID } from '../../vendor/fragment-kit-v0.5.0/src/core/cid.js';
+import { computeCID } from '../../vendor/fragment-kit-v0.6.0/src/core/cid.js';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const TYPES = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json', geojson: 'application/geo+json', svg: 'image/svg+xml', png: 'image/png' };

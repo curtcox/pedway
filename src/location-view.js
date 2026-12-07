@@ -1,5 +1,5 @@
 // Shows a point in the viewer's preferred format, with a format picker and a copy button.
-import { element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { element } from './kit.js';
 import { FORMATS, formatLocation } from './geo/formats.js';
 import { getFormat, setFormat } from './viewer-settings.js';
 

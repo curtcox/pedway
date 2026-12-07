@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fetchMediaFile, createMediaPublisher, MAX_SHOW_BYTES } from '../src/hashbin-media.js';
-import { computeCID } from '../vendor/fragment-kit-v0.5.0/src/core/cid.js';
-import { encode64 } from '../vendor/fragment-kit-v0.5.0/src/core/bytes.js';
+import { computeCID } from '../vendor/fragment-kit-v0.6.0/src/core/cid.js';
+import { encode64 } from '../vendor/fragment-kit-v0.6.0/src/core/bytes.js';
 
 const BYTES = new Uint8Array(1000).map((_, i) => i % 251);
 const photo = async (bytes = BYTES) => ({ id: 'm1', kind: 'photo', at: 'dp3wq08p0', time: '2026-11-28T17:05:00-06:00',

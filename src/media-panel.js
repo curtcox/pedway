@@ -1,7 +1,7 @@
 // The Media panel (docs/media-and-chat.md, M5): the map's media items as a list beside
 // the map (a sheet on phones), with filters by kind, time, place, level and publisher.
 // The filter is part of the map document (map.filter), so a filtered view is shareable.
-import { element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { element } from './kit.js';
 import { MEDIA_KINDS, FILTER_RADII } from './doc.js';
 import { encodeGeohash } from './geo/geohash.js';
 import { KIND_NAMES, formatTime, fromChicagoWall, toChicagoWall, publisherName } from './media.js';

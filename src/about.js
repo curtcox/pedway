@@ -1,5 +1,5 @@
 // About: what the app is, where its data comes from, what it sends where, and keyboard use.
-import { createDialog, element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { createDialog, element } from './kit.js';
 import { SELF_CONTAINED, EXTERNAL_HOSTS } from './deployment.js';
 
 const link = (text, href) => element('a', text, { href, target: '_blank', rel: 'noopener noreferrer' });

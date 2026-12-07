@@ -2,7 +2,7 @@
 // topic from the people this viewer follows, live while open, with replies, and posting
 // through the devicebasedauth.org frame. Reading public channels needs no account. Posts
 // and this viewer's profile (C2) are sent through the outbox (C4).
-import { createDialog, element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { createDialog, element } from './kit.js';
 import { encodeGeohash } from './geo/geohash.js';
 import { SUBETHA_ORIGIN, HANDLE, topicName, encodePost, decodePost, parseTopic, parseChannel, PROFILE } from './channels.js';
 import { pollTopic, streamTopics } from './subetha.js';

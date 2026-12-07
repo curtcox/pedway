@@ -1,6 +1,6 @@
 // Channels (docs/media-and-chat.md, C2): the channels this viewer follows, opening one by
 // name, sharing them as a link, this viewer's profile, and what a shared link offers.
-import { createDialog, element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { createDialog, element } from './kit.js';
 import { parseChannelWord, parseShareFragment, channelLabel, topicName, PROFILE } from './channels.js';
 import { channelLink, personLink, linkRow, shareHref } from './mentions.js';
 import { getChannels, setChannels, getFollows, setFollows, getMutes, setMutes, getHandle, getProfileAuto, setProfileAuto, getProfileSent, getPosted } from './viewer-settings.js';

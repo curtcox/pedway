@@ -1,5 +1,5 @@
 // Export the map as a file, and open map or GeoJSON files (picker or drag and drop).
-import { createDialog, element, download } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { createDialog, element, download } from './kit.js';
 import { ACCEPT, MAX_FILE_BYTES, fileStem, toGeoJSON, readMapFile, geoJSONMap, mergePins, mergeMedia, skippedNote } from './files.js';
 
 /** A small modal choice. Resolves the chosen value, or null when dismissed. */

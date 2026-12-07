@@ -2,7 +2,7 @@
 // credential and signs the requests the app asks it to make, so the page never holds a
 // token (docs/media-and-chat.md, "How the app reaches the services"). The frame shows
 // itself only when the person must act; approving happens in a devicebasedauth.org window.
-import { element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { element } from './kit.js';
 
 export const FRAME_ORIGIN = 'https://devicebasedauth.org';
 export const FRAME_URL = `${FRAME_ORIGIN}/frame/v1/`;

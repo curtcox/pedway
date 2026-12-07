@@ -4,7 +4,7 @@
 // its link unless the viewer saves one. Once per page, channels in view are asked for
 // anything newer: those with kept posts, and those the profiles of followed people say
 // they post to (C2). Channels the viewer follows are asked wherever they are.
-import { element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { element } from './kit.js';
 import { mediaLocation } from './doc.js';
 import { decodePost, topicName } from './channels.js';
 import { pollTopic } from './subetha.js';

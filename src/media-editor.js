@@ -1,7 +1,7 @@
 // The Add media dialog (docs/media-and-chat.md, M2): take or choose a photo, record
 // sound or video, choose a sound or video file, paste a link or write a note; then say
 // when, where and by whom, and add it to the map.
-import { createDialog, element } from '../vendor/fragment-kit-v0.5.0/src/index.js';
+import { createDialog, element } from './kit.js';
 import { LIMITS, MEDIA_KINDS, inChicago, normalizeMediaItem } from './doc.js';
 import { encodeGeohash } from './geo/geohash.js';
 import { parseLocation, formatLocation } from './geo/formats.js';

@@ -2,7 +2,7 @@
 import { encodeGeohash, decodeGeohash, GEOHASH_PATTERN } from './geo/geohash.js';
 import { LOOP_CENTER, DEFAULT_ZOOM, MIN_ZOOM, MAX_ZOOM, CHICAGO_BOUNDS } from './map-defaults.js';
 import { OVERLAY_DEFAULTS } from './map-layers.js';
-import { isCID } from '../vendor/fragment-kit-v0.5.0/src/core/cid.js';
+import { isCID } from './kit.js';
 
 export const LAYERS = Object.freeze({
   pedway: true, access: true, cta: true, metra: true, restroom: true,
