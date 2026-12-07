@@ -410,6 +410,6 @@ used. Snapshots, schemas and refreshes are described in
    its main branch (`a2e6178`) until a release has what Pedway uses; sharing
    maps and pins, unread counts on the map, channels at pins and points,
    events, reminders and scheduled posts (one-time runs on cronly) work.
-   Opening a channel to readers from the app is built and waits for SubEtha
-   and devicebasedauth.org to deploy `topics:setup`. See
+   A new channel is opened to readers from the app (SubEtha `topics:setup`),
+   with SubEtha's console as the fallback. See
    [docs/services-plan.md](docs/services-plan.md).

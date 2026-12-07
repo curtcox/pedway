@@ -24,6 +24,7 @@ async function fakeSubEtha(context, { topics = {}, stream = {}, whoami = { handl
     if (url.pathname === '/v1/whoami') return route.fulfill({ headers: cors, json: whoami });
     // topics:setup: an app device sets the part of its own topic's policy SubEtha lets it.
     if (url.pathname.startsWith('/v1/topics/') && request.method() === 'PUT') {
+      if (log.refusePolicy) return route.fulfill({ status: 403, headers: cors, json: { error: 'forbidden' } });
       const name = decodeURIComponent(url.pathname.slice('/v1/topics/'.length)), { policy } = JSON.parse(request.postData());
       log.policies[name] = policy;
       (topics[name] ??= { posts: [] }).status = policy.public_read ? 200 : 403;
@@ -184,10 +185,11 @@ test('Hide, Mute and Unfollow stay on this device; Save to map copies a post wit
   await expect(page.locator('#channel-follows')).toContainText('@dana');
 });
 
-test('Connect approves this browser at devicebasedauth.org; a post goes through the frame and asks for the console step once', async ({ page, context }) => {
+test('Connect approves this browser at devicebasedauth.org; a post goes through the frame and, when SubEtha will not open its channel, asks for the console step', async ({ page, context }) => {
   await fakeFrame(context);
   const log = await fakeSubEtha(context, { topics: {
     '@alice/pedway_p-w114824291': { posts: [postEnvelope(ULID(1), 'alice', 'p-w114824291', item('a1', 'Windows', { by: { name: 'Alice' } }))] } } });
+  log.refusePolicy = true;
   await setViewer(page, { follows: ['alice'], publisher: 'Pat' });
   await open(page);
   await openChannel(page);
@@ -218,17 +220,16 @@ test('Connect approves this browser at devicebasedauth.org; a post goes through 
   // Every send is priced first (the profile can still be between its price and its send).
   await expect.poll(() => log.quotes === log.posts.length).toBe(true);
   await expect.poll(() => shown(page)).toEqual([ULID(1), postedId(log)]);
-  // The new topic is private until its owner opens it in SubEtha's console.
+  // SubEtha refused to open it, so it stays private until its owner opens it in SubEtha's console.
   await expect(page.locator('#channel-setup')).toContainText('Only you can read @me/pedway_p-w114824291 so far.');
   await expect(page.locator('#channel-setup .channel-policy')).toContainText('"public_read": true');
   expect(JSON.parse(await page.evaluate(key => localStorage.getItem(key), VIEWER_KEY)).handle).toBe('me');
 });
 
-test('where devicebasedauth.org grants topics:setup, the first post opens the channel to readers itself', async ({ page, context }) => {
+test('the first post opens the channel to readers itself, through topics:setup', async ({ page, context }) => {
   await fakeFrame(context);
   const log = await fakeSubEtha(context);
   await approvedBefore(page);
-  await page.addInitScript(key => localStorage.setItem(key, 'yes'), ['pedway', 'topic-setup'].join('.'));
   await setViewer(page, { handle: 'me', publisher: 'Pat' });
   await open(page);
   await openChannel(page);

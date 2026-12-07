@@ -9,7 +9,7 @@ test('Pedway asks for its own namespace on SubEtha and cronly, within caps', () 
   const services = validateServicesConfig(SERVICES_CONFIG, config);
   assert.deepEqual(servicesGrants(services), [
     { audience: 'cronly.org', actions: ['cronly:read', 'cronly:run', 'cronly:change'], resources: ['job:pedway--*', 'action:pedway--*'], limits: { spend_usd_per_month: 1 } },
-    { audience: 'subetha.us', actions: ['subetha:publish', 'subetha:subscribe', 'subetha:notify'], resources: ['@me/pedway_*'], limits: { spend_usd_per_month: 1 } },
+    { audience: 'subetha.us', actions: ['subetha:publish', 'subetha:subscribe', 'subetha:notify', 'subetha:topics:setup'], resources: ['@me/pedway_*'], limits: { spend_usd_per_month: 1 } },
   ]);
   // github.io is a shared host, so the site opts in on purpose.
   assert.equal(services.deployments['https://curtcox.github.io/pedway/'].dba, true);

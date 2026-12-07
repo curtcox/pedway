@@ -39,13 +39,10 @@ the plan below, this list wins.
   and a spot's name travels in the poster's profile. **Setting policy from the
   app** is built: once a post shows its channel or profile is private, Pedway
   calls `subetha.setPolicy` with public reading, 30 days and caps of 10¢ a day
-  and $1 a month, and says so. It needs SubEtha's `topics:setup`, which is not
-  live (SubEtha branch `claude/dba-topic-policy` and devicebasedauth.org's
-  catalog), so Pedway asks for it only where `localStorage['pedway.topic-setup']`
-  is `'yes'` (`TOPIC_SETUP` in `src/services.js`): asking for an action the
-  catalog lacks would stop connecting. Without it, or when SubEtha refuses, the
-  one-time console step shows as before. Make it the default once both are
-  deployed. Reminders stay private. **Open a channel here** is in pin and event popups.
+  and $1 a month, and says so. It asks devicebasedauth.org for SubEtha's
+  `topics:setup` (curtcox/subetha#3, curtcox/device-based-auth#1). A browser that
+  connected before asks again for it when it next connects. When SubEtha
+  refuses, the one-time console step shows as before. Reminders stay private. **Open a channel here** is in pin and event popups.
   A long press on the map still adds a pin, whose popup then opens the spot's
   channel; there is no separate long-press menu.
 * **E1.** As planned (`src/events.js`, `src/events-layer.js`,
@@ -343,8 +340,8 @@ outbox key is `pedway-<item id>` only for posts sent the old way. Public reading
 | Fragment Kit | Release 0.6.0 from `536d063`; HEAD moves to 0.7.0-dev. | K |
 | Fragment Kit | `subetha.send` with a caller's idempotency key, and sends under a standing per-call limit without a quote each. | D3 (until then, one click per batch) |
 | Fragment Kit | `subetha.policy()`/`setPolicy()` (`topics:setup`) and `cronly.once`: **done** on main (`a2e6178`); in no release yet. | C8, E2, E3 |
-| subetha | Let a DBA app device set `public_read`, `retention_s` and caps on its own namespace's topics: **done** on branch `claude/dba-topic-policy` (action `topics:setup`), not merged or deployed. | C8 |
-| devicebasedauth.org | `subetha:topics:setup` in the catalog: a patch, not merged or deployed. | C8 |
+| subetha | Let a DBA app device set `public_read`, `retention_s` and caps on its own namespace's topics: **done** (action `topics:setup`, curtcox/subetha#3, merged 2026-12-07). | C8 |
+| devicebasedauth.org | `subetha:topics:setup` in the catalog: **done** (curtcox/device-based-auth#1, merged 2026-12-07). | C8 |
 | cronly | One-shot run-at schedules: **live** since 2026-12-06 (docs/one-shot-runs.md). | E2, E3 |
 | cronly, devicebasedauth.org | Confirm `{{dba.subetha.us}}` action proofs are deployed. | E2, E3 |
 | devicebasedauth.org | Frame v1.2 deployed; `subetha:notify` in the catalog. | D, E2 |
