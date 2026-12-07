@@ -11,7 +11,7 @@ import { formatTime } from './media.js';
  * publish() sends the profile now (from a click); setupView(topic) explains the console
  * step; onSettings() says follows or channels changed.
  */
-export function createChannelList({ onOpen, nameOf, publish, setupView, onSettings = () => {} }) {
+export function createChannelList({ onOpen, nameOf, publish, setupView, onSettings = () => {}, unreadOf = () => 0 }) {
   const ui = createDialog('Channels', { id: 'channels-dialog' });
   ui.body.classList.add('channels-body');
 
@@ -87,11 +87,11 @@ export function createChannelList({ onOpen, nameOf, publish, setupView, onSettin
     shareHeading.hidden = shareForm.hidden = !channels.length && !getFollows().length;
     mine.replaceChildren(...channels.slice().reverse().map(channel => {
       const li = element('li', null);
-      const link = channelLink(channel);
+      const link = channelLink(channel), unread = unreadOf(channel);
       const remove = element('button', 'Unfollow', { type: 'button', 'aria-label': `Unfollow ${channelLabel(channel)}` });
       void named(channel).then(name => { if (name) remove.setAttribute('aria-label', `Unfollow ${channelLabel(channel, name)}`); });
       remove.onclick = () => { setChannels(getChannels().filter(value => value !== channel)); onSettings(); render(); };
-      li.append(link, remove);
+      li.append(link, ...(unread ? [element('span', `${unread} unread`, { className: 'channel-unread' })] : []), remove);
       return li;
     }));
     void updateShare();

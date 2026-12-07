@@ -9,7 +9,7 @@ import { createMediaPanel } from './media-panel.js';
 import { createMediaViewer } from './media-viewer.js';
 import { createChannelView, setupView } from './channel-view.js';
 import { openServices } from './services.js';
-import { placeChannel, parseChannel, parseShareFragment, channelLabel } from './channels.js';
+import { placeChannel, parseChannel, parseShareFragment, channelLabel, parseTopic } from './channels.js';
 import { createProfiles } from './profiles.js';
 import { createPersonView } from './person-view.js';
 import { createChannelList } from './channel-list.js';
@@ -17,6 +17,8 @@ import { setMentionHandlers } from './mentions.js';
 import { locateChannel, channelSuggestions, personSuggestions } from './channel-places.js';
 import { openChannelStore } from './channel-store.js';
 import { createPostLayer } from './post-layer.js';
+import { createUnreadLayer } from './unread-layer.js';
+import { unreadCounts, watchedChannels, totalUnread } from './unread.js';
 import { filterMedia, isFiltering, matches } from './media-filter.js';
 import { openMediaStore } from './media-store.js';
 import { createMediaPublisher, fetchMediaFile, autoLoadable } from './hashbin-media.js';
@@ -33,7 +35,7 @@ import { createGps } from './gps.js';
 import { createSearch } from './search.js';
 import { locationView } from './location-view.js';
 import { externalLinks } from './external.js';
-import { getLayerDefaults, setLayerDefaults, getFormat, getAutoLoad, getFollows, setFollows, getChannels, getHandle } from './viewer-settings.js';
+import { getLayerDefaults, setLayerDefaults, getFormat, getAutoLoad, getFollows, setFollows, getChannels, getHandle, getMutes, getHidden, getLastRead, markRead } from './viewer-settings.js';
 import { createFileActions } from './file-actions.js';
 import { startOffline } from './offline.js';
 import { createAbout } from './about.js';
@@ -97,9 +99,11 @@ const latlonFormat = () => getFormat() === 'dms' ? 'dms' : 'decimal';
 const corners = createCorners(() => data.features.get('intersections') ?? []);
 const overlays = createOverlays(L, map, { latlonFormat, extras: { grid: group => drawCornerLabels(L, map, group, () => data.features.get('intersections') ?? []) } });
 const readout = createReadout(L, map, { latlonFormat, corner: (lat, lon) => corners.describe(lat, lon) });
+// A data file that failed to load stays said: clearing the status (a map opening) shows it again.
+let dataProblem = '';
 const data = createDataLayers(L, map, { tiles, overlays, readout,
   onChange: ({ layers, level, gps: offer, overlays: on, base }) => setLayers(layers, level, offer, on, base),
-  onError: () => setStatus('Some map data could not be loaded. Pins still work.'),
+  onError: () => { dataProblem = 'Some map data could not be loaded. Pins still work.'; setStatus(dataProblem); },
   // A self-contained copy contacts no other server, so it has nothing to load automatically.
   panelExtras: SELF_CONTAINED ? {} : { media: autoLoadControl() },
   // Channels need SubEtha, so a self-contained copy has none.
@@ -159,6 +163,7 @@ function showOutbox({ waiting, failed }) {
 }
 // Profiles (C2): what the people this viewer follows post to and follow.
 const profiles = SELF_CONTAINED ? null : createProfiles({ store: channelStore });
+let unread = new Map();   // channel → unread posts (showUnread)
 // Follows, mutes and followed channels changed somewhere: everything that shows them follows,
 // and the profile is sent again if its channels changed (from a click, so it can connect).
 function channelSettings({ from = null } = {}) {
@@ -166,6 +171,7 @@ function channelSettings({ from = null } = {}) {
   if (from !== 'channel') channels?.refresh();
   channelList?.refresh();
   void posts?.refreshFollowed();
+  showUnread(); watchUnread();
   if (from !== 'channel') void channels?.publishProfile({ click: Boolean(getHandle()) }).catch(() => {});
 }
 const channels = SELF_CONTAINED ? null : createChannelView({ services, store: channelStore, onOutbox: showOutbox, files: mediaFiles,
@@ -173,6 +179,7 @@ const channels = SELF_CONTAINED ? null : createChannelView({ services, store: ch
   onSuggest: handles => { current = type.normalize({ ...current, src: title.value, map: { ...current.map, follow: handles } }); changed(); },
   onSave: item => savePost(item),
   onKept: envelopes => posts.add(envelopes), onSettings: () => channelSettings({ from: 'channel' }),
+  onRead: (channel, id) => { if ((getLastRead()[channel] ?? '') < id) { markRead(channel, id); showUnread(); } },
   onProfile: value => channelList?.profileStatus(value), onSentProfile: (handle, envelope) => profiles.sent(handle, envelope),
   complete: async (kind, query, place) => {
     if (kind === 'person') return personSuggestions(query, [...getFollows(), ...(posts?.items() ?? []).map(item => item.by?.handle).filter(Boolean)]);
@@ -196,7 +203,7 @@ async function openChannel(channel, { move = false } = {}) {
   channels.open({ channel, title, place: parsed.kind === 'place' ? parsed.key : null, lat, lon });
 }
 const personView = SELF_CONTAINED ? null : createPersonView({ profiles, onSettings: () => channelSettings() });
-const channelList = SELF_CONTAINED ? null : createChannelList({ onOpen: channel => openChannel(channel), nameOf: channelName,
+const channelList = SELF_CONTAINED ? null : createChannelList({ onOpen: channel => openChannel(channel), nameOf: channelName, unreadOf: channel => unread.get(channel) ?? 0,
   publish: () => channels.publishProfile({ click: true, force: true }), setupView, onSettings: () => channelSettings() });
 // @people and #channels in any text open here; elsewhere they are ordinary links.
 if (!SELF_CONTAINED) setMentionHandlers({ person: handle => { channelList.close(); personView.open(handle); }, channel: channel => void openChannel(channel), name: channelName });
@@ -209,7 +216,32 @@ function savePost(item) {
 // Channel posts from the people this viewer follows, on the map beside its own media (C3).
 const posts = SELF_CONTAINED ? null : createPostLayer(L, map, data.groups.get('posts'), {
   store: channelStore, placeName: mediaPlaceName, files: mediaFiles, onSave: item => savePost(item), profiles, locate,
-  onView: id => viewer.open(viewable(), id), onChannel: place => channels.open(place), onChange: () => showMedia() });
+  onView: id => viewer.open(viewable(), id), onChannel: place => channels.open(place), onChange: () => { showMedia(); showUnread(); } });
+// Unread posts in channels (U): a count at each channel's place, on the Channels button and on
+// the app's icon. Read means shown in the channel's dialog (src/channel-view.js onRead).
+const unreadLayer = SELF_CONTAINED ? null : createUnreadLayer(L, map, data.groups.get('unread'), { locate, nameOf: channelName, onOpen: channel => void openChannel(channel) });
+let unreadTotal = -1;
+function showUnread() {
+  if (!posts) return;
+  unread = unreadCounts(posts.envelopes(), { lastRead: getLastRead(), follows: getFollows(), mutes: getMutes(), hidden: getHidden(), handle: getHandle() });
+  void unreadLayer.render(unread);
+  const total = totalUnread(unread);
+  const button = document.getElementById('channels-open');
+  if (button) {
+    button.replaceChildren('Channels', ...(total ? [element('span', String(total), { className: 'menu-count', 'aria-hidden': 'true' })] : []));
+    if (total) button.setAttribute('aria-label', `Channels, ${total} unread`); else button.removeAttribute('aria-label');
+  }
+  if (total === unreadTotal) return;
+  unreadTotal = total;
+  if (total) void navigator.setAppBadge?.(total)?.catch(() => {}); else void navigator.clearAppBadge?.()?.catch(() => {});
+}
+// Which channels to keep live: those this map's pins name, those followed, then those with kept posts.
+function watchUnread() {
+  if (!posts) return;
+  const kept = posts.envelopes().slice().sort((a, b) => (a.id < b.id ? 1 : -1)).map(envelope => parseTopic(envelope.topic)?.channel).filter(Boolean);
+  const named = current.map.pins.map(pin => pin.ch).filter(Boolean);
+  void posts.watch(watchedChannels({ named, followed: getChannels(), kept }));
+}
 const viewer = createMediaViewer({ placeName: mediaPlaceName, files: mediaFiles, isPost, onShowOnMap: id => showMediaOnMap(id) });
 function showMediaOnMap(id) {
   const key = isPost(id) ? 'posts' : 'media', layer = key === 'posts' ? posts : media;
@@ -276,7 +308,7 @@ function snapshot() {
   return type.normalize({ src: title.value, map: { ...current.map,
     view: { c: [clamp(center.lat, south, north), clamp(center.lng, west, east)], z: clamp(Math.round(map.getZoom()), MIN_ZOOM, MAX_ZOOM) } } });
 }
-function setStatus(message, ...extra) { status.replaceChildren(message, ...extra); status.hidden = !message; }
+function setStatus(message, ...extra) { message ||= dataProblem; status.replaceChildren(message, ...extra); status.hidden = !message; }
 
 // Pins: every change replaces the list, redraws, and writes the URL.
 const findPin = id => current.map.pins.find(pin => pin.id === id);
@@ -537,6 +569,8 @@ if (posts) {
     await profiles.readAll(getFollows());
     await posts.refreshFollowed();
     refresh();
+    showUnread();
+    watchUnread();
   });
   map.on('moveend', refresh);
   addEventListener('online', refresh);

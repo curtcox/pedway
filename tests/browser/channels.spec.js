@@ -352,6 +352,39 @@ test.describe('offline', () => {
   });
 });
 
+test('unread posts show as a count at their channel’s place until the channel is opened', async ({ page, context }) => {
+  const topic = '@alice/pedway_p-w114824291';
+  const topics = { [topic]: { posts: [postEnvelope(ULID(1), 'alice', MACYS.channel, item('a1', 'One')), postEnvelope(ULID(2), 'alice', MACYS.channel, item('a2', 'Two'))] } };
+  const stream = {};
+  const log = await fakeSubEtha(context, { topics, stream });
+  // Set once, so what is read survives the reload below.
+  await page.addInitScript(([key, value]) => { if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(value)); },
+    [VIEWER_KEY, { follows: ['alice'], channels: [MACYS.channel] }]);
+  await open(page);
+  const badge = page.locator('.unread-badge');
+  await expect(badge).toHaveText('2');
+  await expect(badge).toHaveAttribute('aria-label', /^2 unread posts/);
+  await expect(page.locator('#channels-open')).toHaveAttribute('aria-label', 'Channels, 2 unread');
+  // The followed channel is kept live, in one stream.
+  await expect.poll(() => log.streams.some(names => names.includes(topic))).toBe(true);
+
+  await badge.click();
+  await expect(page.locator('#channel-dialog h2')).toContainText('channel');
+  await expect.poll(() => shown(page)).toContain(ULID(2));
+  await expect(badge).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#channels-open')).not.toHaveAttribute('aria-label', /unread/);
+
+  // Read stays read after a reload; a new post arriving live counts.
+  await page.reload();
+  await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+  stream[topic] = [postEnvelope(ULID(3), 'alice', MACYS.channel, item('a3', 'Three'))];
+  await expect(badge).toHaveText('1', { timeout: 15000 });
+  // The Channels list says so too.
+  await page.evaluate(() => pedway.channelList.open());
+  await expect(page.locator('#channels-dialog .channel-unread')).toHaveText('1 unread');
+});
+
 test.describe('posts on the map', () => {
   const ALICE_POST = postEnvelope(ULID(1), 'alice', 'p-w114824291', item('a1', 'Windows are up', { by: { name: 'Alice' } }));
   const marker = (page, id) => page.locator(`.post-marker[data-media="${id}"]`);

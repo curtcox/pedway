@@ -6,7 +6,7 @@ import { isCID } from './kit.js';
 
 export const LAYERS = Object.freeze({
   pedway: true, access: true, cta: true, metra: true, restroom: true,
-  food: false, store: false, museum: false, park: false, media: true, posts: true,
+  food: false, store: false, museum: false, park: false, media: true, posts: true, unread: true,
   green: true, water: true, streets: true, rail: true, buildings: true, labels: true,
 });
 // Where the base map comes from (BASE_MODES in map-layers.js).

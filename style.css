@@ -316,3 +316,12 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 /* Channel posts on the map (src/post-layer.js): round, with a gold ring, apart from the map's own media. */
 .post-marker .media-icon { border-radius: 50%; border-color: #facc15; }
 .media-list-post .media-icon { border-radius: 50%; }
+
+/* Unread channel posts (src/unread-layer.js): a count at each channel's place. */
+.unread-badge-icon { background: none; border: none; }
+.unread-badge { transform: translate(-50%, -50%); min-width: 1.75rem; height: 1.75rem; padding: 0 0.4rem; border-radius: 0.875rem;
+  border: 2px solid #fff; background: #b91c1c; color: #fff; font: 700 0.8rem/1 system-ui, sans-serif; cursor: pointer;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.4); }
+.unread-badge:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
+.menu-count { display: inline-block; margin-inline-start: 0.35rem; padding: 0 0.4rem; border-radius: 0.6rem; background: #b91c1c; color: #fff; font-size: 0.75rem; }
+.channel-unread { margin-inline-start: 0.4rem; font-size: 0.8rem; font-weight: 700; color: #b91c1c; }

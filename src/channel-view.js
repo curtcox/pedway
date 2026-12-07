@@ -55,7 +55,7 @@ export function setupView(topic) {
  * resolves [{ text, label }] completing a # or @ word being typed.
  */
 export function createChannelView({ services = null, store = Promise.resolve(null), files, onSave, onSuggest = null, onOutbox = () => {}, onKept = () => {}, onSettings = () => {},
-  onProfile = () => {}, onSentProfile = () => {}, complete = null }) {
+  onProfile = () => {}, onSentProfile = () => {}, onRead = () => {}, complete = null }) {
   // The close event comes a moment after closing; a channel opened again by then keeps going.
   const ui = createDialog('Channel', { id: 'channel-dialog', onClose: () => { if (!ui.dialog.open) stop(); } });
   const heading = ui.dialog.querySelector('h2');
@@ -222,6 +222,8 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
     const pending = waiting.filter(entry => entry.topic === mine && !isProfile(entry));
     list.replaceChildren(...shown.map(postView), ...pending.map(pendingView));
     empty.hidden = shown.length + pending.length > 0;
+    // What shows in an open channel counts as read (U).
+    if (place && ui.dialog.open && shown.length) onRead(place.channel, shown.at(-1).id);
     empty.textContent = readers().length ? 'No posts here yet from the people you follow.' : 'Follow someone to see their posts here.';
     renderTools();
   }

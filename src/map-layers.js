@@ -52,6 +52,8 @@ export const MAP_LAYERS = Object.freeze([
   // Channel posts from the people this viewer follows (src/post-layer.js, docs/media-and-chat.md C3):
   // not part of the map, so a self-contained copy, which has no channels, leaves it out.
   { key: 'posts', group: 'map', title: 'Channel posts from people you follow', source: { kind: 'channels' }, default: true, channels: true },
+  // How many posts in each channel this viewer has not read, at the channel's place (src/unread-layer.js, docs/services-plan.md U).
+  { key: 'unread', group: 'map', title: 'Unread channel posts', source: { kind: 'channels' }, default: true, channels: true },
 ].map(Object.freeze));
 
 /** The layer keys a map document holds, with each one's default. */
