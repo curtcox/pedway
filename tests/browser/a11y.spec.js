@@ -208,6 +208,7 @@ test('reduced motion turns off map animation', async ({ page }) => {
 
 test('pins and the search suggestions can be reached and used with the keyboard', async ({ page }) => {
   await open(page, './?example=meet');
+  await page.evaluate(() => pedway.data.loaded);
   const marker = page.locator('.leaflet-marker-icon.pin-marker').first();
   await expect(marker).toHaveAttribute('tabindex', '0');
   await expect(marker).toHaveAttribute('role', 'button');

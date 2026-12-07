@@ -52,7 +52,7 @@ test('new media ids are short, valid and different', () => {
   const ids = new Set(Array.from({ length: 200 }, () => newMediaId()));
   assert.equal(ids.size, 200);
   for (const id of ids) assert.ok(/^[a-z0-9]+$/.test(id) && id.length <= LIMITS.mediaId, id);
-  assert.equal(newMediaId(0, () => 0), 'm00000');
+  assert.equal(newMediaId(0, () => 0), 'm0000000');
 });
 
 // MP4 boxes: size, type, payload.

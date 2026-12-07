@@ -93,7 +93,7 @@ export function cameraTime({ time, offset } = {}) {
 }
 /** A new media item id: 'm' and the time, then randomness, so items made on two phones never clash. */
 export function newMediaId(now = Date.now(), random = Math.random) {
-  return 'm' + now.toString(36) + Math.floor(random() * 36 ** 4).toString(36).padStart(4, '0');
+  return 'm' + now.toString(36) + Math.floor(random() * 36 ** 6).toString(36).padStart(6, '0');
 }
 
 // What a link is, for its card (docs/media-and-chat.md, M4). Sites are named, never embedded.

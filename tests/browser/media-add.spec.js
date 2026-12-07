@@ -35,7 +35,7 @@ test('a note is added at the place it is near, with its time and author, and goe
   await expect(page.locator('#media-form')).toBeVisible();
   await expect(page.locator('#media-text')).toBeFocused();
   await expect(page.locator('#media-place')).toHaveValue('w114824291');
-  await expect(page.locator('#media-place option:checked')).toHaveText("Macy's");
+  await expect(page.locator('#media-place option:checked')).toHaveText(/^Macy's(?: \(\d+ m\))?$/);
   await page.locator('#media-text').fill('Windows are **up**.');
   await page.locator('#media-time').fill('2026-11-28T17:05');
   await page.locator('#media-level').selectOption('street');

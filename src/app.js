@@ -658,11 +658,12 @@ function apply(doc) {
 
 // Map moves and title edits update the URL (debounced by Fragment Kit).
 function changed() {
-  ++loadRevision; lastNavigationEvent = null;
+  ++loadRevision;
   const doc = snapshot();
   document.title = doc.src ? `${doc.src} — Pedway Tools` : 'Pedway Tools — Chicago Pedway maps';
   libraryPanel?.changed();
   if (fingerprint(doc) === written) return;
+  lastNavigationEvent = null;
   written = fingerprint(doc); current = doc;
   urlState.write(doc);
 }

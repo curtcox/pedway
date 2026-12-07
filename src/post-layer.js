@@ -74,8 +74,12 @@ export function createPostLayer(L, map, group, { store, placeName, files, onView
 
   async function remember(list) {
     if (!list.length) return;
-    for (const envelope of list) envelopes.set(envelope.id, envelope);
-    recompute();
+    let added = false;
+    for (const envelope of list) {
+      if (!envelopes.has(envelope.id)) added = true;
+      envelopes.set(envelope.id, envelope);
+    }
+    if (added) recompute();
   }
 
   // Declared before the return: a const after it would never be initialized.

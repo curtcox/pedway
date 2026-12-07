@@ -41,7 +41,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .pin-field input[type="text"], .pin-field select, .pin-field textarea { font: inherit; padding: 8px; border: 1px solid var(--fk-border, #ccc); border-radius: 6px; background: transparent; color: inherit; box-sizing: border-box; width: 100%; }
 .pin-field input[type="color"] { width: 64px; height: 38px; padding: 2px; }
 .pin-row { display: flex; gap: 16px; align-items: end; }
-.pin-row .pin-field:first-child { flex: 1; }
+.pin-row .pin-field:first-child { flex: 1; min-width: 0; }
 .pin-preview-heading { margin: 0; font-size: .9rem; }
 .pin-preview { border: 1px dashed var(--fk-border, #ccc); border-radius: 6px; padding: 8px; max-height: 200px; overflow: auto; max-width: none; }
 .pin-where { margin: 0; font-size: .8rem; color: var(--fk-muted, #555); }
@@ -56,7 +56,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 #pin-dialog { max-height: calc(100dvh - 24px); overflow: auto; }
 #pin-dialog .pin-preview { max-height: 140px; }
 #pin-form { gap: 10px; }
-.pin-buttons { position: sticky; bottom: -1px; padding: 8px 0 2px; background: var(--fk-surface, #fff); }
+#pin-form .pin-buttons { position: sticky; bottom: -1px; padding: 8px 0 2px; background: var(--fk-surface, #fff); }
 .location-view { display: grid; gap: 4px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--fk-border, #ddd); }
 .location-format { font: inherit; font-size: .8rem; padding: 2px 4px; max-width: 100%; }
 .location-row { display: flex; gap: 8px; align-items: center; }
@@ -161,7 +161,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .base-label-building span { color: #5b5047; font-size: 10px; }
 /* A larger popup close button: easier to tap, and clear of WCAG 2.2's 24 px target spacing whatever lies beside it. */
 .leaflet-container a.leaflet-popup-close-button { width: 32px; height: 32px; font: 22px/32px Tahoma, Verdana, sans-serif; }
-.leaflet-popup-content { margin-right: 32px; max-height: min(380px, calc(100dvh - 240px)); overflow-y: auto; }
+.leaflet-popup-content { margin-right: 32px; }
 .leaflet-bottom { z-index: 650; }
 
 /* Add media */

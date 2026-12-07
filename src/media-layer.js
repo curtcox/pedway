@@ -70,7 +70,7 @@ function popup(item, { placeName, onRemove, onView, onRemind, canRemind, files, 
  * shown while canRemind() says scheduling is available.
  */
 export function createMediaLayer(L, map, group, { placeName, onRemove = null, onView = null, onRemind = null, canRemind = () => true, files = {}, verified = false, actions = null, markerClass = '' }) {
-  const markers = new Map(), urls = new Set(), controllers = new Set();
+  const markers = new Map(), signatures = new Map(), urls = new Set(), controllers = new Set();
   let open = null;
   map.on('popupopen', event => { open = event.popup; });
   // Leaflet sizes and pans a popup when it opens; content that arrives later (a file from
@@ -88,11 +88,16 @@ export function createMediaLayer(L, map, group, { placeName, onRemove = null, on
   });
   return {
     render(items) {
-      group.clearLayers(); markers.clear();
       // A popup taller than the map leaves room for it would slide under the controls on a
       // phone, so its content scrolls instead (the panning padding is set in src/app.js).
       const maxHeight = Math.max(240, map.getSize().y - 150);
+      const keep = new Set();
       for (const item of items) {
+        keep.add(item.id);
+        const sig = JSON.stringify(item);
+        // Keep unchanged markers in place so background refreshes never close an open popup.
+        if (markers.has(item.id) && signatures.get(item.id) === sig) continue;
+        if (markers.has(item.id)) { group.removeLayer(markers.get(item.id)); markers.delete(item.id); signatures.delete(item.id); }
         const name = mediaTitle(item);
         const marker = L.marker(mediaLocation(item), { icon: icon(L, item, markerClass), title: name, alt: name, keyboard: true })
           .bindPopup(() => popup(item, options), { minWidth: 200, maxWidth: 300, maxHeight }).addTo(group);
@@ -100,6 +105,10 @@ export function createMediaLayer(L, map, group, { placeName, onRemove = null, on
         marker.on('add', () => marker.getElement()?.setAttribute('data-media', item.id));
         marker.getElement()?.setAttribute('data-media', item.id);
         markers.set(item.id, marker);
+        signatures.set(item.id, sig);
+      }
+      for (const [id, marker] of markers) {
+        if (!keep.has(id)) { group.removeLayer(marker); markers.delete(id); signatures.delete(id); }
       }
     },
     open(id) { markers.get(id)?.openPopup(); },

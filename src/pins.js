@@ -50,10 +50,11 @@ export function createPinLayer(L, map, { onEdit, onMove, onChannel = null, onSha
     group,
     render(pins) {
       group.clearLayers(); markers.clear();
+      const maxHeight = Math.max(240, map.getSize().y - 150);
       for (const pin of pins) {
         const name = pin.label || 'Pin';
         const marker = L.marker(pinLocation(pin), { icon: icon(L, pin), title: name, alt: name, keyboard: true, draggable: true, autoPan: true })
-          .bindPopup(() => popup(pin, onEdit, onChannel, onShare, onRemind, canRemind), { minWidth: 200, maxWidth: 300, autoPanPaddingBottomRight: [12, 36] }).addTo(group);
+          .bindPopup(() => popup(pin, onEdit, onChannel, onShare, onRemind, canRemind), { minWidth: 200, maxWidth: 300, maxHeight }).addTo(group);
         marker.getElement()?.setAttribute('data-pin', pin.id);
         marker.on('dragend', () => {
           const { lat, lng } = marker.getLatLng();
