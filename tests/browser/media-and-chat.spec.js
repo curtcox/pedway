@@ -103,7 +103,7 @@ test('C2 & M5: Follow from a map item popup, and filter by “Only people I foll
   const doc = {
     src: 'Media follow test',
     map: {
-      view: { c: [MACYS.lat, MACYS.lon], z: 17 },
+      view: { c: [MACYS.lat, MACYS.lon], z: 15 },
       media: [
         { id: 'm1', kind: 'text', at: 'dp3wq08p0', place: 'w114824291', time: '2026-11-28T17:05:00-06:00', by: { name: 'Alice', handle: 'alice' }, text: 'From Alice' },
         { id: 'm2', kind: 'text', at: 'dp3wq08p2', time: '2026-11-28T17:10:00-06:00', by: { name: 'Bob', handle: 'bob' }, text: 'From Bob' },

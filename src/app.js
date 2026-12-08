@@ -60,7 +60,7 @@ const status = document.getElementById('app-status');
 const title = element('input', null, { id: 'map-title', type: 'text', placeholder: 'Untitled map', 'aria-label': 'Map title', maxlength: 120, autocomplete: 'off' });
 
 let current = type.normalize({ src: '' });
-let loadRevision = 0, lastNavigationEvent = location.href;
+let loadRevision = 0, lastNavigationEvent = location.href, lastPopstateHref = null;
 const fingerprint = doc => JSON.stringify(doc);
 let written = fingerprint(current);
 let libraryPanel = null;   // set once the library opens; null where IndexedDB is unavailable
@@ -385,6 +385,7 @@ function openSharedMap(link) {
   history.replaceState(null, '', urlState.build(snapshot()).href);
   history.pushState(null, '', href);
   lastNavigationEvent = href;
+  lastPopstateHref = null;
   void navigate(href);
 }
 // Reminders and scheduled posts on cronly (E2, E3).
@@ -729,7 +730,7 @@ document.addEventListener('keydown', event => { if (event.key === 'Escape' && pl
 function whenSettled(work) { if (map._animatingZoom) map.once('zoomend', work); else work(); }
 function recenter() { whenSettled(() => map.setView(LOOP_CENTER, DEFAULT_ZOOM, motion)); }
 
-let applied = false;
+let applied = false, applying = false;
 function apply(doc) {
   applied = true;
   current = type.normalize(doc);
@@ -740,8 +741,15 @@ function apply(doc) {
   showMedia();
   data.show(current.map);
   if (postsReady) watchUnread();
-  whenSettled(() => map.setView(current.map.view.c, current.map.view.z, { animate: false }));
+  // Set written before setView so its synchronous moveend never wipes lastNavigationEvent
+  // or schedules a redundant URL write; applying also protects against 1-pixel rounding.
   written = fingerprint(current);
+  whenSettled(() => {
+    const wasApplying = applying;
+    applying = true;
+    try { map.setView(current.map.view.c, current.map.view.z, { animate: false }); }
+    finally { applying = wasApplying; }
+  });
 }
 
 // Map moves and title edits update the URL (debounced by Fragment Kit).
@@ -751,7 +759,7 @@ function changed() {
   document.title = doc.src ? `${doc.src} — Pedway Tools` : 'Pedway Tools — Chicago Pedway maps';
   libraryPanel?.changed();
   if (fingerprint(doc) === written) return;
-  lastNavigationEvent = null;
+  if (!applying) lastNavigationEvent = null;
   written = fingerprint(doc); current = doc;
   urlState.write(doc);
 }
@@ -839,8 +847,13 @@ const qr = createQrDialog({ config, urlState,
   onLoad: outcome => outcome.kind === 'cid' ? navigate(new URL('#' + outcome.cid, location.href).href) : navigate(outcome.href) });
 
 function navigateFromEvent(event) {
-  // WebKit fires both popstate and hashchange for one fragment navigation.
-  if (event.type === 'hashchange' && event.newURL !== location.href) return;
+  // WebKit fires both popstate and hashchange for one fragment navigation, often ~50 ms apart.
+  if (event.type === 'hashchange') {
+    if (event.newURL !== location.href) return;
+    if (lastPopstateHref === location.href) { lastPopstateHref = null; return; }
+  } else if (event.type === 'popstate') {
+    lastPopstateHref = location.href;
+  }
   if (lastNavigationEvent === location.href) return;
   lastNavigationEvent = location.href;
   void navigate();
@@ -854,6 +867,7 @@ function openDoc(doc) {
   apply(doc);
   history.pushState(null, '', urlState.build(current).href);
   lastNavigationEvent = location.href;
+  lastPopstateHref = null;
 }
 
 // Library: named maps with history, kept in this browser (IndexedDB).

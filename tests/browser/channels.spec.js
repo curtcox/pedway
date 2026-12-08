@@ -832,10 +832,11 @@ test.describe('posts on the map', () => {
     await open(page);
     await readChannel(page);
     topics['@alice/pedway_p-w114824291'].posts.push(postEnvelope(ULID(2), 'alice', 'p-w114824291', item('a2', 'Now a line')));
+    // Unload the first page before resetting log.polls so no pending timer from it fires during reload.
+    await page.goto('about:blank');
     log.polls.length = 0;
 
-    await page.reload();
-    await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+    await open(page);
     await expect(marker(page, ULID(1))).toHaveCount(1);
     await page.evaluate(() => { pedway.map.setView([41.88386, -87.62693], 16, { animate: false }); });
     await expect(marker(page, ULID(2))).toHaveCount(1);

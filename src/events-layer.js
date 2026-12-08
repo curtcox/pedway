@@ -11,7 +11,7 @@ import { eventTimeText, isPast, eventCalendar, calendarFileName } from './events
  * and onRemind(id) are the popup's buttons (null leaves one out).
  */
 export function createEventLayer(L, map, group, { placeName = async () => null, link = () => null, onEdit, onMove, onChannel = null, onShare = null, onRemind = null, canRemind = () => true }) {
-  const markers = new Map();
+  const markers = new Map(), signatures = new Map();
   function icon(event) {
     const node = element('span', '▦', { className: 'event-icon', 'aria-hidden': 'true' });
     return L.divIcon({ html: node, className: `event-marker${isPast(event) ? ' event-past' : ''}`, iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -14] });
@@ -49,17 +49,27 @@ export function createEventLayer(L, map, group, { placeName = async () => null, 
   }
   return {
     render(events) {
-      group.clearLayers(); markers.clear();
+      const keep = new Set();
       for (const event of events) {
+        keep.add(event.id);
+        const sig = JSON.stringify([event, isPast(event)]);
+        // Keep unchanged markers in place so re-renders never close an open popup.
+        if (markers.has(event.id) && signatures.get(event.id) === sig) continue;
+        if (markers.has(event.id)) { group.removeLayer(markers.get(event.id)); markers.delete(event.id); signatures.delete(event.id); }
         const name = `${event.title}, ${eventTimeText(event)}`;
         const marker = L.marker(pinLocation(event), { icon: icon(event), title: name, alt: name, keyboard: true, draggable: true, autoPan: true })
           .bindPopup(() => popup(event), { minWidth: 220, maxWidth: 300 }).addTo(group);
+        marker.on('add', () => marker.getElement()?.setAttribute('data-event', event.id));
         marker.getElement()?.setAttribute('data-event', event.id);
         marker.on('dragend', () => {
           const { lat, lng } = marker.getLatLng();
           if (inChicago(lat, lng)) onMove(event.id, lat, lng); else marker.setLatLng(pinLocation(event));
         });
         markers.set(event.id, marker);
+        signatures.set(event.id, sig);
+      }
+      for (const [id, marker] of markers) {
+        if (!keep.has(id)) { group.removeLayer(marker); markers.delete(id); signatures.delete(id); }
       }
     },
     open(id) { markers.get(id)?.openPopup(); },

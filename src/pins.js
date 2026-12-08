@@ -45,16 +45,22 @@ function popup(pin, onEdit, onChannel, onShare, onRemind, canRemind) {
 }
 
 export function createPinLayer(L, map, { onEdit, onMove, onChannel = null, onShare = null, onRemind = null, canRemind = () => true }) {
-  const group = L.layerGroup().addTo(map), markers = new Map();
+  const group = L.layerGroup().addTo(map), markers = new Map(), signatures = new Map();
   return {
     group,
     render(pins) {
-      group.clearLayers(); markers.clear();
-      const maxHeight = Math.max(240, map.getSize().y - 150);
+      const maxHeight = Math.max(200, map.getSize().y - 230);
+      const keep = new Set();
       for (const pin of pins) {
+        keep.add(pin.id);
+        const sig = JSON.stringify(pin);
+        // Keep unchanged markers in place so re-renders never close an open popup.
+        if (markers.has(pin.id) && signatures.get(pin.id) === sig) continue;
+        if (markers.has(pin.id)) { group.removeLayer(markers.get(pin.id)); markers.delete(pin.id); signatures.delete(pin.id); }
         const name = pin.label || 'Pin';
         const marker = L.marker(pinLocation(pin), { icon: icon(L, pin), title: name, alt: name, keyboard: true, draggable: true, autoPan: true })
           .bindPopup(() => popup(pin, onEdit, onChannel, onShare, onRemind, canRemind), { minWidth: 200, maxWidth: 300, maxHeight }).addTo(group);
+        marker.on('add', () => marker.getElement()?.setAttribute('data-pin', pin.id));
         marker.getElement()?.setAttribute('data-pin', pin.id);
         marker.on('dragend', () => {
           const { lat, lng } = marker.getLatLng();
@@ -62,6 +68,10 @@ export function createPinLayer(L, map, { onEdit, onMove, onChannel = null, onSha
           else marker.setLatLng(pinLocation(pin));
         });
         markers.set(pin.id, marker);
+        signatures.set(pin.id, sig);
+      }
+      for (const [id, marker] of markers) {
+        if (!keep.has(id)) { group.removeLayer(marker); markers.delete(id); signatures.delete(id); }
       }
     },
     open(id) { markers.get(id)?.openPopup(); },

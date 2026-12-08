@@ -106,9 +106,10 @@ export function createMediaLayer(L, map, group, { placeName, onRemove = null, on
   });
   return {
     render(items) {
-      // A popup taller than the map leaves room for it would slide under the controls on a
-      // phone, so its content scrolls instead (the panning padding is set in src/app.js).
-      const maxHeight = Math.max(240, map.getSize().y - 150);
+      // A popup taller than the map leaves room for it would slide under the controls or push
+      // its own marker out of view on a phone, so its content scrolls instead (110 px top
+      // auto-pan padding + ~90 px popup chrome + 30 px bottom padding).
+      const maxHeight = Math.max(200, map.getSize().y - 230);
       const keep = new Set();
       for (const item of items) {
         keep.add(item.id);

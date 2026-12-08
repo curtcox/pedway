@@ -44,8 +44,15 @@ test('search reads corners, addresses and coordinates without the network', asyn
     ['16T DM 47906 36872', { lat: 41.88206, lon: -87.62785 }],
   ]) {
     await search(page, text);
-    await expect(page.locator('.leaflet-popup .search-hit').last()).toBeVisible();
-    await expect.poll(async () => metres(await center(page), expected), { message: text }).toBeLessThan(40);
+    // Check the hit's own coordinates and that it is in view: on short mobile screens,
+    // popup auto-pan shifts the map center ~50 m north to keep the popup clear of controls.
+    await expect.poll(async () => {
+      const hit = page.locator('.leaflet-popup .search-hit').last();
+      if (!await hit.isVisible()) return Infinity;
+      const coords = (await hit.locator('.location-value').textContent() ?? '').split(',').map(Number);
+      return coords.length === 2 && coords.every(Number.isFinite) ? metres({ lat: coords[0], lon: coords[1] }, expected) : Infinity;
+    }, { message: text }).toBeLessThan(40);
+    await expect.poll(() => page.evaluate(([lat, lon]) => pedway.map.getBounds().contains([lat, lon]), [expected.lat, expected.lon]), { message: `${text} in view` }).toBe(true);
   }
   expect(requests).toHaveLength(0);
 });
@@ -85,7 +92,11 @@ test('unknown addresses go to OpenStreetMap only when searched, and results stay
   expect(requests).toHaveLength(1);
   expect(requests[0].searchParams.get('q')).toBe('Navy Pier');
   expect(requests[0].searchParams.get('bounded')).toBe('1');
-  await expect.poll(async () => metres(await center(page), { lat: 41.8917, lon: -87.6086 })).toBeLessThan(40);
+  await expect.poll(async () => {
+    const coords = (await page.locator('.leaflet-popup .search-hit .location-value').last().textContent() ?? '').split(',').map(Number);
+    return coords.length === 2 && coords.every(Number.isFinite) ? metres({ lat: coords[0], lon: coords[1] }, { lat: 41.8917, lon: -87.6086 }) : Infinity;
+  }).toBeLessThan(40);
+  await expect.poll(() => page.evaluate(() => pedway.map.getBounds().contains([41.8917, -87.6086]))).toBe(true);
 
   // The same search again is answered from the cache.
   await search(page, 'navy pier');

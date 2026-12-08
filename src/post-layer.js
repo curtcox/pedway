@@ -89,12 +89,14 @@ export function createPostLayer(L, map, group, { store, placeName, files, onView
   }
   const newestKept = topic => [...envelopes.values()].filter(envelope => envelope.topic === topic).map(envelope => envelope.id).sort().at(-1) ?? null;
   async function ask(topics) {
-    for (const topic of topics) refreshed.add(topic);
-    const results = await Promise.all(topics.map(topic => pollTopic(topic, { since: newestKept(topic), fetch }).catch(() => null)));
-    results.forEach((result, index) => { if (result?.status === 'ok') present.add(topics[index]); });
+    const todo = [...new Set(topics)].filter(topic => !refreshed.has(topic));
+    if (!todo.length) return;
+    for (const topic of todo) refreshed.add(topic);
+    const results = await Promise.all(todo.map(topic => pollTopic(topic, { since: newestKept(topic), fetch }).catch(() => null)));
+    results.forEach((result, index) => { if (result?.status === 'ok') present.add(todo[index]); });
     const fresh = results.filter(result => result?.status === 'ok').flatMap(result => result.envelopes);
     // A channel that could not be reached is asked again next time.
-    results.forEach((result, index) => { if (!result || result.status === 'error') refreshed.delete(topics[index]); });
+    results.forEach((result, index) => { if (!result || result.status === 'error') refreshed.delete(todo[index]); });
     if (!fresh.length) return;
     void (await store)?.keep(fresh).catch(() => {});
     await remember(fresh);
@@ -133,7 +135,10 @@ export function createPostLayer(L, map, group, { store, placeName, files, onView
     /** Stops the live stream. */
     unwatch() { watching?.controller.abort(); watching = null; },
     /** Envelopes that arrived elsewhere (a channel open in its dialog). */
-    add(list) { void remember(list); },
+    add(list) {
+      for (const envelope of list) if (envelope?.topic) { refreshed.add(envelope.topic); present.add(envelope.topic); }
+      void remember(list);
+    },
     /** Follows, mutes or hidden posts changed. */
     refilter() { recompute(); },
     /** The posts to show, as media items keyed by message id. */
