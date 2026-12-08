@@ -3,6 +3,7 @@
 import { element } from './kit.js';
 import { mediaLocation } from './doc.js';
 import { KIND_NAMES, mediaUrl, mediaTitle, publisherName, formatTime } from './media.js';
+import { HANDLE } from './channels.js';
 import { renderRich } from './mentions.js';
 import { locationView } from './location-view.js';
 import { externalLinks } from './external.js';
@@ -17,7 +18,7 @@ function icon(L, item, markerClass = '') {
 // A channel post's publisher is the account SubEtha published it in; a map item's is a claim.
 export const byLine = (item, verified) => verified ? `By ${publisherName(item.by)}, on SubEtha` : `By ${publisherName(item.by)}, as named in this map`;
 
-function popup(item, { placeName, onRemove, onView, onRemind, canRemind, files, view, verified, actions: extra }) {
+function popup(item, { placeName, onRemove, onHide, onFollow, canFollow, onPostChannel, onView, onRemind, canRemind, files, view, verified, actions: extra }) {
   const body = element('div', null, { className: verified ? 'media-popup post-popup' : 'media-popup', 'data-media': item.id });
   const heading = element('h3', KIND_NAMES[item.kind]);
   // This browser's own copy of the file shows here, under the heading.
@@ -51,7 +52,24 @@ function popup(item, { placeName, onRemove, onView, onRemind, canRemind, files, 
     remind.onclick = () => { view.close(); onRemind(item); };
     actions.append(remind);
   }
+  // Following from a map item or post with a SubEtha handle (C2).
+  const handle = item.by?.handle?.toLowerCase();
+  if (onFollow && handle && HANDLE.test(handle) && canFollow(handle)) {
+    const follow = element('button', `Follow @${handle}`, { type: 'button', className: 'media-follow' });
+    follow.onclick = () => { onFollow(handle); follow.disabled = true; follow.textContent = `Following @${handle}`; };
+    actions.append(follow);
+  }
+  if (onPostChannel) {
+    const post = element('button', 'Post to channel', { type: 'button', className: 'media-post-channel', 'aria-label': `Post to channel: ${mediaTitle(item)}` });
+    post.onclick = () => { view.close(); onPostChannel(item); };
+    actions.append(post);
+  }
   if (extra) actions.append(...extra(item));
+  if (onHide) {
+    const hide = element('button', 'Hide', { type: 'button', className: 'media-hide', 'aria-label': `Hide ${mediaTitle(item)} on this device` });
+    hide.onclick = () => onHide(item.id);
+    actions.append(hide);
+  }
   if (onRemove) {
     const remove = element('button', 'Remove from map', { type: 'button', className: 'media-remove' });
     remove.onclick = () => onRemove(item.id);
@@ -69,7 +87,7 @@ function popup(item, { placeName, onRemove, onView, onRemind, canRemind, files, 
  * markerClass styles their markers apart; onRemove is then null. onRemind(item) is Remind me,
  * shown while canRemind() says scheduling is available.
  */
-export function createMediaLayer(L, map, group, { placeName, onRemove = null, onView = null, onRemind = null, canRemind = () => true, files = {}, verified = false, actions = null, markerClass = '' }) {
+export function createMediaLayer(L, map, group, { placeName, onRemove = null, onHide = null, onFollow = null, canFollow = () => false, onPostChannel = null, onView = null, onRemind = null, canRemind = () => true, files = {}, verified = false, actions = null, markerClass = '' }) {
   const markers = new Map(), signatures = new Map(), urls = new Set(), controllers = new Set();
   let open = null;
   map.on('popupopen', event => { open = event.popup; });
@@ -79,7 +97,7 @@ export function createMediaLayer(L, map, group, { placeName, onRemove = null, on
     if (!open?.isOpen() || !open._contentNode?.querySelector('.media-popup')) return;
     open._updateLayout(); open._updatePosition(); open._adjustPan();
   };
-  const options = { placeName, onRemove, onView, onRemind, canRemind, files, view: { urls, controllers, relayout, close: () => map.closePopup() }, verified, actions };
+  const options = { placeName, onRemove, onHide, onFollow, canFollow, onPostChannel, onView, onRemind, canRemind, files, view: { urls, controllers, relayout, close: () => map.closePopup() }, verified, actions };
   // Object URLs for previews live as long as their popup, and so do downloads.
   map.on('popupclose', () => {
     for (const url of urls) URL.revokeObjectURL(url);

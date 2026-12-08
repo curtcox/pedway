@@ -46,39 +46,93 @@ const MESSAGES = {
 };
 const message = error => MESSAGES[error?.message] ?? error?.message ?? 'HashBin could not publish the file.';
 
+/** The largest file HashBin through devicebasedauth.org accepts (Fragment Kit 0.6.0). */
+export const DBA_UPLOAD_BYTES = 1024 * 1024;
+
 /**
- * Publishes media files through the kit's HashBinStore (its SDK client keeps no
- * credentials on this origin). The viewer approves and pays for each file in HashBin's
- * own window. store: a promise of the media store (src/media-store.js).
+ * Publishes media files (and archives) to HashBin: through the kit's HashBinStore window
+ * when Pedway has a client ID (up to 5 MiB), or through devicebasedauth.org's hashbin
+ * service (up to 1 MiB, no client ID needed). store: a promise of the media store.
  */
-export function createMediaPublisher({ hashbin, store, enabled }) {
+export function createMediaPublisher({ hashbin, store, enabled = false, services = null, confirm = null }) {
   let client = null, preparing = null;
   const markPublished = async cid => { await (await store)?.markPublished(cid); };
+  const hasPopup = () => Boolean(enabled);
+  const hasDba = () => Boolean(services?.available && services?.hashbin);
+  const dbaLimit = () => services?.hashbin?.limit ?? DBA_UPLOAD_BYTES;
+  async function ensureDbaConnected() {
+    if (services.connected) return;
+    if (!(await services.reconnect())) await services.connect();
+  }
   return {
-    get enabled() { return Boolean(enabled); },
-    get ready() { return Boolean(client); },
-    /** Loads the SDK before a click, so publish() can open HashBin's window within it. */
+    get popupEnabled() { return hasPopup(); },
+    get dbaEnabled() { return hasDba(); },
+    get enabled() { return hasPopup() || hasDba(); },
+    get maxBytes() { return hasPopup() ? AUTO_LOAD_BYTES : hasDba() ? dbaLimit() : 0; },
+    canPublish(size = 0) { return hasPopup() || (hasDba() && size <= dbaLimit()); },
+    get ready() { return hasPopup() ? Boolean(client) : hasDba(); },
+    /** Loads the SDK before a click when using the popup; resolves at once for DBA. */
     prepare() {
-      if (!enabled) return Promise.reject(new Error('Publishing to HashBin is not set up for Pedway Tools yet.'));
-      if (client) return Promise.resolve(client);
-      preparing ??= hashbin.init().then(value => (client = value)).finally(() => { preparing = null; });
-      return preparing;
+      if (hasPopup()) {
+        if (client) return Promise.resolve(client);
+        preparing ??= hashbin.init().then(value => (client = value)).finally(() => { preparing = null; });
+        return preparing;
+      }
+      if (hasDba()) return Promise.resolve(services.hashbin);
+      return Promise.reject(new Error('Publishing to HashBin is not set up for Pedway Tools yet.'));
     },
     /**
-     * Not async: HashBin's window must open during the click. snapshot is the map, which
-     * comes back with the viewer if the browser blocks the window and HashBin answers by
-     * redirect instead. Resolves { cid } once published, or { redirected } as the page leaves.
+     * Not async: HashBin's popup window must open during the click when popupEnabled.
+     * Falls back to DBA (up to 1 MiB) when no client ID is configured.
+     * Resolves { cid } once published, or { redirected } as the page leaves.
      */
-    publish(item, blob, snapshot) {
-      if (!client) return Promise.reject(new Error('HashBin is still loading. Try again.'));
+    publish(item, blob, snapshot, { confirm: ask = confirm } = {}) {
       const { cid, type, ext } = item.src;
       if (blob.size !== cidLength(cid)) return Promise.reject(new Error('This browser’s copy is not the file this map names.'));
-      return client.publish(blob, { contentType: type, fileName: `${item.id}.${ext}`, clientState: { kind: 'media', cid, snapshot } }).then(async result => {
-        if (result.redirected) return { redirected: true };
-        if (result.cid !== cid) throw new Error('Published CID does not match content.');
-        await markPublished(cid);
-        return { cid };
-      }).catch(error => { throw new Error(message(error)); });
+      if (hasPopup()) {
+        if (!client) return Promise.reject(new Error('HashBin is still loading. Try again.'));
+        return client.publish(blob, { contentType: type, fileName: `${item.id}.${ext}`, clientState: { kind: 'media', cid, snapshot } }).then(async result => {
+          if (result.redirected) return { redirected: true };
+          if (result.cid !== cid) throw new Error('Published CID does not match content.');
+          await markPublished(cid);
+          return { cid };
+        }).catch(error => { throw new Error(message(error)); });
+      }
+      if (!hasDba()) return Promise.reject(new Error('Publishing to HashBin is not set up for Pedway Tools yet.'));
+      if (blob.size > dbaLimit()) return Promise.reject(new Error(`Files over ${formatSize(dbaLimit())} need HashBin’s own publish window, which is not set up for Pedway Tools yet.`));
+      return (async () => {
+        try {
+          await ensureDbaConnected();
+          const result = await services.publishBlob(blob, { contentType: type || 'application/octet-stream', confirm: ask });
+          if (result.cid !== cid) throw new Error('Published CID does not match content.');
+          await markPublished(cid);
+          return { cid };
+        } catch (error) { throw new Error(message(error)); }
+      })();
+    },
+    /**
+     * Publishes raw bytes or text (such as a C7 archive map document) to HashBin via DBA
+     * (up to 1 MiB) or the popup SDK (when configured). Resolves { cid } or { redirected }.
+     */
+    async publishRaw(data, { contentType = 'application/json', fileName = 'archive.json', snapshot = null, confirm: ask = confirm } = {}) {
+      const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data;
+      if (hasDba() && bytes.length <= dbaLimit()) {
+        try {
+          await ensureDbaConnected();
+          const result = await services.publishBlob(bytes, { contentType, confirm: ask });
+          return { cid: result.cid };
+        } catch (error) { throw new Error(message(error)); }
+      }
+      if (hasPopup()) {
+        const sdk = await this.prepare();
+        try {
+          const result = await sdk.publish(new Blob([bytes], { type: contentType }), { contentType, fileName, clientState: { kind: 'archive', snapshot } });
+          if (result.redirected) return { redirected: true };
+          return { cid: result.cid };
+        } catch (error) { throw new Error(message(error)); }
+      }
+      if (hasDba()) throw new Error(`Archives over ${formatSize(dbaLimit())} need HashBin’s own publish window, which is not set up for Pedway Tools yet.`);
+      throw new Error('Publishing to HashBin is not set up for Pedway Tools yet.');
     },
     /**
      * HashBin's answer when it returned by redirect (#hashbin_publish=…): { cid, snapshot }

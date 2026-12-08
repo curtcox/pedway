@@ -19,4 +19,5 @@ test('the map shows posts by followed or own handles, never muted ones or hidden
   assert.equal(postItem(post).id, ULID(1), 'shown under its message id, so it never clashes with the map’s items');
   assert.equal(post.item.id, 'i1', 'saving it keeps the item as posted');
   assert.deepEqual(postItem(post).by, { handle: 'alice' });
+  assert.deepEqual(ids({ follows: ['alice', 'bob'], hiddenKinds: ['text'] }), [], 'hidden media kinds are left out');
 });

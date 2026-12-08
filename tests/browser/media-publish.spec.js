@@ -259,13 +259,14 @@ test.describe('showing a published file', () => {
     await expect(popup(page).getByRole('button', { name: 'Try again' })).toBeEnabled();
   });
 
-  test('without a client ID there is no Publish button and About does not list hashbin.org', async ({ page }) => {
-    await addPhoto(page, { publishing: false });
+  test('without a client ID, files up to 1 MB publish through DBA and About lists hashbin.org', async ({ page }) => {
+    await addPhoto(page, { publishing: true });
     await expect(popup(page).locator('.media-local')).toContainText('Kept only in this browser');
-    await expect(popup(page).locator('.media-publish-button')).toHaveCount(0);
+    await expect(popup(page).locator('.media-publish-button')).toBeEnabled();
+    await expect(popup(page).locator('.media-publish')).toContainText('devicebasedauth.org (up to 1 MB)');
     await page.evaluate(() => { pedway.map.closePopup(); });
     await menu(page, 'about-open');
     await expect(page.locator('#about-dialog')).toContainText('256t.us');
-    await expect(page.locator('#about-dialog')).not.toContainText('hashbin.org');
+    await expect(page.locator('#about-dialog')).toContainText('hashbin.org');
   });
 });

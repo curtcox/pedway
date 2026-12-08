@@ -18,9 +18,10 @@ export const SERVICES_CONFIG = Object.freeze({
   dba: { frame: DBA_FRAME },
   subetha: { routes: ['dba'], namespaces: ['pedway'], actions: ['publish', 'subscribe', 'notify', 'topics:setup'], push: { notification: 'text' }, budget: { month: 1 } },
   cronly: { routes: ['dba'], namespaces: ['pedway'], actions: ['read', 'run', 'change'], budget: { month: 1 } },
+  hashbin: { routes: ['dba'], actions: ['content:write'], retentionMonths: 3, budget: { month: 1 } },
   deployments: DEPLOYMENTS,
   budget: { day: 0.25, month: 2 },
-  purpose: 'Post to place channels, share maps and pins with the people who follow you, and send yourself reminders.',
+  purpose: 'Post to place channels, share maps and pins, upload files to HashBin, and send yourself reminders.',
 });
 /**
  * A post or profile priced at or under this (USD) goes without asking each time: connecting
@@ -62,7 +63,7 @@ export async function openServices({ config, type, storage = globalThis.localSto
   let connected = false;
   return {
     kit, available: kit.available, reason: kit.reason,
-    get cronly() { return kit.cronly; }, get subetha() { return kit.subetha; }, get push() { return kit.push; },
+    get cronly() { return kit.cronly; }, get subetha() { return kit.subetha; }, get hashbin() { return kit.hashbin; }, get push() { return kit.push; },
     get connected() { return connected; },
     /** True once this browser has agreed to connect: later connects answer without a new question. */
     get consented() { return consented(); },
@@ -110,6 +111,26 @@ export async function openServices({ config, type, storage = globalThis.localSto
       if (!this.canOpenTopics) return false;
       const policy = await kit.subetha.setPolicy(serviceName(topic), PUBLIC_TOPIC);
       return policy.publicRead === true;
+    },
+    /**
+     * Publishes bytes, text or a Blob to HashBin through devicebasedauth.org (up to 1 MiB).
+     * Quoted first; if cost > 0, confirm(cost, info) must say yes (or cost <= POST_PRICE_LIMIT
+     * when confirm is omitted). Resolves { cid, size, expiresAt, cost, extended }.
+     */
+    async publishBlob(data, { contentType = 'application/octet-stream', retentionMonths = 3, confirm = null } = {}) {
+      if (!kit.hashbin) throw new ServiceError('unavailable', 'HashBin uploads through devicebasedauth.org are not enabled.');
+      const payload = data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data;
+      const quote = await kit.hashbin.quote('hashbin.publish', payload, { contentType, retentionMonths });
+      if (quote.cost > 0) {
+        if (confirm) {
+          if (!(await confirm(quote.cost, { cid: quote.cid, size: typeof payload === 'string' ? new TextEncoder().encode(payload).length : payload.length, retentionMonths }))) {
+            throw new ServiceError('price', 'The file was not published: cancelled before paying on HashBin.');
+          }
+        } else if (quote.cost > POST_PRICE_LIMIT) {
+          throw new ServiceError('price', `Uploading to HashBin would cost $${quote.cost.toFixed(4)}, more than Pedway sends without asking.`);
+        }
+      }
+      return kit.hashbin.publish(payload, { contentType, retentionMonths, confirmedCost: quote.cost });
     },
   };
 }

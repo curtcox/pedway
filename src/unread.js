@@ -16,12 +16,13 @@ export const MAX_WATCHED = 50;
  * hidden, newer than lastRead (or, for a channel never read, from the last 7 days). A post
  * sent twice counts once.
  */
-export function unreadCounts(envelopes, { lastRead = {}, follows = [], mutes = [], hidden = [], handle = null, now = Date.now() } = {}) {
-  const people = new Set(follows), muted = new Set(mutes), gone = new Set(hidden), seen = new Set(), counts = new Map();
+export function unreadCounts(envelopes, { lastRead = {}, follows = [], mutes = [], hidden = [], hiddenKinds = [], handle = null, now = Date.now() } = {}) {
+  const people = new Set(follows), muted = new Set(mutes), gone = new Set(hidden), masked = new Set(hiddenKinds), seen = new Set(), counts = new Map();
   for (const envelope of envelopes) {
     // Posts and shares (SH) count alike; a share sent to followers counts in 'shared'.
     const post = decodePost(envelope) ?? decodeShare(envelope);
     if (!post || !people.has(post.handle) || muted.has(post.handle) || post.handle === handle || gone.has(post.id)) continue;
+    if (post.item && masked.has(post.item.kind)) continue;
     const key = `${post.handle}/${post.item?.id ?? post.share.id}`;
     if (seen.has(key)) continue;
     seen.add(key);

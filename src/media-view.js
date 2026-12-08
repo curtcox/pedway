@@ -41,11 +41,15 @@ function localPreview(item, slot, card, { localFile, publisher, onPublish }, { u
     const open = card;
     if (file.published || !open) return;
     open.hidden = true;
-    if (publisher?.enabled) box.append(publishControls(item, file.blob, { publisher, onPublish, done: () => {
+    const canPublish = publisher?.canPublish ? publisher.canPublish(file.blob.size) : Boolean(publisher?.enabled);
+    if (canPublish) box.append(publishControls(item, file.blob, { publisher, onPublish, done: () => {
       note.textContent = 'Published to HashBin. Anyone with this map can now open it.';
       open.hidden = false;
       relayout();
     } }));
+    else if (publisher?.enabled) {
+      box.append(element('p', 'Files over 1.0 MB need HashBin’s own publish window, which is not set up for Pedway Tools yet.', { className: 'media-hint' }));
+    }
     relayout();
   }).catch(() => {});
 }
@@ -54,7 +58,10 @@ function publishControls(item, blob, { publisher, onPublish, done }) {
   const box = element('div', null, { className: 'media-publish' });
   const button = element('button', 'Publish to HashBin', { type: 'button', className: 'media-publish-button' });
   const status = element('p', '', { className: 'media-publish-status', role: 'status' });
-  box.append(button, element('p', 'HashBin shows the file, how long it keeps it and its price, and you approve it there. It is paid from your own HashBin balance.', { className: 'media-hint' }), status);
+  const hint = publisher.popupEnabled === false
+    ? 'Uploads through devicebasedauth.org (up to 1 MB) and asks before paying from your HashBin balance.'
+    : 'HashBin shows the file, how long it keeps it and its price, and you approve it there. It is paid from your own HashBin balance.';
+  box.append(button, element('p', hint, { className: 'media-hint' }), status);
   // HashBin's window must open in the click itself, so its code is loaded beforehand.
   if (!publisher.ready) {
     button.disabled = true;

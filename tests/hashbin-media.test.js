@@ -123,3 +123,33 @@ test('HashBin’s answer by redirect brings back the map, and notes the file onl
   assert.deepEqual(await publisher.callback('#x'), { error: 'This page has no record of that HashBin save. Publish the file again from its popup.', snapshot: null });
   assert.deepEqual(calls.marked, [item.src.cid]);
 });
+
+test('without a client ID, files up to 1 MiB and raw archives publish through DBA HashBin', async () => {
+  const item = await photo();
+  const blob = new Blob([BYTES], { type: 'image/jpeg' });
+  const marked = [], published = [];
+  const store = Promise.resolve({ markPublished: async cid => { marked.push(cid); } });
+  const services = {
+    available: true, connected: false,
+    hashbin: { limit: 1024 * 1024 },
+    async reconnect() { this.connected = true; return true; },
+    async connect() { this.connected = true; return true; },
+    async publishBlob(data, opts) {
+      const bytes = data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data;
+      const cid = await computeCID(bytes);
+      published.push({ size: bytes.length, contentType: opts.contentType, cid });
+      return { cid, size: bytes.length };
+    },
+  };
+  const publisher = createMediaPublisher({ hashbin: { init: () => assert.fail('no popup SDK') }, store, enabled: false, services });
+  assert.equal(publisher.enabled, true);
+  assert.equal(publisher.popupEnabled, false);
+  assert.equal(publisher.dbaEnabled, true);
+  assert.equal(publisher.canPublish(BYTES.length), true);
+  assert.equal(publisher.canPublish(2 * 1024 * 1024), false);
+  assert.deepEqual(await publisher.publish(item, blob, {}), { cid: item.src.cid });
+  assert.deepEqual(marked, [item.src.cid]);
+  const raw = await publisher.publishRaw('{"archive":true}', { contentType: 'application/json' });
+  assert.equal(raw.cid, await computeCID(new TextEncoder().encode('{"archive":true}')));
+  assert.equal(published.length, 2);
+});

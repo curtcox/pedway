@@ -31,6 +31,7 @@ test('own, muted, hidden, unfollowed and repeated posts do not count', () => {
   const counts = unreadCounts([mine, muted, stranger, hidden, once, twice, notPost],
     { follows: ['alice', 'me', 'mal'], mutes: ['mal'], hidden: [hidden.id], handle: 'me', now: NOW });
   assert.deepEqual([...counts], [['p-w1', 1]]);
+  assert.deepEqual([...unreadCounts([once], { follows: ['alice'], hiddenKinds: ['text'], now: NOW })], [], 'hidden kinds do not count as unread');
 });
 
 test('badges stay small and say what they count', () => {

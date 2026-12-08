@@ -13,7 +13,7 @@ export const RESEND_MS = 20 * 86400e3;
 export function profileDue(message, sent, now = Date.now()) {
   return !sent || sent.message !== message.message || now - sent.at > RESEND_MS;
 }
-export const ownProfile = ({ name, posts, follows, names }) => encodeProfile({ name, posts, follows, names });
+export const ownProfile = ({ name, posts, follows, names, archive }) => encodeProfile({ name, posts, follows, names, archive });
 
 /** The newest valid profile among envelopes, or null. */
 export function newestProfile(envelopes) {

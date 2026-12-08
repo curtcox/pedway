@@ -4,7 +4,7 @@
 import { MAX_FILE_BYTES, MAX_PHOTO_SIDE, readExif, videoHasLocation, typeOfFile, extensionFor, extensionOf, kindOfType, baseType } from './media-input.js';
 import { formatSize } from './media.js';
 
-const tooLarge = size => new Error(`This file is ${formatSize(size)}. Files added here can be at most ${formatSize(MAX_FILE_BYTES)}; share a larger one as a link instead.`);
+const tooLarge = (size, limit = MAX_FILE_BYTES) => new Error(`This file is ${formatSize(size)}. Files added here can be at most ${formatSize(limit)}; share a larger one as a link instead.`);
 
 async function decode(file) {
   // createImageBitmap applies the photo's own rotation; an <img> is the fallback (and reads HEIC in Safari).
@@ -24,7 +24,7 @@ async function decode(file) {
  * A photo, re-saved as JPEG at most MAX_PHOTO_SIDE px across and under the size limit.
  * Resolves { bytes, type, ext, w, h, exif } where exif is what the original said (time, position).
  */
-export async function preparePhoto(file) {
+export async function preparePhoto(file, { maxBytes = MAX_FILE_BYTES } = {}) {
   const exif = readExif(await file.slice(0, 256 * 1024).arrayBuffer());
   const source = await decode(file);
   const width = source.width || source.naturalWidth, height = source.height || source.naturalHeight;
@@ -37,9 +37,9 @@ export async function preparePhoto(file) {
   for (const quality of [0.85, 0.75, 0.6, 0.45]) {
     blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
     if (!blob) throw new Error('This browser could not re-save the photo.');
-    if (blob.size <= MAX_FILE_BYTES) break;
+    if (blob.size <= maxBytes) break;
   }
-  if (blob.size > MAX_FILE_BYTES) throw tooLarge(blob.size);
+  if (blob.size > maxBytes) throw tooLarge(blob.size, maxBytes);
   return { bytes: new Uint8Array(await blob.arrayBuffer()), type: 'image/jpeg', ext: 'jpg', w: canvas.width, h: canvas.height, exif };
 }
 
@@ -63,10 +63,10 @@ function measure(blob, kind) {
 }
 
 /** A sound or video file as it is: checked for size, type and recorded location. Resolves { bytes, type, ext, kind, dur, w, h }. */
-export async function prepareRecordingFile(file) {
+export async function prepareRecordingFile(file, { maxBytes = MAX_FILE_BYTES } = {}) {
   const type = typeOfFile(file.type, file.name), kind = kindOfType(type);
   if (kind !== 'audio' && kind !== 'video') throw new Error('Choose a sound or video file.');
-  if (file.size > MAX_FILE_BYTES) throw tooLarge(file.size);
+  if (file.size > maxBytes) throw tooLarge(file.size, maxBytes);
   const bytes = new Uint8Array(await file.arrayBuffer());
   if (videoHasLocation(bytes)) throw new Error('This file records where it was made, and this app does not publish that. Record it again here, or remove the location with another app first.');
   return { bytes, type, ext: extensionFor(type) || extensionOf(file.name), kind, ...await measure(file, kind) };

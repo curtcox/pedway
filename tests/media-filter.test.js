@@ -92,3 +92,9 @@ test('a filter hides markers unless it only widens the list to the whole map', (
   assert.equal(isFiltering({ where: 'place', place: 'w1' }), true);
   assert.equal(isFiltering({ kinds: ['photo'] }), true);
 });
+
+test('viewer-side “only people I follow” keeps followed and own handles without changing map.filter', () => {
+  assert.deepEqual(ids({}, { onlyFollowing: true, follows: ['alice'] }), ['a']);
+  assert.deepEqual(ids({}, { onlyFollowing: true, follows: [], handle: 'alice' }), ['a']);
+  assert.deepEqual(ids({}, { onlyFollowing: true, follows: ['bob'] }), []);
+});

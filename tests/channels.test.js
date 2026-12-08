@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { slugify, placeChannel, areaChannel, topicChannel, topicName, parseTopic, channelOf, encodePost, decodePost, MAX_MESSAGE_BYTES } from '../src/channels.js';
+import { slugify, placeChannel, areaChannel, topicChannel, topicName, parseTopic, channelOf, encodePost, decodePost,
+  encodeProfile, decodeProfile, parseRoomTopic, hostedPolicy, roomFragment, parseShareFragment, MAX_MESSAGE_BYTES } from '../src/channels.js';
+import { computeCID } from '../src/kit.js';
 import { normalizeMediaItem, type } from '../src/doc.js';
 
 const ID = '01JD5Z8W3V6X0M3K9Q2T4R7B1C', OTHER = '01JD5Z8W3V6X0M3K9Q2T4R7B1D';
@@ -77,4 +79,32 @@ test('a map can carry a community list of handles to follow, left out when empty
   assert.equal('follow' in type.normalize({ src: '', map: { follow: [] } }).map, false);
   for (const follow of [['@alice'], ['Alice'], 'alice', Array.from({ length: 51 }, (_, i) => 'h' + i)])
     assert.throws(() => type.normalize({ src: '', map: { follow } }), /follow must be a list/, JSON.stringify(follow).slice(0, 40));
+});
+
+test('profiles carry an archive CID when valid, and ignore invalid ones', async () => {
+  const cid = await computeCID(new TextEncoder().encode('{"archive":1}'));
+  const msg = encodeProfile({ name: 'Alice', posts: ['p-w114824291'], follows: ['t-regulars'], archive: cid });
+  const env = { id: ID, time: 1764371100, event: 'message', topic: '@alice/pedway_profile', content_type: 'application/json', message: msg.message };
+  const decoded = decodeProfile(env);
+  assert.equal(decoded.archive, cid);
+  const badMsg = encodeProfile({ name: 'Alice', archive: 'not-a-cid' });
+  const badDecoded = decodeProfile({ ...env, message: badMsg.message });
+  assert.equal(badDecoded.archive, null);
+});
+
+test('hosted rooms parse topics, build allowed_publishers policies, share #room= links, and read outer envelope publisher', () => {
+  assert.deepEqual(parseRoomTopic('@alice/pedway_t-regulars'), { owner: 'alice', channel: 't-regulars', kind: 'topic', key: 'regulars', topic: '@alice/pedway_t-regulars' });
+  assert.equal(parseRoomTopic('@alice/pedway_profile'), null);
+  assert.equal(parseRoomTopic('@alice/other'), null);
+  const policy = hostedPolicy(['@Bob', 'carol', 'bob', 'BAD!']);
+  assert.deepEqual(policy.allowed_publishers, ['@bob', '@carol']);
+  assert.equal(policy.public_read, true);
+  const frag = roomFragment('@alice/pedway_t-regulars');
+  assert.equal(frag, '#room=@alice/pedway_t-regulars');
+  assert.deepEqual(parseShareFragment(frag), { people: [], channels: [], room: '@alice/pedway_t-regulars', title: '' });
+  // On a hosted room, SubEtha vouches for the outer envelope's publisher; body.by.handle is still ignored.
+  const roomPost = decodePost(envelope({ topic: '@alice/pedway_p-w114824291', publisher: 'bob' }));
+  assert.equal(roomPost.handle, 'bob');
+  assert.equal(roomPost.owner, 'alice');
+  assert.equal(roomPost.item.by.handle, 'bob');
 });

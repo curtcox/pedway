@@ -41,10 +41,12 @@ function field(id, label, attributes) {
 /**
  * container: where the panel goes (beside the map). placeName(id) → a promise of the
  * place's name. onFilter(filter) asks the app to store a new filter; onPick(id) to show an
- * item on the map. mapCentre() → [lat, lon] for "Near a point".
+ * item on the map. mapCentre() → [lat, lon] for "Near a point". onOnlyFollowing(on) updates
+ * the viewer-side "only people I follow" toggle (never in links); onSavePosts(items) saves
+ * the filtered channel posts into the map (C7).
  */
-export function createMediaPanel(L, map, { container, placeName, onFilter, onPick, mapCentre, now = () => Date.now() }) {
-  let items = [], filter = {}, rangeMode = false, isPost = () => false;
+export function createMediaPanel(L, map, { container, placeName, onFilter, onPick, mapCentre, now = () => Date.now(), onOnlyFollowing = null, onSavePosts = null }) {
+  let items = [], filter = {}, rangeMode = false, isPost = () => false, onlyFollowing = false, follows = [], handle = null;
   const names = new Map();   // place id → name, once the data snapshot has answered
   const nameOf = id => names.get(id) ?? null;
 
@@ -180,17 +182,35 @@ export function createMediaPanel(L, map, { container, placeName, onFilter, onPic
   // Publisher
   const people = element('fieldset', null, { className: 'media-filter-group', id: 'filter-people' });
   people.append(element('legend', 'Publisher'));
+  const following = onOnlyFollowing ? checkbox('filter-following', 'Only people I follow (this device only)', 'following') : null;
+  if (following) following.input.onchange = () => { onlyFollowing = following.input.checked; onOnlyFollowing(onlyFollowing); };
   const peopleList = element('div', null, { className: 'media-filter-checks media-filter-people' });
-  people.append(peopleList, element('p', 'Names are as each map’s author wrote them.', { className: 'media-hint' }));
+  people.append(...(following ? [following.wrap] : []), peopleList, element('p', 'Names are as each map’s author wrote them.', { className: 'media-hint' }));
   let peopleKeys = [];
 
   const clear = element('button', 'Clear filters', { type: 'button', id: 'filter-clear' });
-  clear.onclick = () => { rangeMode = false; onFilter({}); };
+  clear.onclick = () => {
+    rangeMode = false;
+    if (onlyFollowing && onOnlyFollowing) { onlyFollowing = false; onOnlyFollowing(false); }
+    onFilter({});
+  };
   filters.append(kinds, when, where, people, clear);
+
+  // Bulk Save to map for the filtered channel posts (C7).
+  const bulkRow = element('div', null, { className: 'media-panel-bulk', id: 'media-panel-bulk', hidden: '' });
+  const savePostsBtn = element('button', 'Save posts to map', { type: 'button', id: 'media-save-posts' });
+  const bulkStatus = element('p', '', { className: 'media-hint', id: 'media-bulk-status', role: 'status' });
+  bulkRow.append(savePostsBtn, bulkStatus);
+  let shownPosts = [];
+  savePostsBtn.onclick = () => {
+    if (!onSavePosts || !shownPosts.length) return;
+    const result = onSavePosts(shownPosts);
+    if (result) bulkStatus.textContent = result;
+  };
 
   const list = element('ol', null, { className: 'media-list', id: 'media-list', 'aria-label': 'Media, oldest first' });
   const empty = element('p', '', { className: 'media-empty', id: 'media-empty', hidden: '' });
-  panel.append(head, filters, list, empty);
+  panel.append(head, filters, ...(onSavePosts ? [bulkRow] : []), list, empty);
   container.append(panel);
 
   // Arrow keys move along the list; Enter or a tap shows the item on the map.
@@ -291,9 +311,14 @@ export function createMediaPanel(L, map, { container, placeName, onFilter, onPic
       }));
     }
     for (const input of peopleList.querySelectorAll('input')) input.checked = !filter.by || filter.by.includes(input.value);
-    people.hidden = keys.length < 2 && !filter.by;
-    clear.disabled = !Object.keys(filter).length;
-    summary.textContent = Object.keys(filter).length ? 'Filters (on)' : 'Filters';
+    if (following) following.input.checked = onlyFollowing;
+    const showFollowing = Boolean(following && (follows.length > 0 || onlyFollowing || items.some(item => item.by?.handle)));
+    if (following) following.wrap.hidden = !showFollowing;
+    peopleList.hidden = keys.length < 2 && !filter.by;
+    people.hidden = peopleList.hidden && !showFollowing;
+    const active = Object.keys(filter).length > 0 || onlyFollowing;
+    clear.disabled = !active;
+    summary.textContent = active ? 'Filters (on)' : 'Filters';
     syncTimeline();
   }
 
@@ -310,7 +335,7 @@ export function createMediaPanel(L, map, { container, placeName, onFilter, onPic
     end.setAttribute('aria-valuetext', Number.isFinite(b) ? formatTime(Math.min(b, high)) : `To the last, ${formatTime(high)}`);
     // Ticks for items every other part of the filter matches; those in the time range stand out.
     const others = without(filter, 'when', 'from', 'to');
-    ticks.replaceChildren(...items.filter(item => matches(item, others, { now: now() })).map(item => {
+    ticks.replaceChildren(...items.filter(item => matches(item, others, { now: now(), onlyFollowing, follows, handle })).map(item => {
       const at = Date.parse(item.time), tick = element('span', null, { className: at >= a && at < b ? 'in' : '' });
       tick.style.left = `${(at - low) / (high - low) * 100}%`;
       return tick;
@@ -321,7 +346,13 @@ export function createMediaPanel(L, map, { container, placeName, onFilter, onPic
   function render() {
     sync();
     if (panel.hidden) return;
-    const shown = filterMedia(items, filter, { now: now(), inView: inView() });
+    const shown = filterMedia(items, filter, { now: now(), inView: inView(), onlyFollowing, follows, handle });
+    shownPosts = shown.filter(item => isPost(item.id));
+    if (onSavePosts) {
+      bulkRow.hidden = shownPosts.length === 0;
+      savePostsBtn.textContent = shownPosts.length === 1 ? 'Save 1 post to map' : `Save ${shownPosts.length} posts to map`;
+      if (!shownPosts.length) bulkStatus.textContent = '';
+    }
     const focused = document.activeElement?.closest?.('#media-list') ? document.activeElement.dataset.media : null;
     list.replaceChildren(...shown.map(listItem));
     if (focused) list.querySelector(`[data-media="${CSS.escape(focused)}"]`)?.focus();
@@ -337,10 +368,11 @@ export function createMediaPanel(L, map, { container, placeName, onFilter, onPic
 
   return {
     /** The map's items and filter changed (or were loaded). */
-    update(nextItems, nextFilter = {}, { isPost: postCheck = () => false } = {}) {
+    update(nextItems, nextFilter = {}, { isPost: postCheck = () => false, onlyFollowing: nextOnly = false, follows: nextFollows = [], handle: nextHandle = null } = {}) {
       items = nextItems; filter = nextFilter; isPost = postCheck;
+      onlyFollowing = Boolean(nextOnly); follows = nextFollows; handle = nextHandle;
       toggle.textContent = items.length ? `Media (${items.length})` : 'Media';
-      toggle.classList.toggle('filtered', Object.keys(filter).length > 0);
+      toggle.classList.toggle('filtered', Object.keys(filter).length > 0 || onlyFollowing);
       // Names come from the data snapshot, which may still be loading.
       const missing = [...new Set(items.map(item => item.place).filter(id => id && !names.has(id)))];
       if (missing.length) void Promise.all(missing.map(id => placeName(id).catch(() => null).then(name => { names.set(id, name ?? null); }))).then(() => render());

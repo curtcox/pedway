@@ -4,17 +4,17 @@ A plan for photos, audio, video and text chat tied to times and places on the
 map, published through HashBin and other shared links, carried live by SubEtha,
 and scheduled with cronly. Part of [PLAN.md](../PLAN.md).
 
-Status: M1 (media in the map document), M2 (adding media), M3 (publishing to
-HashBin, switched off until Pedway has its client ID), M4 (other shared
-links), M5 (filtering) and M6 (viewing) are built: M is done. Channels (C)
-and scheduling (S) are a plan, except what the C sections mark as built:
-C1's naming and post format, place channels with following, profiles,
-reading and posting (C2, C3), and the outbox and offline reading (C4), tested
-against stand-ins for SubEtha and the devicebasedauth.org frame. Scheduling
-is built on cronly as [services-plan.md](services-plan.md) E2 and E3 describe,
-which replaces S1's manual token: the job's own devicebasedauth.org proof
-authorizes its post. Milestones
-are M (media in links), C (channels) and S (scheduling).
+Status: M1–M6 (media in links, adding, publishing, other links, filtering and
+viewing), C1–C7 (channels, following/profiles, posting text/links/media, offline
+outbox and reading, viewer-side moderation, hosted rooms with console-step
+fallback, and archives beyond 30 days) and S (scheduling via cronly, as
+[services-plan.md](services-plan.md) E2 and E3 describe) are built and tested
+against stand-ins for HashBin, SubEtha, cronly and the devicebasedauth.org
+frame. Files up to 1 MiB and post archives publish to HashBin through
+devicebasedauth.org (Fragment Kit 0.6.0) without a client ID; HashBin's own
+publish window (up to 5 MiB) switches on when `hashbinClientId` is set in
+`src/config.js`. Milestones are M (media in links), C (channels) and S
+(scheduling).
 
 ## Goals
 
@@ -164,11 +164,16 @@ name, then adds the item and opens its popup.
 * The page's content policy gains `media-src 'self' blob:` for previews of local
   files; nothing else it may contact changes.
 
-### M3. Publishing to HashBin (built, waiting for the client ID)
+### M3. Publishing to HashBin (built; DBA up to 1 MiB, popup window up to 5 MiB with client ID)
 
-Publishing is built and tested against a stand-in for HashBin's window, and
-switches on when `hashbinClientId` is set in `src/config.js` (PLAN §8.1). Until
-then the app looks as it did after M2, and About does not list hashbin.org.
+Publishing works through two paths (`src/hashbin-media.js`, `src/services.js`):
+files up to 1 MiB (and C7 post archives) upload through Fragment Kit 0.6.0's
+`hashbin` service via `devicebasedauth.org` (`hashbin:content:write`, 3-month
+default retention, quoted and confirmed before paying), requiring no HashBin
+client ID. Once `hashbinClientId` is set in `src/config.js` (PLAN §8.1),
+HashBin's own publish window handles files up to 5 MiB (tested against a
+stand-in for HashBin's window). About lists `hashbin.org` whenever either path
+is enabled (hidden in self-contained builds).
 
 * **Publish to HashBin**, in the popup of a file this browser holds and has not
   published, sends the file through the kit's `HashBinStore` client
@@ -340,16 +345,18 @@ follow.
   The app sets a daily and monthly cap on every public topic it creates and says
   so in setup.
 
-### C2. Following and discovery (partly built)
+### C2. Following and discovery (built)
 
 Built: following by handle and unfollowing in a channel's **People you follow**
-(`getFollows` in `src/viewer-settings.js`), and community lists. A map holds one
-as `map.follow` (up to 50 handles, left out when empty); **Suggest these people
-in this map** puts the viewer's follows there, and opening such a link says
-"This map suggests following @alice on its place channels" with **Follow them**.
+(`getFollows` in `src/viewer-settings.js`), **Follow `@handle`** directly on
+channel posts, hosted-room posts, map media item popups and the media viewer,
+the viewer-side **Only people I follow** toggle in the Media panel (never
+written into shared links), and community lists. A map holds one as
+`map.follow` (up to 50 handles, left out when empty); **Suggest these people in
+this map** puts the viewer's follows there, and opening such a link says "This
+map suggests following @alice on its place channels" with **Follow them**.
 Profiles are built too (`src/profiles.js`): a handle's `pedway_profile` topic
-names it and lists its channels and spot names. Not yet: **Follow** on posts and
-items.
+names it and lists its channels, spot names and latest archive CID (C7).
 
 There is no global directory, by design. A viewer finds publishers by:
 
@@ -363,14 +370,17 @@ There is no global directory, by design. A viewer finds publishers by:
 Follows, mutes and the last message id per topic are viewer settings in local
 storage, never in links unless the viewer shares a community list on purpose.
 
-### C3. Posting and reading (built for places)
+### C3. Posting and reading (built)
 
-Built (`src/channel-view.js`, `src/subetha.js`, `src/dba-frame.js`): a **Channel**
-button in the popup of every place, station and entrance opens that place's
-channel; reading, live updates, posting text, replies, **Save to map** (which
-keeps `from`), the console step below, and posts on the map and in the M5
-filters (below). Not yet: posting photos, sound and video (they wait for HashBin
-publishing, M3), and area and topic channels outside a place's popup.
+Built (`src/channel-view.js`, `src/channel-list.js`, `src/subetha.js`,
+`src/services.js`): a **Channel** button in the popup of every place, station
+and entrance opens that place's channel; **Channels** opens topic channels
+(`#lost-and-found`), area channels at the map centre, and hosted rooms; reading,
+live updates, posting text, links, photos, sound and video (files uploaded to
+HashBin via DBA up to 1 MiB or HashBin's window up to 5 MiB when posting or
+scheduling), **Post to channel** from any map media item popup, replies, **Save
+to map** (which keeps `from`), opening new channels via `topics:setup` (with the
+console step as fallback), and posts on the map and in the M5 filters.
 
 * **Connect** (from a click) opens the DBA frame asking for `subetha:publish`
   and `subetha:subscribe` on `@me/pedway_*`, with a monthly spend cap. Until the
@@ -459,11 +469,15 @@ channel view, without SubEtha's SDK:
 * Later: SubEtha's edge transports (Bluetooth, LAN gossip) could hop posts
   between phones in the Pedway until one reaches the surface. Not in C.
 
-### C5. Viewer-side moderation (partly built)
+### C5. Viewer-side moderation (built)
 
-Built: **Mute** a handle and **Hide** a post from the channel, kept on this
-device (up to 1,000 hidden posts), and **Unmute** under People. Not yet: hiding
-a kind, and exporting or importing the lists.
+Built (`src/moderation.js`, `src/moderation-view.js`, **More → Moderation** and
+linked from **People you follow**): **Mute** a handle and **Hide** a channel
+post or map media item (kept on this device, up to 1,000 each), **Unmute** and
+reset controls, **Hide media kinds** (applies across channels, channel posts on
+the map, unread counts and map media without changing shared links), and
+**Export / Import lists** as `.json` with a review step offering **Merge** or
+**Replace** (never applied automatically).
 
 * **Mute** a handle (hides all its posts everywhere), **Hide** one post or item,
   **Unfollow**, and a setting to hide a kind (for example all video).
@@ -472,18 +486,29 @@ a kind, and exporting or importing the lists.
 * Text in posts is untrusted: rendered through the existing markdown sanitiser,
   with the same link rules as pin notes.
 
-### C6. Hosted rooms
+### C6. Hosted rooms (built with console-step fallback)
 
-A room owner adds publishers to one topic with `allowed_publishers`, so one
-thread is shared and the owner pays fan-out. SubEtha's topic policies need an
-admin credential today, so this needs either the SubEtha console or a SubEtha
-change (below).
+Built (`src/channels.js`, `src/channel-view.js`, `src/channel-list.js`): **Host
+a shared room here** in any channel builds the SubEtha topic policy JSON with
+`allowed_publishers` (with **Copy** and a link to the SubEtha console until
+SubEtha and Fragment Kit expose `allowed_publishers` to app devices) and a
+shareable `#room=@owner/pedway_…` link. Opening a room link (or typing its
+topic in **Channels**) reads and streams that single topic directly, honors
+SubEtha's outer `envelope.publisher` handle (never `body.by.handle`), offers
+**Join / Leave this room** (listed under **Hosted rooms** in **Channels**) and
+**Follow `@handle`** on posts. Room owners can post directly; posting as an
+invited guest publisher waits on cross-account room posting in SubEtha/DBA.
 
-### C7. Archives beyond 30 days
+### C7. Archives beyond 30 days (built)
 
-**Archive my posts** builds a map document (or GeoJSON) of the user's posts and
-publishes it to their HashBin account; the CID goes into their profile topic.
-**Save to map** turns any filtered set of posts into M items in the current map.
+Built (`src/archive.js`, `src/channel-list.js`, `src/person-view.js`,
+`src/media-panel.js`): **Archive my posts to HashBin** (and **Download post
+archive (.json)**) in **Channels → Your profile** builds a normalized Pedway map
+document from the user's kept posts (deduped, up to 200 items), publishes it to
+HashBin, records its CID in `pedway_profile` (`archive`), and displays **Open
+archive map** on their person profile dialog. In the **Media** panel, **Save N
+posts to map** copies the currently filtered set of channel posts into
+`map.media` as M items.
 
 ## S: scheduling with cronly
 

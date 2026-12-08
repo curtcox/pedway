@@ -3,19 +3,21 @@
 // through Fragment Kit's services and the devicebasedauth.org frame (src/services.js).
 // Reading public channels needs no account. Posts and this viewer's profile (C2) are sent
 // through the outbox (C4).
-import { createDialog, element } from './kit.js';
+import { createDialog, element, computeCID } from './kit.js';
 import { encodeGeohash } from './geo/geohash.js';
-import { SUBETHA_ORIGIN, HANDLE, ulidAt, topicName, encodePost, decodePost, parseTopic, parseChannel, PROFILE, SHARED } from './channels.js';
+import { SUBETHA_ORIGIN, HANDLE, ulidAt, topicName, encodePost, decodePost, parseTopic, parseChannel, hostedPolicy, roomFragment, PROFILE, SHARED } from './channels.js';
 import { encodeShare, decodeShare, shareName } from './shares.js';
 import { eventTimeText } from './events.js';
 import { pollTopic, streamTopics } from './subetha.js';
 import { errorOutcome } from './services.js';
-import { KIND_NAMES, formatTime, fromChicagoWall, toChicagoWall, newMediaId, publisherName, mediaUrl } from './media.js';
+import { KIND_NAMES, formatTime, formatSize, fromChicagoWall, toChicagoWall, newMediaId, publisherName, mediaUrl } from './media.js';
+import { kindOfUrl } from './media-input.js';
+import { preparePhoto, prepareRecordingFile } from './media-capture.js';
 import { renderRich, personLink, linkRow, shareHref } from './mentions.js';
 import { ownProfile, profileDue } from './profiles.js';
 import { fileCard, showFile } from './media-view.js';
-import { getFollows, setFollows, getMutes, setMutes, getHidden, setHidden, getHandle, setHandle, getPublisher,
-  getChannels, setChannels, getPosted, addPosted, getProfileAuto, getProfileSent, setProfileSent, getSpotNames } from './viewer-settings.js';
+import { getFollows, setFollows, getMutes, setMutes, getHidden, setHidden, getHiddenKinds, getHandle, setHandle, getPublisher,
+  getChannels, setChannels, getPosted, addPosted, getProfileAuto, getProfileSent, setProfileSent, getProfileArchive, getSpotNames, getRooms, setRooms } from './viewer-settings.js';
 import { copyText } from './location-view.js';
 
 export const CONSOLE_URL = `${SUBETHA_ORIGIN}/console/`;
@@ -57,7 +59,7 @@ export function setupView(topic) {
  * resolves [{ text, label }] completing a # or @ word being typed.
  */
 export function createChannelView({ services = null, store = Promise.resolve(null), files, onSave, onSuggest = null, onOutbox = () => {}, onKept = () => {}, onSettings = () => {},
-  onProfile = () => {}, onSentProfile = () => {}, onRead = () => {}, onOpenMap = () => {}, onAddPin = () => {}, onAddEvent = () => {}, onPostLater = null, complete = null }) {
+  onProfile = () => {}, onSentProfile = () => {}, onRead = () => {}, onOpenMap = () => {}, onAddPin = () => {}, onAddEvent = () => {}, onPostLater = null, onModeration = null, onOpenRoom = null, complete = null }) {
   // The close event comes a moment after closing; a channel opened again by then keeps going.
   const ui = createDialog('Channel', { id: 'channel-dialog', onClose: () => { if (!ui.dialog.open) stop(); } });
   const heading = ui.dialog.querySelector('h2');
@@ -79,13 +81,38 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
   const suggest = element('button', 'Suggest these people in this map', { type: 'button', id: 'channel-suggest' });
   const suggestNote = element('p', '', { className: 'media-hint', role: 'status' });
   suggest.onclick = () => { onSuggest?.(getFollows()); suggestNote.textContent = 'The map’s link now offers whoever opens it to follow them.'; };
-  people.append(peopleSummary, followList, followForm, followNote, ...(onSuggest ? [suggest, suggestNote] : []), muteHeading, muteList);
+  const modButton = onModeration ? element('button', 'Moderation & lists…', { type: 'button', id: 'channel-moderation' }) : null;
+  if (modButton) modButton.onclick = () => onModeration();
+  people.append(peopleSummary, followList, followForm, followNote, ...(onSuggest ? [suggest, suggestNote] : []), muteHeading, muteList, ...(modButton ? [modButton] : []));
 
-  // This channel: follow it, and share a link to it.
+  // This channel: follow it (or join a hosted room), and share a link to it.
   const tools = element('div', null, { className: 'channel-tools' });
   const followChannel = element('button', 'Follow this channel', { type: 'button', id: 'channel-follow-channel', 'aria-pressed': 'false' });
+  const joinRoom = element('button', 'Join this room', { type: 'button', id: 'channel-join-room', 'aria-pressed': 'false', hidden: '' });
   const share = linkRow({ id: 'channel-link', label: 'Link to this channel' });
-  tools.append(followChannel, share.row);
+  tools.append(followChannel, joinRoom, share.row);
+
+  // Hosted rooms (C6): let a room owner set allowed_publishers in SubEtha's console and share the room link.
+  const hostBox = element('details', null, { className: 'channel-people channel-host', id: 'channel-host', hidden: '' });
+  hostBox.append(element('summary', 'Host a shared room here'));
+  const hostIntro = element('p', 'A hosted room lets other SubEtha handles post to one topic you own, so everyone shares one thread and your account pays fan-out. Set allowed_publishers in the SubEtha console:', { className: 'media-hint' });
+  const hostPubsLabel = element('label', 'Allowed publishers (SubEtha handles, separated by commas)', { for: 'channel-host-publishers' });
+  const hostPubs = element('input', null, { id: 'channel-host-publishers', type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'bob, carol' });
+  const hostPolicyPre = element('pre', '', { className: 'channel-policy', id: 'channel-host-policy' });
+  const hostCopy = element('button', 'Copy the policy', { type: 'button', id: 'channel-host-copy' });
+  const hostConsole = element('p', 'In the ');
+  hostConsole.append(element('a', 'SubEtha console', { href: CONSOLE_URL, target: '_blank', rel: 'noopener noreferrer' }), ', open Topics, choose your topic for this channel, and set its policy to the JSON above.');
+  const hostShare = linkRow({ id: 'channel-host-link', label: 'Link to your hosted room' });
+  const hostOpen = onOpenRoom ? element('button', 'Open as hosted room', { type: 'button', id: 'channel-host-open' }) : null;
+  hostBox.append(hostIntro, hostPubsLabel, hostPubs, hostPolicyPre, hostCopy, hostConsole, hostShare.row, ...(hostOpen ? [hostOpen] : []));
+  const updateHostPolicy = () => {
+    const handles = hostPubs.value.split(/[\s,]+/).filter(Boolean);
+    hostPolicyPre.textContent = JSON.stringify(hostedPolicy(handles, PUBLIC_POLICY), null, 2);
+  };
+  hostPubs.oninput = updateHostPolicy;
+  hostCopy.onclick = async () => { hostCopy.textContent = await copyText(hostPolicyPre.textContent) ? 'Copied' : 'Copy failed'; };
+  if (hostOpen) hostOpen.onclick = () => { const handle = getHandle(); if (handle && place) onOpenRoom(topicName(handle, place.channel)); };
+
   const state = element('p', '', { className: 'channel-state', id: 'channel-state', role: 'status' });
   const notes = element('ul', null, { className: 'channel-notes', id: 'channel-notes' });
   const list = element('ol', null, { className: 'channel-posts', id: 'channel-posts', 'aria-label': 'Posts, oldest first' });
@@ -100,23 +127,49 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
   const cancelReply = element('button', 'Not a reply', { type: 'button', id: 'channel-reply-cancel' });
   const textLabel = element('label', 'Post', { for: 'channel-text' });
   const text = element('textarea', null, { id: 'channel-text', rows: 3, maxlength: 1000 });
+
+  // Attaching media or a link to a channel post (C3).
+  const attachRow = element('div', null, { className: 'channel-attach-bar', id: 'channel-attach-bar' });
+  const attachPhotoBtn = element('button', 'Attach photo', { type: 'button', id: 'channel-attach-photo' });
+  const attachFileBtn = element('button', 'Attach sound or video', { type: 'button', id: 'channel-attach-file' });
+  const attachLinkBtn = element('button', 'Attach link', { type: 'button', id: 'channel-attach-link' });
+  const photoInput = element('input', null, { type: 'file', id: 'channel-photo-input', accept: 'image/*', hidden: '', 'aria-label': 'Choose a photo to attach' });
+  const fileInput = element('input', null, { type: 'file', id: 'channel-file-input', accept: 'audio/*,video/*', hidden: '', 'aria-label': 'Choose a sound or video file to attach' });
+  attachRow.append(attachPhotoBtn, attachFileBtn, attachLinkBtn, photoInput, fileInput);
+
+  const linkBox = element('div', null, { className: 'channel-attach-link-box', id: 'channel-link-box', hidden: '' });
+  const linkUrl = element('input', null, { id: 'channel-link-url', type: 'url', placeholder: 'https://…', autocomplete: 'off', spellcheck: 'false' });
+  const linkKind = element('select', null, { id: 'channel-link-kind' });
+  for (const [value, label] of [['link', 'Link'], ['photo', 'Photo'], ['audio', 'Sound'], ['video', 'Video']]) linkKind.append(element('option', label, { value }));
+  const linkRemove = element('button', 'Remove link', { type: 'button', id: 'channel-link-remove' });
+  linkBox.append(element('label', 'Link address', { for: 'channel-link-url' }), linkUrl, element('label', 'Kind', { for: 'channel-link-kind' }), linkKind, linkRemove);
+
+  const attachPreview = element('div', null, { className: 'channel-attach-preview', id: 'channel-attach-preview', hidden: '' });
+  const attachInfo = element('p', '', { className: 'media-details', id: 'channel-attach-info' });
+  const attachRemove = element('button', 'Remove attachment', { type: 'button', id: 'channel-attach-remove' });
+  attachPreview.append(attachInfo, attachRemove);
+
   const send = element('button', 'Post', { type: 'submit', id: 'channel-send' });
   const sendState = element('p', '', { className: 'channel-send-state', id: 'channel-send-state', role: 'status' });
   const setup = element('div', null, { className: 'channel-setup', id: 'channel-setup', hidden: '' });
   const writing = element('div', null, { className: 'channel-writing' });
   // Post later (E3): cronly posts it at a time, or again and again.
   const later = element('button', 'Post later…', { type: 'button', id: 'channel-post-later' });
-  writing.append(replying, textLabel, text, send, ...(onPostLater ? [later] : []));
+  const submitRow = element('div', null, { className: 'channel-submit-row' });
+  submitRow.append(send, ...(onPostLater ? [later] : []));
+  writing.append(replying, textLabel, text, attachRow, linkBox, attachPreview, submitRow);
   compose.append(who, connect, connectNote, writing, sendState, setup);
   // Posting needs the kit's services; the frame's approval panel is the kit's own dialog.
   const frame = services?.available ? services : null;
   // Completing a # or @ word being typed (C2): nearby places, followed channels and people.
   const suggestions = element('ul', null, { className: 'channel-suggestions', id: 'channel-suggestions', hidden: '', 'aria-label': 'Suggestions' });
-  writing.insertBefore(suggestions, send);
-  ui.body.append(about, tools, people, state, notes, list, empty, ...(frame ? [compose] : []));
+  writing.insertBefore(suggestions, attachRow);
+  ui.body.append(about, tools, people, hostBox, state, notes, list, empty, ...(frame ? [compose] : []));
 
-  let place = null, controller = null, replyTo = null;
-  let pendingShare = null;   // a share waiting for this viewer to connect: { channel, share }
+  let place = null, controller = null, replyTo = null, hiddenKindCount = 0;
+  let attachment = null;   // null | { mode: 'file', kind, cid, ext, type, size, blob, w?, h?, dur?, published } | { mode: 'link' }
+  let pendingShare = null, pendingMedia = null;   // waiting for this viewer to connect
+  const isRoom = () => Boolean(place?.room);
   // Whether the frame has connected in this page: its credential outlives the page, but each
   // page asks it again (from a click; it answers at once when nothing new is asked).
   const isConnected = () => Boolean(frame?.connected);
@@ -211,6 +264,11 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
     const hide = element('button', 'Hide', { type: 'button', className: 'channel-hide', 'aria-label': `Hide this share by ${at(post.handle)}` });
     hide.onclick = () => { setHidden([...getHidden(), post.id]); posts.delete(post.id); render(); onSettings(); state.textContent = 'Hidden on this device.'; };
     actions.append(hide);
+    if (post.handle !== getHandle() && !getFollows().includes(post.handle)) {
+      const follow = element('button', `Follow ${at(post.handle)}`, { type: 'button', className: 'channel-follow-person' });
+      follow.onclick = () => { setFollows([...getFollows(), post.handle]); setMutes(getMutes().filter(value => value !== post.handle)); renderPeople(); render(); state.textContent = `Following ${at(post.handle)}.`; };
+      actions.append(follow);
+    }
     li.append(actions);
     return li;
   }
@@ -243,8 +301,14 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
     save.onclick = () => { save.disabled = true; save.textContent = onSave(post.item) ? 'Saved to map' : 'Already on the map'; };
     const hide = element('button', 'Hide', { type: 'button', className: 'channel-hide', 'aria-label': `Hide this post by ${at(post.handle)}` });
     hide.onclick = () => { setHidden([...getHidden(), post.id]); posts.delete(post.id); render(); onSettings(); state.textContent = 'Hidden on this device.'; };
-    actions.append(...(frame && getHandle() ? [reply] : []), save, hide);
+    const canPostHere = Boolean(frame && getHandle() && (!isRoom() || place.owner === getHandle()));
+    actions.append(...(canPostHere ? [reply] : []), save, hide);
     if (post.handle !== getHandle()) {
+      if (!getFollows().includes(post.handle)) {
+        const follow = element('button', `Follow ${at(post.handle)}`, { type: 'button', className: 'channel-follow-person' });
+        follow.onclick = () => { setFollows([...getFollows(), post.handle]); setMutes(getMutes().filter(value => value !== post.handle)); renderPeople(); render(); state.textContent = `Following ${at(post.handle)}.`; };
+        actions.append(follow);
+      }
       const mute = element('button', `Mute ${at(post.handle)}`, { type: 'button', className: 'channel-mute' });
       mute.onclick = () => { setMutes([...getMutes(), post.handle]); renderPeople(); load(); state.textContent = `${at(post.handle)} is muted on this device.`; };
       actions.append(mute);
@@ -258,7 +322,7 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
     head.append(element('strong', (entry.item ? publisherName(entry.item.by) : entry.share.by?.name) || at(entry.handle)), ' · ',
       element('span', entry.state === 'failed' ? `Not sent: ${entry.error}` : 'Waiting to send from this device', { className: 'channel-pending-state' }));
     const body = element('div', null, { className: 'media-text' });
-    body.append(entry.share ? shareName(entry.share) : renderRich(entry.item.text ?? ''));
+    body.append(entry.share ? shareName(entry.share) : renderRich(entry.item.text || KIND_NAMES[entry.item.kind]));
     const discard = element('button', 'Discard', { type: 'button', className: 'channel-discard', 'aria-label': 'Discard this unsent post' });
     discard.onclick = async () => { await removeEntry(entry.id); render(); };
     const actions = element('div', null, { className: 'channel-post-actions' });
@@ -268,13 +332,14 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
   }
   function render() {
     const shown = [...posts.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
-    const mine = place && getHandle() ? topicOf(getHandle()) : null;
-    const pending = waiting.filter(entry => entry.topic === mine && !isProfile(entry));
+    const mine = place && getHandle() ? (isRoom() ? (place.owner === getHandle() ? place.room : null) : topicOf(getHandle())) : null;
+    const pending = mine ? waiting.filter(entry => entry.topic === mine && !isProfile(entry)) : [];
     list.replaceChildren(...shown.map(postView), ...pending.map(pendingView));
     empty.hidden = shown.length + pending.length > 0;
     // What shows in an open channel counts as read (U).
-    if (place && ui.dialog.open && shown.length) onRead(place.channel, shown.at(-1).id);
-    empty.textContent = readers().length ? 'No posts here yet from the people you follow.' : 'Follow someone to see their posts here.';
+    if (place && !isRoom() && ui.dialog.open && shown.length) onRead(place.channel, shown.at(-1).id);
+    empty.textContent = isRoom() ? 'No posts in this hosted room yet.'
+      : readers().length ? 'No posts here yet from the people you follow.' : 'Follow someone to see their posts here.';
     renderTools();
   }
   // Keeps what arrived from SubEtha on this device, so the channel reads offline (C4).
@@ -284,10 +349,12 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
   const keyOf = post => post.item?.id ?? post.share.id;
   function add(envelope) {
     const post = decodePost(envelope) ?? decodeShare(envelope);
-    if (!post || post.topic !== topicOf(post.handle) || posts.has(post.id)) return false;
+    const expectedTopic = isRoom() ? place.room : (post ? topicOf(post.handle) : null);
+    if (!post || post.topic !== expectedTopic || posts.has(post.id)) return false;
     // A post sent twice (its first answer lost) shows once.
     if ([...posts.values()].some(other => other.handle === post.handle && keyOf(other) === keyOf(post))) return false;
     if (getMutes().includes(post.handle) || getHidden().includes(post.id)) return false;
+    if (post.item && getHiddenKinds().includes(post.item.kind)) { hiddenKindCount++; return false; }
     posts.set(post.id, post);
     return true;
   }
@@ -296,17 +363,18 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
     if (!place) return;
     controller?.abort();
     const current = controller = new AbortController();
-    posts.clear(); render(); notes.replaceChildren();
-    const handles = readers();
-    if (!handles.length) { state.textContent = ''; return; }
+    posts.clear(); hiddenKindCount = 0; render(); notes.replaceChildren();
+    const topicsToRead = isRoom() ? [place.room] : readers().map(topicOf);
+    const handles = isRoom() ? [place.owner] : readers();
+    if (!topicsToRead.length) { state.textContent = ''; return; }
     state.textContent = 'Loading posts…';
     // First what this device kept, then only what is newer from SubEtha.
-    const kept = await store.then(value => value?.posts(handles.map(topicOf)) ?? []).catch(() => []);
+    const kept = await store.then(value => value?.posts(topicsToRead) ?? []).catch(() => []);
     if (current.signal.aborted) return;
     for (const envelope of kept) add(envelope);
     render();
     const newest = topic => kept.filter(envelope => envelope.topic === topic).map(envelope => envelope.id).sort().at(-1) ?? null;
-    const results = await Promise.all(handles.map(handle => pollTopic(topicOf(handle), { since: newest(topicOf(handle)), signal: current.signal }).catch(() => null)));
+    const results = await Promise.all(topicsToRead.map(topic => pollTopic(topic, { since: newest(topic), signal: current.signal }).catch(() => null)));
     if (current.signal.aborted) return;
     if (results.every(result => !result || result.status === 'error')) {
       state.textContent = kept.length ? 'Offline: showing the posts kept on this device.' : 'Offline: nothing kept on this device for this place yet.';
@@ -318,12 +386,15 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
       const handle = handles[index];
       if (result.status === 'ok') { live.push(result.topic); keep(result.envelopes); for (const envelope of result.envelopes) add(envelope); return; }
       const mine = handle === getHandle();
-      const text = { missing: mine ? 'You have not posted here yet.' : `${at(handle)} has not posted here.`,
-        private: mine ? 'Your posts here are not public yet.' : `${at(handle)}’s posts here are not public.`,
-        error: `${at(handle)}: ${result.message}` }[result.status];
+      const text = isRoom()
+        ? { missing: `No posts in ${place.room} yet.`, private: `${place.room} is not public yet.`, error: `${place.room}: ${result.message}` }[result.status]
+        : { missing: mine ? 'You have not posted here yet.' : `${at(handle)} has not posted here.`,
+            private: mine ? 'Your posts here are not public yet.' : `${at(handle)}’s posts here are not public.`,
+            error: `${at(handle)}: ${result.message}` }[result.status];
       notes.append(element('li', text));
       if (mine && result.status === 'private') void showSetup(result.topic);
     });
+    if (hiddenKindCount) notes.append(element('li', `${hiddenKindCount} post${hiddenKindCount === 1 ? '' : 's'} hidden by your media kind settings.`));
     render();
     if (!live.length) { state.textContent = ''; return; }
     const lastId = [...posts.keys()].sort().at(-1) ?? null;
@@ -334,10 +405,25 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
 
   function renderTools() {
     if (!place) return;
+    if (isRoom()) {
+      followChannel.hidden = true; joinRoom.hidden = false;
+      const joined = getRooms().includes(place.room);
+      joinRoom.textContent = joined ? 'Joined this room' : 'Join this room';
+      joinRoom.setAttribute('aria-pressed', String(joined));
+      return;
+    }
+    followChannel.hidden = false; joinRoom.hidden = true;
     const following = getChannels().includes(place.channel);
     followChannel.textContent = following ? 'Following this channel' : 'Follow this channel';
     followChannel.setAttribute('aria-pressed', String(following));
   }
+  joinRoom.onclick = () => {
+    if (!isRoom()) return;
+    const joined = getRooms().includes(place.room);
+    setRooms(joined ? getRooms().filter(value => value !== place.room) : [...getRooms(), place.room]);
+    renderTools(); onSettings();
+    state.textContent = joined ? 'Left this hosted room.' : 'Joined this hosted room (listed under Channels).';
+  };
   // A click, so a profile that changes can be sent at once when this browser has connected before.
   followChannel.onclick = () => {
     const following = getChannels().includes(place.channel);
@@ -394,16 +480,78 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
   }
   cancelReply.onclick = () => { replyTo = null; showReply(); text.focus(); };
 
+  // Attachment controls (C3): photo, sound/video (uploaded to HashBin), or external link.
+  function clearAttachment() {
+    attachment = null;
+    linkBox.hidden = true; linkUrl.value = ''; linkKind.value = 'link';
+    attachPreview.hidden = true; attachInfo.textContent = '';
+  }
+  const canUploadFiles = () => Boolean(files?.publisher?.enabled);
+  const uploadLimit = () => files?.publisher?.maxBytes || 1024 * 1024;
+  attachPhotoBtn.onclick = () => photoInput.click();
+  attachFileBtn.onclick = () => fileInput.click();
+  attachLinkBtn.onclick = () => {
+    clearAttachment();
+    attachment = { mode: 'link' };
+    linkBox.hidden = false;
+    linkUrl.focus();
+  };
+  linkUrl.oninput = () => { if (linkUrl.value.trim()) linkKind.value = kindOfUrl(linkUrl.value.trim()); };
+  linkRemove.onclick = () => { clearAttachment(); text.focus(); };
+  attachRemove.onclick = () => { clearAttachment(); text.focus(); };
+  photoInput.onchange = async () => {
+    const file = photoInput.files?.[0]; photoInput.value = '';
+    if (!file) return;
+    sendState.textContent = 'Preparing photo…';
+    try {
+      const prepared = await preparePhoto(file, { maxBytes: uploadLimit() });
+      const cid = await computeCID(prepared.bytes);
+      const blob = new Blob([prepared.bytes], { type: prepared.type });
+      clearAttachment();
+      attachment = { mode: 'file', kind: 'photo', cid, ext: prepared.ext, type: prepared.type, size: prepared.bytes.length, w: prepared.w, h: prepared.h, blob, published: false };
+      attachInfo.textContent = `Photo attached (${prepared.w} × ${prepared.h}, ${formatSize(prepared.bytes.length)}, EXIF stripped). Uploaded to HashBin when posted.`;
+      attachPreview.hidden = false;
+      sendState.textContent = '';
+    } catch (error) { sendState.textContent = error.message; }
+  };
+  fileInput.onchange = async () => {
+    const file = fileInput.files?.[0]; fileInput.value = '';
+    if (!file) return;
+    sendState.textContent = 'Checking file…';
+    try {
+      const prepared = await prepareRecordingFile(file, { maxBytes: uploadLimit() });
+      const cid = await computeCID(prepared.bytes);
+      const blob = new Blob([prepared.bytes], { type: prepared.type });
+      clearAttachment();
+      attachment = { mode: 'file', kind: prepared.kind, cid, ext: prepared.ext, type: prepared.type, size: prepared.bytes.length,
+        ...(prepared.w ? { w: prepared.w, h: prepared.h } : {}), ...(prepared.dur ? { dur: prepared.dur } : {}), blob, published: false };
+      attachInfo.textContent = `${KIND_NAMES[prepared.kind]} attached (${formatSize(prepared.bytes.length)}). Uploaded to HashBin when posted.`;
+      attachPreview.hidden = false;
+      sendState.textContent = '';
+    } catch (error) { sendState.textContent = error.message; }
+  };
+
   function renderCompose() {
     if (!frame) return;
     const handle = getHandle();
-    who.textContent = handle ? `Posting as ${at(handle)}` : 'Posting needs a SubEtha account linked to devicebasedauth.org. Reading never does.';
+    const guestRoom = Boolean(isRoom() && handle && place.owner !== handle);
+    who.textContent = !handle ? 'Posting needs a SubEtha account linked to devicebasedauth.org. Reading never does.'
+      : guestRoom ? `Connected as ${at(handle)}. Posting as an invited publisher to ${at(place.owner)}’s hosted room waits on cross-account room posting in SubEtha.`
+        : `Posting as ${at(handle)}`;
     // Once known, the handle needs no Connect: posting connects. Posts that wait do need one.
     connect.hidden = Boolean(handle) && !(summary().waiting && !isConnected());
     connect.textContent = handle ? 'Connect to send' : 'Connect to post';
     connectNote.textContent = handle ? '' : consentText();
-    writing.hidden = !handle || place?.kind === SHARED;
+    writing.hidden = !handle || place?.kind === SHARED || guestRoom;
+    attachPhotoBtn.hidden = attachFileBtn.hidden = !canUploadFiles();
     textLabel.textContent = place?.kind === 'topic' ? `Post in ${place.title}` : `Post about ${place?.title ?? 'this place'}`;
+    // Hosted room setup (C6): show for connected owners on normal channels.
+    const showHost = Boolean(handle && place && place.kind !== SHARED && !isRoom());
+    hostBox.hidden = !showHost;
+    if (showHost) {
+      updateHostPolicy();
+      hostShare.set(new URL(roomFragment(topicName(handle, place.channel)), location.href).href);
+    }
   }
   // What connecting agrees to, from the kit's own description of the request.
   function consentText() {
@@ -444,6 +592,7 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
       text.focus();
       await publishProfile();
       if (pendingShare) { const waitingShare = pendingShare; pendingShare = null; await queueShare(waitingShare); }
+      if (pendingMedia) { const waitingMedia = pendingMedia; pendingMedia = null; await queueMediaPost(waitingMedia); }
       void flush();
     } catch (error) {
       sendState.replaceChildren(...errorText(error));
@@ -511,7 +660,7 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
   async function publishProfile({ click = false, force = false, send = true } = {}) {
     const handle = getHandle();
     if (!frame || !handle || (!force && !getProfileAuto())) return false;
-    const message = ownProfile({ name: getPublisher(), posts: getPosted(), follows: getChannels(), names: getSpotNames() });
+    const message = ownProfile({ name: getPublisher(), posts: getPosted(), follows: getChannels(), names: getSpotNames(), archive: getProfileArchive() });
     const queued = profileWaiting();
     if (!force && !(queued ? queued.body.message !== message.message : profileDue(message, getProfileSent()))) return false;
     for (const entry of waiting.filter(isProfile)) await removeEntry(entry.id);
@@ -616,23 +765,60 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
     await queueEntry({ id: shared.id, topic, handle, share: body, body: { topic, ...message }, place: where });
     render();
   }
+  async function queueMediaPost({ channel, item }) {
+    const handle = getHandle(), name = getPublisher();
+    const { from, ...rest } = item;
+    const body = { ...rest, id: newMediaId(), ...(name ? { by: { name } } : {}) };
+    const message = encodePost(body, { placeName: place?.title ?? null });
+    const topic = topicName(handle, channel);
+    const where = { channel: place.channel, place: place.place ?? null, title: place.title, lat: place.lat, lon: place.lon, kind: place.kind };
+    await queueEntry({ id: body.id, topic, handle, item: body, body: { topic, ...message }, place: where });
+    render();
+  }
   // The post being written, as an item and its SubEtha message; null (saying why) when it cannot be one.
   function composed() {
     const body = text.value.trim();
-    if (!getHandle() || !body) return null;
+    if (!getHandle()) return null;
+    if (!body && !attachment) return null;
     const name = getPublisher();
     // A topic's posts carry only a rough location (about 5 km), so they stay off the map.
-    const item = { id: newMediaId(), kind: 'text', at: encodeGeohash(place.lat, place.lon, place.kind === 'topic' ? 5 : 9), ...(place.place ? { place: place.place } : {}),
-      time: fromChicagoWall(toChicagoWall(Date.now())), ...(name ? { by: { name } } : {}), text: body };
+    const base = { id: newMediaId(), at: encodeGeohash(place.lat, place.lon, place.kind === 'topic' ? 5 : 9), ...(place.place ? { place: place.place } : {}),
+      time: fromChicagoWall(toChicagoWall(Date.now())), ...(name ? { by: { name } } : {}), ...(body ? { text: body } : {}) };
+    let item;
+    if (attachment?.mode === 'link') {
+      const url = linkUrl.value.trim();
+      if (!url) { sendState.textContent = 'Enter a link address, or remove the link.'; linkUrl.focus(); return null; }
+      item = { ...base, kind: linkKind.value, src: { url } };
+    } else if (attachment?.mode === 'file') {
+      item = { ...base, kind: attachment.kind, src: { cid: attachment.cid, ext: attachment.ext, type: attachment.type, size: attachment.size },
+        ...(attachment.w ? { w: attachment.w, h: attachment.h } : {}), ...(attachment.dur ? { dur: attachment.dur } : {}) };
+    } else {
+      item = { ...base, kind: 'text' };
+    }
     try { return { item, message: encodePost(item, { re: replyTo?.id ?? null, placeName: place.title }) }; }
     catch (error) { sendState.textContent = error.message; return null; }
   }
+  // Uploads an attached local file to HashBin before posting or scheduling (C3, S2).
+  async function publishAttachment(item) {
+    if (attachment?.mode !== 'file' || attachment.published) return true;
+    sendState.textContent = 'Publishing attachment to HashBin…';
+    const result = await files.onPublish(item, attachment.blob);
+    if (result?.redirected) return false;
+    attachment.published = true;
+    return true;
+  }
   later.onclick = async () => {
     const post = composed();
-    if (!post) { if (!text.value.trim()) { sendState.textContent = 'Write the post first.'; text.focus(); } return; }
-    const { content_type, ...content } = post.message;
-    const done = await onPostLater({ id: post.item.id, topic: topicOf(getHandle()), content, label: `${place.title}: ${post.item.text.slice(0, 60)}`, channel: place.channel });
-    if (done) { text.value = ''; replyTo = null; showReply(); hideSuggestions(); sendState.textContent = 'Scheduled. See More → Scheduled.'; }
+    if (!post) { if (!text.value.trim() && !attachment) { sendState.textContent = 'Write the post first.'; text.focus(); } return; }
+    later.disabled = true;
+    try {
+      if (!(await publishAttachment(post.item))) return;
+      const { content_type, ...content } = post.message;
+      const summaryText = (post.item.text || KIND_NAMES[post.item.kind]).slice(0, 60);
+      const done = await onPostLater({ id: post.item.id, topic: topicOf(getHandle()), content, label: `${place.title}: ${summaryText}`, channel: place.channel });
+      if (done) { text.value = ''; replyTo = null; clearAttachment(); showReply(); hideSuggestions(); sendState.textContent = 'Scheduled. See More → Scheduled.'; }
+    } catch (error) { sendState.textContent = error.message; }
+    finally { later.disabled = false; }
   };
   compose.onsubmit = async event => {
     event.preventDefault();
@@ -640,12 +826,15 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
     const post = composed();
     if (!post) return;
     const { item, message } = post;
-    const topic = topicOf(handle);
-    await queueEntry({ id: item.id, topic, handle, item, body: { topic, ...message },
-      place: { channel: place.channel, place: place.place ?? null, title: place.title, lat: place.lat, lon: place.lon, kind: place.kind } });
-    text.value = ''; replyTo = null; showReply(); hideSuggestions(); render();
-    sendState.textContent = 'Posting…';
     send.disabled = true;
+    try {
+      if (!(await publishAttachment(item))) { send.disabled = false; return; }
+    } catch (error) { sendState.textContent = error.message; send.disabled = false; return; }
+    const topic = isRoom() ? place.room : topicOf(handle);
+    await queueEntry({ id: item.id, topic, handle, item, body: { topic, ...message },
+      place: { channel: place.channel, place: place.place ?? null, title: place.title, lat: place.lat, lon: place.lon, kind: place.kind, ...(isRoom() ? { room: place.room, owner: place.owner } : {}) } });
+    text.value = ''; replyTo = null; clearAttachment(); showReply(); hideSuggestions(); render();
+    sendState.textContent = 'Posting…';
     try { await ensureConnected(); }
     catch (error) { sendState.replaceChildren(...errorText(error), ' Your post waits on this device.'); send.disabled = false; return; }
     await flush();
@@ -656,29 +845,64 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
 
   return {
     /**
-     * place: { channel, title, lat, lon, place (an OSM id, or null) }. A topic's title is
-     * '#lost-and-found' and its lat and lon are where the viewer is looking.
+     * place: { channel, title, lat, lon, place (an OSM id, or null), room? ('@owner/pedway_…'), owner? }.
+     * A topic's title is '#lost-and-found' and its lat and lon are where the viewer is looking.
      */
     open(next) {
       stop();
       const kind = next.channel === SHARED ? SHARED : parseChannel(next.channel)?.kind ?? 'place';
-      place = { ...next, kind }; replyTo = null;
-      heading.textContent = kind === 'topic' || kind === SHARED ? next.title : `${next.title}: channel`;
-      about.textContent = kind === SHARED
-        ? 'Maps, pins and events the people you follow shared with the people who follow them. SubEtha keeps them up to 30 days.'
-        : `${kind === 'topic' ? `Posts in ${next.title}` : `Posts about ${next.title}`} from the people you follow. SubEtha keeps them up to 30 days. What you post here is public.`;
+      place = { ...next, kind }; replyTo = null; clearAttachment();
+      heading.textContent = next.room ? `${next.title}: hosted room` : kind === 'topic' || kind === SHARED ? next.title : `${next.title}: channel`;
+      about.textContent = next.room
+        ? `Hosted room at ${next.room}. ${at(next.owner)} hosts this shared thread and pays for readers. SubEtha keeps posts up to 30 days.`
+        : kind === SHARED
+          ? 'Maps, pins and events the people you follow shared with the people who follow them. SubEtha keeps them up to 30 days.'
+          : `${kind === 'topic' ? `Posts in ${next.title}` : `Posts about ${next.title}`} from the people you follow. SubEtha keeps them up to 30 days. What you post here is public.`;
       tools.hidden = kind === SHARED;
-      if (kind !== SHARED) share.set(shareHref({ channels: [{ channel: next.channel, name: kind === 'place' || kind === 'spot' ? next.title : null }] }));
+      people.hidden = Boolean(next.room);
+      if (next.room) share.set(new URL(roomFragment(next.room), location.href).href);
+      else if (kind !== SHARED) share.set(shareHref({ channels: [{ channel: next.channel, name: kind === 'place' || kind === 'spot' ? next.title : null }] }));
       sendState.textContent = ''; setup.hidden = true; showReply();
       renderPeople(); renderCompose();
-      people.open = !getFollows().length;
+      people.open = !next.room && !getFollows().length;
       ui.open();
       void load();
     },
     close() { ui.dialog.close(); },
     get isOpen() { return ui.dialog.open; },
     get channel() { return place?.channel ?? null; },
+    get room() { return place?.room ?? null; },
     publishProfile,
+    /** Posts an existing map media item to the open channel (C3), publishing its local file to HashBin first if needed. */
+    async postMedia(item) {
+      if (!frame) { sendState.textContent = 'Posting is not available in this copy of Pedway Tools.'; return false; }
+      try { encodePost(item, { placeName: place?.title ?? null }); }
+      catch (error) { sendState.textContent = error.message; return false; }
+      if (item.src?.cid && files?.localFile) {
+        const local = await files.localFile(item.src.cid).catch(() => null);
+        if (local && !local.published) {
+          sendState.textContent = 'Publishing media file to HashBin…';
+          try {
+            const result = await files.onPublish(item, local.blob);
+            if (result?.redirected) return true;
+          } catch (error) { sendState.textContent = error.message; return false; }
+        }
+      }
+      const waitingMedia = { channel: place.channel, item };
+      if (!getHandle()) {
+        pendingMedia = waitingMedia;
+        sendState.textContent = 'Connect to post this media item.';
+        connect.hidden = false;
+        connect.focus();
+        return true;
+      }
+      await queueMediaPost(waitingMedia);
+      sendState.textContent = 'Posting…';
+      try { await ensureConnected(); }
+      catch (error) { sendState.replaceChildren(...errorText(error), ' It waits on this device.'); return true; }
+      await flush();
+      return true;
+    },
     /**
      * Posts a shared map or pin (SH) to the channel open now, or to 'shared' (the viewer's
      * followers). It waits in the outbox like any post; with no handle yet, it waits for

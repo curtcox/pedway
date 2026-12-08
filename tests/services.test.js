@@ -5,11 +5,12 @@ import { validateServicesConfig, servicesGrants, ServiceError } from '../src/kit
 import { ulidAt } from '../src/channels.js';
 import { config } from '../src/config.js';
 
-test('Pedway asks for its own namespace on SubEtha and cronly, within caps', () => {
+test('Pedway asks for its own namespace on SubEtha and cronly, and HashBin uploads, within caps', () => {
   const services = validateServicesConfig(SERVICES_CONFIG, config);
   assert.deepEqual(servicesGrants(services), [
     { audience: 'cronly.org', actions: ['cronly:read', 'cronly:run', 'cronly:change'], resources: ['job:pedway--*', 'action:pedway--*'], limits: { spend_usd_per_month: 1 } },
     { audience: 'subetha.us', actions: ['subetha:publish', 'subetha:subscribe', 'subetha:notify', 'subetha:topics:setup'], resources: ['@me/pedway_*'], limits: { spend_usd_per_month: 1 } },
+    { audience: 'hashbin.org', actions: ['hashbin:content:write'], limits: { spend_usd_per_month: 1 } },
   ]);
   // github.io is a shared host, so the site opts in on purpose.
   assert.equal(services.deployments['https://curtcox.github.io/pedway/'].dba, true);
@@ -74,4 +75,23 @@ test('posts are priced, then sent within the price limit; dearer ones need a yes
 
 test('no services where the config has none', async () => {
   assert.equal(await openServices({ config: { ...config, services: undefined } }), null);
+});
+
+test('publishBlob quotes HashBin, asks confirmation for paid uploads, and publishes', async () => {
+  const calls = [];
+  const kit = {
+    available: true, reason: null, describe: () => ({ destinations: [], budget: { day: 0.25, month: 2 } }),
+    async connect() {}, async status() { return { connected: true }; }, disconnect() {}, async forget() {},
+    hashbin: {
+      limit: 1024 * 1024,
+      async quote(op, data, opts) { calls.push(['quote', op, data.length, opts]); return { cost: 0.02, cid: 'cid123' }; },
+      async publish(data, opts) { calls.push(['publish', data.length, opts]); return { cid: 'cid123', size: data.length, cost: 0.02, extended: false, expiresAt: null }; },
+    },
+  };
+  const services = await openServices({ config, storage: memory(), make: async () => kit });
+  const bytes = new Uint8Array([1, 2, 3, 4]);
+  await assert.rejects(services.publishBlob(bytes, { contentType: 'image/jpeg', confirm: async () => false }), error => error.code === 'price');
+  const published = await services.publishBlob(bytes, { contentType: 'image/jpeg', retentionMonths: 3, confirm: async () => true });
+  assert.equal(published.cid, 'cid123');
+  assert.deepEqual(calls.at(-1), ['publish', 4, { contentType: 'image/jpeg', retentionMonths: 3, confirmedCost: 0.02 }]);
 });

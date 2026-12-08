@@ -177,6 +177,10 @@ test('the share, export and more dialogs have no WCAG A/AA problems', async ({ p
   await menu(page, 'export-open');
   await expect(page.locator('#export-dialog')).toBeVisible();
   await audit(page, '#export-dialog');
+  await page.keyboard.press('Escape');
+  await menu(page, 'moderation-open');
+  await expect(page.locator('#moderation-dialog')).toBeVisible();
+  await audit(page, '#moderation-dialog');
 });
 
 test('the examples page has no WCAG A/AA problems', async ({ page }) => {

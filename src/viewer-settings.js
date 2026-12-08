@@ -1,6 +1,8 @@
 // Settings that belong to whoever is looking at the map, not to the map itself.
 // They stay in this browser and never travel in shared links.
 import { FORMAT_IDS, DEFAULT_FORMAT } from './geo/formats.js';
+import { MEDIA_KINDS } from './doc.js';
+import { isCID } from './kit.js';
 
 const KEY = 'pedway.viewer.v1';
 function read() {
@@ -49,6 +51,25 @@ export const setMutes = handles => write({ mutes: list(handles, HANDLE, 500) });
 // The most recent 1,000 hidden posts; SubEtha keeps posts 30 days at most, so older ones go.
 export const getHidden = () => list(read().hidden, MESSAGE_ID, 1000);
 export const setHidden = ids => write({ hidden: list(ids, MESSAGE_ID, 1000) });
+// Hidden map media items, hidden media kinds, and the viewer-side "only people I follow" toggle (C5, M5).
+const ITEM_ID = /^[A-Za-z0-9_-]{1,32}$/;
+export const getHiddenItems = () => list(read().hiddenItems, ITEM_ID, 1000);
+export const setHiddenItems = ids => write({ hiddenItems: list(ids, ITEM_ID, 1000) });
+const KIND_SET = new Set(MEDIA_KINDS);
+export const getHiddenKinds = () => {
+  const { hiddenKinds } = read();
+  return Array.isArray(hiddenKinds) ? [...new Set(hiddenKinds.filter(kind => typeof kind === 'string' && KIND_SET.has(kind)))] : [];
+};
+export const setHiddenKinds = kinds => write({ hiddenKinds: [...new Set((kinds ?? []).filter(kind => typeof kind === 'string' && KIND_SET.has(kind)))] });
+export const getOnlyFollowing = () => read().onlyFollowing === true;
+export const setOnlyFollowing = on => write({ onlyFollowing: Boolean(on) });
+// Hosted rooms this viewer joined (C6): full SubEtha topics such as '@alice/pedway_t-regulars'.
+const ROOM_TOPIC = /^@[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/pedway_(?:p-[nwr][1-9][0-9]{0,12}|g-[0-9b-hjkmnp-z]{7}|s-[0-9b-hjkmnp-z]{9}|t-[a-z0-9](?:[a-z0-9-]{0,53}[a-z0-9])?)$/;
+export const getRooms = () => list(read().rooms, ROOM_TOPIC, 50);
+export const setRooms = rooms => write({ rooms: list(rooms, ROOM_TOPIC, 50) });
+// Latest archive CID for this viewer's profile (C7).
+export function getProfileArchive() { const { profileArchive } = read(); return typeof profileArchive === 'string' && isCID(profileArchive) ? profileArchive : null; }
+export function setProfileArchive(cid) { write({ profileArchive: typeof cid === 'string' && isCID(cid) ? cid : null }); }
 export function getHandle() { const { handle } = read(); return typeof handle === 'string' && HANDLE.test(handle) ? handle : null; }
 export function setHandle(handle) { write({ handle: HANDLE.test(handle ?? '') ? handle : null }); }
 

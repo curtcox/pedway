@@ -9,18 +9,18 @@ import { mediaLocation } from './doc.js';
 import { decodePost, topicName } from './channels.js';
 import { pollTopic, streamTopics } from './subetha.js';
 import { createMediaLayer } from './media-layer.js';
-import { getFollows, getMutes, getHidden, getHandle, setHidden, setMutes, getChannels } from './viewer-settings.js';
+import { getFollows, getMutes, getHidden, getHiddenKinds, getHandle, setHidden, setMutes, getChannels } from './viewer-settings.js';
 
 /**
  * The posts to show from kept envelopes: Pedway posts by followed (or own), unmuted handles,
- * not hidden, and placed closer than a topic post's rough 5-character location.
+ * not hidden, not a hidden kind (C5), and placed closer than a topic post's rough 5-character location.
  */
-export function postsToShow(envelopes, { follows = [], mutes = [], hidden = [], handle = null } = {}) {
-  const people = new Set([...follows, ...(handle ? [handle] : [])]), muted = new Set(mutes), gone = new Set(hidden);
+export function postsToShow(envelopes, { follows = [], mutes = [], hidden = [], hiddenKinds = [], handle = null } = {}) {
+  const people = new Set([...follows, ...(handle ? [handle] : [])]), muted = new Set(mutes), gone = new Set(hidden), masked = new Set(hiddenKinds);
   const posts = new Map();
   for (const envelope of envelopes) {
     const post = decodePost(envelope);
-    if (!post || posts.has(post.id) || !people.has(post.handle) || muted.has(post.handle) || gone.has(post.id) || post.item.at.length < 7) continue;
+    if (!post || posts.has(post.id) || !people.has(post.handle) || muted.has(post.handle) || gone.has(post.id) || masked.has(post.item.kind) || post.item.at.length < 7) continue;
     posts.set(post.id, post);
   }
   return [...posts.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
@@ -42,7 +42,7 @@ export function createPostLayer(L, map, group, { store, placeName, files, onView
   let posts = new Map();
   const refreshed = new Set(), present = new Set();
   let watching = null;   // the live stream for watched channels: { key, controller }
-  const settings = () => ({ follows: getFollows(), mutes: getMutes(), hidden: getHidden(), handle: getHandle() });
+  const settings = () => ({ follows: getFollows(), mutes: getMutes(), hidden: getHidden(), hiddenKinds: getHiddenKinds(), handle: getHandle() });
   function recompute() {
     posts = new Map(postsToShow([...envelopes.values()], settings()).map(post => [post.id, post]));
     onChange();

@@ -4,6 +4,7 @@
 // of that topic across the handles they follow. Pure functions, shared by the app and tests.
 import { normalizeMediaItem } from './doc.js';
 import { KIND_NAMES, publisherName } from './media.js';
+import { isCID } from './kit.js';
 
 export const NAMESPACE = 'pedway';
 export const SUBETHA_ORIGIN = 'https://subetha.us';
@@ -128,11 +129,15 @@ export function decodePost(envelope) {
   const { re = null, from, ...fields } = body;
   if (re !== null && !MESSAGE_ID.test(re)) return null;
   let item;
+  // On a hosted room (C6), SubEtha vouches for the outer envelope's publisher handle; on a
+  // normal topic only the topic's owner can publish. body.by.handle is never trusted.
+  const publisher = typeof envelope.publisher === 'string' && HANDLE.test(envelope.publisher.replace(/^@/, ''))
+    ? envelope.publisher.replace(/^@/, '') : topic.handle;
   try {
-    item = normalizeMediaItem({ ...fields, by: { ...(fields.by?.name ? { name: fields.by.name } : {}), handle: topic.handle },
+    item = normalizeMediaItem({ ...fields, by: { ...(fields.by?.name ? { name: fields.by.name } : {}), handle: publisher },
       from: { topic: envelope.topic, id: envelope.id } });
   } catch { return null; }
-  return { id: envelope.id, topic: envelope.topic, handle: topic.handle, channel: topic.channel, time: envelope.time ?? null, re, item };
+  return { id: envelope.id, topic: envelope.topic, handle: publisher, owner: topic.handle, channel: topic.channel, time: envelope.time ?? null, re, item };
 }
 
 /** "Alice (@alice)": a post's publisher, whose handle SubEtha vouches for. */
@@ -203,12 +208,36 @@ export function shareFragment({ people = [], channels = [], title = '' } = {}) {
   return parts.length ? `#${parts.join('&')}` : '';
 }
 
-/** A shared link's fragment back as { people, channels: [{ channel, word }], title }, or null when it is not one. */
+/** A hosted room topic ('@alice/pedway_t-regulars') parsed as { owner, channel, kind, key, topic }, or null. */
+export function parseRoomTopic(topic) {
+  const parsed = parseTopic(String(topic ?? '').trim());
+  if (!parsed || parsed.kind === PROFILE || parsed.kind === REMINDERS || parsed.kind === SHARED) return null;
+  return { owner: parsed.handle, channel: parsed.channel, kind: parsed.kind, key: parsed.key, topic: topicName(parsed.handle, parsed.channel) };
+}
+
+/** The SubEtha topic policy JSON for a hosted room (C6), adding allowed_publishers. */
+export function hostedPolicy(publishers = [], base = { public_read: true, retention_s: 30 * 86400, daily_cap_micros: 100000, monthly_cap_micros: 1000000 }) {
+  const allowed = [...new Set(publishers.map(value => String(value ?? '').trim().replace(/^@/, '').toLowerCase()).filter(handle => HANDLE.test(handle)))];
+  return { ...base, allowed_publishers: allowed.map(handle => `@${handle}`) };
+}
+
+/** The fragment of a link that opens a hosted room (C6): '#room=@alice/pedway_t-regulars'. */
+export function roomFragment(topic) {
+  const parsed = parseRoomTopic(topic);
+  if (!parsed) throw new Error('A hosted room link needs a Pedway channel topic.');
+  return `#room=${parsed.topic}`;
+}
+
+/** A shared link's fragment back as { people, channels: [{ channel, word }], title, room? }, or null when it is not one. */
 export function parseShareFragment(hash) {
   const fragment = String(hash ?? '').replace(/^#/, '');
   if (fragment.startsWith('@')) {
     const handle = fragment.slice(1).toLowerCase();
     return HANDLE.test(handle) ? { people: [handle], channels: [], title: '' } : null;
+  }
+  if (fragment.startsWith('room=')) {
+    const room = parseRoomTopic(decodeURIComponent(fragment.slice(5)));
+    return room ? { people: [], channels: [], room: room.topic, title: '' } : null;
   }
   if (!/^(?:channels|people|title)=/.test(fragment)) return null;
   let params;
@@ -242,9 +271,11 @@ function spotNamesOf(names, listed) {
 }
 
 /** The SubEtha message for a profile, its lists cut (oldest first) to fit 4,096 bytes. */
-export function encodeProfile({ name = '', posts = [], follows = [], names = {} } = {}) {
+export function encodeProfile({ name = '', posts = [], follows = [], names = {}, archive = null } = {}) {
   const valid = list => [...new Set(list.filter(channel => parseChannel(channel)))].slice(-PROFILE_LIST);
-  const body = { pedway: 'profile', v: 1, ...(name ? { name: String(name).slice(0, 80) } : {}), posts: valid(posts), follows: valid(follows) };
+  const archiveCid = typeof archive === 'string' && isCID(archive) ? archive : null;
+  const body = { pedway: 'profile', v: 1, ...(name ? { name: String(name).slice(0, 80) } : {}), posts: valid(posts), follows: valid(follows),
+    ...(archiveCid ? { archive: archiveCid } : {}) };
   // Spots have no name in the data: the profile carries the names their poster gave them (C8).
   const spotNames = spotNamesOf(names, [...body.posts, ...body.follows]);
   if (Object.keys(spotNames).length) body.names = spotNames;
@@ -256,7 +287,7 @@ export function encodeProfile({ name = '', posts = [], follows = [], names = {} 
   return { title: `${body.name ?? 'Someone'}: Pedway profile`.slice(0, 256), message: JSON.stringify(body), content_type: 'application/json', tags: ['profile'] };
 }
 
-/** A profile envelope as { id, handle, time, name, posts, follows }, or null when it is not one. */
+/** A profile envelope as { id, handle, time, name, posts, follows, names, archive }, or null when it is not one. */
 export function decodeProfile(envelope) {
   if (!envelope || typeof envelope !== 'object' || (envelope.event && envelope.event !== 'message')) return null;
   const topic = parseTopic(envelope.topic);
@@ -268,7 +299,8 @@ export function decodeProfile(envelope) {
   const name = typeof body.name === 'string' ? body.name.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
   const posts = valid(body.posts), follows = valid(body.follows);
   const names = body.names && typeof body.names === 'object' && !Array.isArray(body.names) ? spotNamesOf(body.names, [...posts, ...follows]) : {};
-  return { id: envelope.id, handle: topic.handle, time: envelope.time ?? null, name, posts, follows, names };
+  const archive = typeof body.archive === 'string' && isCID(body.archive) ? body.archive : null;
+  return { id: envelope.id, handle: topic.handle, time: envelope.time ?? null, name, posts, follows, names, archive };
 }
 
 /** How a channel reads in lists: "#Macy's" (given its place's name), "#lost-and-found", "#Area dp3wmbx". */

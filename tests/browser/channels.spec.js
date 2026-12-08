@@ -202,7 +202,7 @@ test('Connect approves this browser at devicebasedauth.org; a post goes through 
   await expect(page.locator('#fk-dba-frame iframe.fk-dba-frame')).toBeVisible();
   const manifest = JSON.parse(await frame.locator('body').getAttribute('data-manifest'));
   expect(manifest).toMatchObject({ dba_app: 1, name: 'Pedway Tools', budget_usd_per_month: 2 });
-  expect(manifest.grants.map(grant => [grant.aud, grant.resources])).toEqual([['cronly.org', ['job:pedway--*', 'action:pedway--*']], ['subetha.us', ['@me/pedway_*']]]);
+  expect(manifest.grants.map(grant => [grant.aud, grant.resources])).toEqual([['cronly.org', ['job:pedway--*', 'action:pedway--*']], ['subetha.us', ['@me/pedway_*']], ['hashbin.org', undefined]]);
   await frame.locator('#approve').click();
   await expect(page.locator('#fk-dba-frame iframe.fk-dba-frame')).toBeHidden();
   await expect(page.locator('#channel-who')).toHaveText('Posting as @me');

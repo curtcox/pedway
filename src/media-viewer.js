@@ -4,6 +4,7 @@
 import { createDialog, element } from './kit.js';
 import { mediaLocation } from './doc.js';
 import { KIND_NAMES, mediaUrl, formatTime, publisherName } from './media.js';
+import { HANDLE } from './channels.js';
 import { renderRich } from './mentions.js';
 import { locationView } from './location-view.js';
 import { externalLinks } from './external.js';
@@ -14,7 +15,7 @@ import { byLine } from './media-layer.js';
 const OWN_KEYS = 'input, select, textarea, audio, video, summary, [contenteditable="true"]';
 
 /** files: as for the map layer (showFile in src/media-view.js). onShowOnMap(id) closes nothing itself. */
-export function createMediaViewer({ placeName, files, onShowOnMap, isPost = () => false }) {
+export function createMediaViewer({ placeName, files, onShowOnMap, onFollow = null, canFollow = () => false, isPost = () => false }) {
   const urls = new Set(), controllers = new Set();
   const release = () => {
     for (const url of urls) URL.revokeObjectURL(url);
@@ -68,7 +69,15 @@ export function createMediaViewer({ placeName, files, onShowOnMap, isPost = () =
       details.push(caption);
     }
     const [lat, lon] = mediaLocation(item);
-    info.replaceChildren(...details, locationView(lat, lon), externalLinks(lat, lon, kind), onMap);
+    const footer = element('div', null, { className: 'media-actions' });
+    footer.append(onMap);
+    const handle = item.by?.handle?.toLowerCase();
+    if (onFollow && handle && HANDLE.test(handle) && canFollow(handle)) {
+      const follow = element('button', `Follow @${handle}`, { type: 'button', className: 'media-follow' });
+      follow.onclick = () => { onFollow(handle); follow.disabled = true; follow.textContent = `Following @${handle}`; };
+      footer.append(follow);
+    }
+    info.replaceChildren(...details, locationView(lat, lon), externalLinks(lat, lon, kind), footer);
 
     position.textContent = `${index + 1} of ${items.length}`;
     previous.disabled = index === 0;

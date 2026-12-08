@@ -4,12 +4,14 @@
 import { createDialog, element } from './kit.js';
 import { parseChannelWord, channelLabel, SHARED } from './channels.js';
 import { SHARE_COMMENT, shareName } from './shares.js';
+import { mediaTitle } from './media.js';
 
 /**
  * choices(context) resolves [{ channel, label }] for what is being shared; onPost(channel,
- * comment) posts it. open({ share, context }) shows the dialog for one share.
+ * comment, share) posts a map/pin/event share; onPostMedia(channel, item) posts a map media
+ * item (C3). open({ share, context }) or open({ media, context }) shows the dialog.
  */
-export function createSharePost({ choices, onPost }) {
+export function createSharePost({ choices, onPost, onPostMedia = null }) {
   const ui = createDialog('Post to a channel', { id: 'share-post-dialog' });
   const what = element('p', '', { className: 'share-post-what', id: 'share-post-what' });
   const form = element('form', null, { className: 'share-post-form' });
@@ -21,12 +23,14 @@ export function createSharePost({ choices, onPost }) {
   otherRow.append(otherLabel, other);
   const commentLabel = element('label', 'Say something (optional)', { for: 'share-post-comment' });
   const comment = element('textarea', null, { id: 'share-post-comment', rows: 2, maxlength: SHARE_COMMENT });
+  const commentRow = element('div', null, { className: 'share-post-comment' });
+  commentRow.append(commentLabel, comment);
   const post = element('button', 'Post', { type: 'submit', id: 'share-post-send' });
   const status = element('p', '', { role: 'status', id: 'share-post-status' });
   const note = element('p', 'What you post is public on SubEtha for 30 days. Shared with your followers, it shows to the people who follow you, under Shared with you.', { className: 'media-hint' });
-  form.append(whereLabel, where, otherRow, commentLabel, comment, post, status, note);
+  form.append(whereLabel, where, otherRow, commentRow, post, status, note);
   ui.body.append(what, form);
-  let current = null;
+  let current = null, currentMedia = null;
   where.onchange = () => { otherRow.hidden = where.value !== 'other'; if (!otherRow.hidden) other.focus(); };
   form.onsubmit = async event => {
     event.preventDefault();
@@ -37,15 +41,20 @@ export function createSharePost({ choices, onPost }) {
       channel = found.channel;
     }
     ui.dialog.close();
-    await onPost(channel, comment.value.trim(), current);
+    if (currentMedia) await onPostMedia?.(channel, currentMedia);
+    else await onPost(channel, comment.value.trim(), current);
   };
   return {
     ...ui,
-    async open({ share, context }) {
-      current = share;
-      what.textContent = shareName(share);
+    async open({ share = null, media = null, context = {} }) {
+      current = share; currentMedia = media;
+      what.textContent = media ? mediaTitle(media) : shareName(share);
+      commentRow.hidden = Boolean(media);
+      note.textContent = media
+        ? 'What you post is public on SubEtha for 30 days. If this file is only in your browser so far, it will be published to HashBin first.'
+        : 'What you post is public on SubEtha for 30 days. Shared with your followers, it shows to the people who follow you, under Shared with you.';
       status.textContent = ''; comment.value = ''; other.value = ''; otherRow.hidden = true;
-      const list = [{ channel: SHARED, label: 'The people who follow you' }, ...(await choices(context))];
+      const list = [...(media ? [] : [{ channel: SHARED, label: 'The people who follow you' }]), ...(await choices(context))];
       const seen = new Set();
       where.replaceChildren(...list.filter(choice => !seen.has(choice.channel) && seen.add(choice.channel))
         .map(choice => element('option', choice.label ?? channelLabel(choice.channel), { value: choice.channel })),

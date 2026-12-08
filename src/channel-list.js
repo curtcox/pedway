@@ -1,17 +1,19 @@
 // Channels (docs/media-and-chat.md, C2): the channels this viewer follows, opening one by
 // name, sharing them as a link, this viewer's profile, and what a shared link offers.
 import { createDialog, element } from './kit.js';
-import { parseChannelWord, parseShareFragment, channelLabel, topicName, PROFILE } from './channels.js';
+import { parseChannelWord, parseShareFragment, parseRoomTopic, channelLabel, topicName, PROFILE } from './channels.js';
 import { channelLink, personLink, linkRow, shareHref } from './mentions.js';
-import { getChannels, setChannels, getFollows, setFollows, getMutes, setMutes, getHandle, getProfileAuto, setProfileAuto, getProfileSent, getPosted } from './viewer-settings.js';
+import { getChannels, setChannels, getFollows, setFollows, getMutes, setMutes, getHandle, getProfileAuto, setProfileAuto, getProfileSent, getProfileArchive, getPosted, getRooms, setRooms } from './viewer-settings.js';
 import { formatTime } from './media.js';
 
 /**
- * onOpen(channel) opens a channel; nameOf(channel) resolves a place channel's name;
- * publish() sends the profile now (from a click); setupView(topic) explains the console
- * step; onSettings() says follows or channels changed.
+ * onOpen(channel) opens a channel; onOpenRoom(topic) opens a hosted room (C6);
+ * onOpenArea() opens the area channel at the map centre (C3); nameOf(channel) resolves a
+ * place channel's name; publish() sends the profile now (from a click);
+ * onArchive({ publish }) builds and downloads or publishes the user's post archive (C7);
+ * setupView(topic) explains the console step; onSettings() says follows or channels changed.
  */
-export function createChannelList({ onOpen, nameOf, publish, setupView, onSettings = () => {}, unreadOf = () => 0, onShared = null }) {
+export function createChannelList({ onOpen, onOpenRoom = null, onOpenArea = null, nameOf, publish, onArchive = null, canArchivePublish = () => false, onOpenArchive = null, setupView, onSettings = () => {}, unreadOf = () => 0, onShared = null }) {
   const ui = createDialog('Channels', { id: 'channels-dialog' });
   ui.body.classList.add('channels-body');
 
@@ -25,18 +27,33 @@ export function createChannelList({ onOpen, nameOf, publish, setupView, onSettin
 
   const form = element('form', null, { className: 'channel-follow-form', id: 'channels-go-form' });
   const input = element('input', null, { id: 'channels-go-name', type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: '#lost-and-found', 'aria-describedby': 'channels-go-note' });
-  form.append(element('label', 'Open a channel', { for: 'channels-go-name' }), input, element('button', 'Open', { type: 'submit', id: 'channels-go' }));
-  const formNote = element('p', 'A topic such as #lost-and-found, or a channel link someone shared.', { className: 'media-hint', id: 'channels-go-note' });
+  form.append(element('label', 'Open a channel or hosted room', { for: 'channels-go-name' }), input, element('button', 'Open', { type: 'submit', id: 'channels-go' }));
+  const formNote = element('p', 'A topic such as #lost-and-found, a hosted room (@alice/pedway_t-…), or a link someone shared.', { className: 'media-hint', id: 'channels-go-note' });
+  const areaButton = onOpenArea ? element('button', 'Open area channel at map centre', { type: 'button', id: 'channels-area-here' }) : null;
+  if (areaButton) areaButton.onclick = () => { ui.dialog.close(); onOpenArea(); };
   form.onsubmit = event => {
     event.preventDefault();
     const value = input.value.trim();
-    const shared = value.includes('#') && /^https?:/.test(value) ? parseShareFragment(new URL(value).hash) : null;
+    const shared = value.includes('#') && /^https?:/.test(value) ? parseShareFragment(new URL(value).hash) : value.startsWith('#room=') ? parseShareFragment(value) : null;
+    if (shared?.room && onOpenRoom) {
+      input.value = ''; formNote.textContent = 'A topic such as #lost-and-found, a hosted room (@alice/pedway_t-…), or a link someone shared.';
+      ui.dialog.close(); onOpenRoom(shared.room); return;
+    }
+    const directRoom = parseRoomTopic(value);
+    if (directRoom && onOpenRoom) {
+      input.value = ''; formNote.textContent = 'A topic such as #lost-and-found, a hosted room (@alice/pedway_t-…), or a link someone shared.';
+      ui.dialog.close(); onOpenRoom(directRoom.topic); return;
+    }
     const word = shared ? null : parseChannelWord(value.replace(/^#/, '').trim().replace(/\s+/g, '-'));
     const channel = shared?.channels[0]?.channel ?? word?.channel;
-    if (!channel) { formNote.textContent = 'That is not a channel name. Try a word or two, such as lost and found.'; return; }
-    input.value = ''; formNote.textContent = 'A topic such as #lost-and-found, or a channel link someone shared.';
+    if (!channel) { formNote.textContent = 'That is not a channel or room name. Try #lost-and-found or @alice/pedway_t-regulars.'; return; }
+    input.value = ''; formNote.textContent = 'A topic such as #lost-and-found, a hosted room (@alice/pedway_t-…), or a link someone shared.';
     ui.dialog.close(); onOpen(channel);
   };
+
+  // Hosted rooms this viewer joined (C6).
+  const roomsHeading = element('h3', 'Hosted rooms', { id: 'channels-rooms-heading' });
+  const roomsList = element('ul', null, { className: 'channel-list', id: 'channels-rooms', 'aria-labelledby': 'channels-rooms-heading' });
 
   const shareHeading = element('h3', 'Share', { id: 'channels-share-heading' });
   const shareTitle = element('input', null, { id: 'channels-share-title', type: 'text', maxlength: 80, placeholder: 'Pedway regulars' });
@@ -55,20 +72,42 @@ export function createChannelList({ onOpen, nameOf, publish, setupView, onSettin
   const autoRow = element('p', null);
   autoRow.append(auto, element('label', ' Publish it as the channels I post to and follow change', { for: 'profile-auto' }));
   const publishNow = element('button', 'Publish now', { type: 'button', id: 'profile-publish' });
+  const archiveActions = element('div', null, { className: 'profile-archive-actions', id: 'profile-archive-actions' });
+  const archivePublish = onArchive ? element('button', 'Archive my posts to HashBin', { type: 'button', id: 'profile-archive' }) : null;
+  const archiveDownload = onArchive ? element('button', 'Download post archive (.json)', { type: 'button', id: 'profile-archive-download' }) : null;
+  const archiveInfo = element('p', '', { className: 'media-hint', id: 'profile-archive-info' });
+  if (onArchive) archiveActions.append(archivePublish, archiveDownload);
   const profileState = element('p', '', { className: 'channel-state', id: 'profile-state', role: 'status' });
   const profileSetup = element('div', null, { className: 'channel-setup', id: 'profile-setup', hidden: '' });
   const profile = element('section', null, { className: 'channels-profile', 'aria-labelledby': 'channels-profile-heading' });
-  profile.append(profileHeading, profileAbout, autoRow, publishNow, profileState, profileSetup);
+  profile.append(profileHeading, profileAbout, autoRow, publishNow, ...(onArchive ? [archiveActions, archiveInfo] : []), profileState, profileSetup);
   auto.onchange = () => { setProfileAuto(auto.checked); renderProfile(); };
   publishNow.onclick = async () => {
     publishNow.disabled = true; profileState.textContent = 'Publishing…';
     try { await publish(); } catch (error) { profileState.textContent = error.message; } finally { publishNow.disabled = false; }
   };
+  if (onArchive) {
+    archivePublish.onclick = async () => {
+      archivePublish.disabled = true; archiveDownload.disabled = true; profileState.textContent = 'Archiving posts to HashBin…';
+      try {
+        const message = await onArchive({ publish: true });
+        renderProfile();
+        profileState.textContent = message;
+      } catch (error) { profileState.textContent = error.message; }
+      finally { archivePublish.disabled = false; archiveDownload.disabled = false; }
+    };
+    archiveDownload.onclick = async () => {
+      archiveDownload.disabled = true; profileState.textContent = 'Preparing archive…';
+      try { profileState.textContent = await onArchive({ publish: false }); }
+      catch (error) { profileState.textContent = error.message; }
+      finally { archiveDownload.disabled = false; }
+    };
+  }
 
   // Maps and pins the people you follow shared with their followers (SH).
   const sharedButton = onShared ? element('button', 'Shared with you', { type: 'button', id: 'channels-shared' }) : null;
   if (sharedButton) sharedButton.onclick = () => onShared();
-  ui.body.append(offer, ...(sharedButton ? [sharedButton] : []), mineHeading, mine, none, why, form, formNote, shareHeading, shareForm, profile);
+  ui.body.append(offer, ...(sharedButton ? [sharedButton] : []), mineHeading, mine, none, why, roomsHeading, roomsList, form, formNote, ...(areaButton ? [areaButton] : []), shareHeading, shareForm, profile);
 
   // Place channels' names, resolved once.
   const names = new Map();
@@ -102,6 +141,18 @@ export function createChannelList({ onOpen, nameOf, publish, setupView, onSettin
       return li;
     }));
     void updateShare();
+    const rooms = onOpenRoom ? getRooms() : [];
+    roomsHeading.hidden = roomsList.hidden = !rooms.length;
+    roomsList.replaceChildren(...rooms.slice().reverse().map(topic => {
+      const li = element('li', null);
+      const parsed = parseRoomTopic(topic);
+      const openBtn = element('button', parsed ? `${channelLabel(parsed.channel)} (hosted by @${parsed.owner})` : topic, { type: 'button', className: 'channel-room-open' });
+      openBtn.onclick = () => { ui.dialog.close(); onOpenRoom(topic); };
+      const leave = element('button', 'Leave', { type: 'button', 'aria-label': `Leave hosted room ${topic}` });
+      leave.onclick = () => { setRooms(getRooms().filter(value => value !== topic)); onSettings(); render(); };
+      li.append(openBtn, leave);
+      return li;
+    }));
   }
 
   let status = null;   // what the channel view last said about the profile
@@ -112,9 +163,23 @@ export function createChannelList({ onOpen, nameOf, publish, setupView, onSettin
     if (!handle) {
       profileAbout.textContent = 'Connect in a place’s channel to post. Your profile then lists the channels you post to and follow (never people), so the people who follow you find them.';
       autoRow.hidden = publishNow.hidden = true; profileState.textContent = ''; profileSetup.hidden = true;
+      if (onArchive) { archiveActions.hidden = true; archiveInfo.textContent = ''; }
       return;
     }
     autoRow.hidden = publishNow.hidden = false;
+    if (onArchive) {
+      archiveActions.hidden = false;
+      archivePublish.hidden = !canArchivePublish();
+      const cid = getProfileArchive();
+      if (cid) {
+        const openArc = onOpenArchive ? element('button', 'Open latest archive', { type: 'button', id: 'profile-archive-open' }) : null;
+        if (openArc) openArc.onclick = () => { ui.dialog.close(); onOpenArchive(cid); };
+        archiveInfo.replaceChildren('Latest archive in your profile: ', ...(openArc ? [openArc, ' · '] : []),
+          element('a', '256t.us', { href: `https://256t.us/${cid}`, target: '_blank', rel: 'noopener noreferrer' }));
+      } else {
+        archiveInfo.textContent = 'SubEtha keeps posts for 30 days. Archive them to a map file or to your HashBin account (linked in your profile).';
+      }
+    }
     profileAbout.replaceChildren(`It lists the ${getPosted().length} channel${getPosted().length === 1 ? '' : 's'} you posted to and the ${getChannels().length} you follow, never people. It is public: `, personLink(handle), '.');
     const sent = getProfileSent();
     const text = { waiting: 'Waiting to send from this device.', private: null, failed: status?.error ? `Not sent: ${status.error}` : 'Not sent.' }[status?.state];

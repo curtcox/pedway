@@ -80,7 +80,7 @@ test('kind, level and publisher filters hide markers, travel in the link, and Cl
   expect(await markers(page)).toEqual([]);
   await page.locator('#filter-level').selectOption('any');
   const people = page.locator('#filter-people');
-  await expect(people.locator('label')).toHaveText(['Alice (@alice)', 'No name given']);
+  await expect(people.locator('label')).toHaveText(['Only people I follow (this device only)', 'Alice (@alice)', 'No name given']);
   await people.getByLabel('Alice (@alice)').uncheck();
   expect(await listed(page)).toEqual(['n1', 'v1']);
   expect((await snapshot(page)).map.filter).toEqual({ kinds: ['photo', 'video', 'text'], by: [''] });

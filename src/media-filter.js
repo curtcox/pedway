@@ -51,15 +51,20 @@ export function metresBetween([lat1, lon1], [lat2, lon2]) {
 /**
  * Whether an item matches. inView(lat, lon) answers for the default where (the current
  * view); pass null to ignore it, as the map does (a marker outside the view is not drawn
- * anyway). now is the viewer's clock, for when: 'hour' and the like.
+ * anyway). now is the viewer's clock, for when: 'hour' and the like. onlyFollowing is a
+ * viewer-side toggle (never in map.filter) matching only followed or own handles.
  */
-export function matches(item, filter = {}, { now = Date.now(), inView = null } = {}) {
+export function matches(item, filter = {}, { now = Date.now(), inView = null, onlyFollowing = false, follows = [], handle = null } = {}) {
   if (filter.kinds && !filter.kinds.includes(item.kind)) return false;
   const at = Date.parse(item.time), [from, to] = timeRange(filter, now);
   if (at < from || at >= to) return false;
   if (filter.daytime && !inDaytime(chicagoMinutes(item.time), filter.daytime)) return false;
   if (filter.level && item.level !== filter.level) return false;
   if (filter.by && !filter.by.includes(publisherKey(item.by))) return false;
+  if (onlyFollowing) {
+    const who = item.by?.handle;
+    if (!who || (who !== handle && !follows.includes(who))) return false;
+  }
   const { lat, lon } = decodeGeohash(item.at);
   switch (filter.where) {
     case 'all': break;

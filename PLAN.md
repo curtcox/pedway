@@ -406,14 +406,14 @@ used. Snapshots, schemas and refreshes are described in
    as a second site. See [docs/map-layers.md](docs/map-layers.md#still-open).
 6. **Real-phone check** of drawing time and GPS behaviour.
 7. **Entrance data quality:** hours and building names for access points.
-8. **Media, channels and scheduling:** photos, audio and video with times and
-   places in shared links, place and topic channels on SubEtha, scheduled posts
-   and reminders on cronly. M1 (media in the map document), M2 (adding media) and
-   M3 (publishing to HashBin) are built; M3 switches on with the client ID
-   (item 1). Other shared links (M4), filtering (M5) and the viewer (M6) are
-   built too, which finishes M. Place channels are built for reading and
-   posting text, with an outbox and offline reading (C1–C4). See
-   [docs/media-and-chat.md](docs/media-and-chat.md).
+8. **Media, channels and scheduling:** built. Media in links, adding, HashBin
+   publishing (via DBA up to 1 MiB, plus HashBin's publish window up to 5 MiB
+   once `hashbinClientId` is set), other shared links, filtering (including
+   viewer-side "Only people I follow") and viewing (M1–M6); place, area, spot,
+   topic and hosted-room channels with text/link/media posting, outbox and
+   offline reading, viewer-side moderation (mute, hide posts/items/kinds,
+   export/import lists) and post archives beyond 30 days (C1–C7); and scheduling
+   on cronly (S). See [docs/media-and-chat.md](docs/media-and-chat.md).
 9. **Fragment Kit 0.6.0, SubEtha and cronly:** built. The kit is vendored from
    its main branch (`a2e6178`) until a release has what Pedway uses; sharing
    maps and pins, unread counts on the map, channels at pins and points,

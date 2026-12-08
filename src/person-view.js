@@ -6,7 +6,7 @@ import { channelLink, linkRow, shareHref } from './mentions.js';
 import { getFollows, setFollows, getMutes, setMutes, getHandle, getChannels, setChannels } from './viewer-settings.js';
 
 /** profiles: src/profiles.js. onSettings() says follows, mutes or followed channels changed. */
-export function createPersonView({ profiles, onSettings = () => {} }) {
+export function createPersonView({ profiles, onSettings = () => {}, onOpenArchive = null }) {
   const ui = createDialog('Person', { id: 'person-dialog' });
   const heading = ui.dialog.querySelector('h2');
   ui.body.classList.add('person-body');
@@ -16,6 +16,7 @@ export function createPersonView({ profiles, onSettings = () => {} }) {
   const follow = element('button', 'Follow', { type: 'button', id: 'person-follow' });
   const mute = element('button', 'Mute', { type: 'button', id: 'person-mute' });
   actions.append(follow, mute);
+  const archiveSection = element('div', null, { className: 'person-archive', id: 'person-archive', hidden: '' });
   const postsHeading = element('h3', 'Posts in', { id: 'person-posts-heading' });
   const postsList = element('ul', null, { className: 'channel-list', id: 'person-posts', 'aria-labelledby': 'person-posts-heading' });
   const followsHeading = element('h3', 'Follows', { id: 'person-channels-heading' });
@@ -23,7 +24,7 @@ export function createPersonView({ profiles, onSettings = () => {} }) {
   const followAll = element('button', 'Follow these channels too', { type: 'button', id: 'person-follow-channels' });
   const share = linkRow({ id: 'person-link', label: 'Link to this person' });
   const note = element('p', 'A profile lists channels, never people. Anyone can read it.', { className: 'media-hint' });
-  ui.body.append(name, state, actions, postsHeading, postsList, followsHeading, followsList, followAll, share.row, note);
+  ui.body.append(name, state, actions, archiveSection, postsHeading, postsList, followsHeading, followsList, followAll, share.row, note);
 
   let handle = null, token = 0;
   const at = value => `@${value}`;
@@ -54,6 +55,14 @@ export function createPersonView({ profiles, onSettings = () => {} }) {
   function renderProfile(profile) {
     name.textContent = profile?.name ?? '';
     name.hidden = !profile?.name;
+    archiveSection.hidden = !profile?.archive;
+    if (profile?.archive) {
+      const openBtn = onOpenArchive ? element('button', 'Open archive map', { type: 'button', id: 'person-archive-open' }) : null;
+      if (openBtn) openBtn.onclick = () => { ui.dialog.close(); onOpenArchive(profile.archive); };
+      const raw = element('a', 'View on HashBin (256t.us)', { href: `https://256t.us/${profile.archive}`, target: '_blank', rel: 'noopener noreferrer' });
+      archiveSection.replaceChildren(element('h3', 'Post archive'), element('p', 'Posts archived beyond SubEtha’s 30-day window on HashBin.', { className: 'media-hint' }),
+        ...(openBtn ? [openBtn, ' '] : []), raw);
+    } else archiveSection.replaceChildren();
     postsHeading.hidden = postsList.hidden = !profile?.posts.length;
     postsList.replaceChildren(...(profile?.posts ?? []).slice().reverse().map(item));
     followsHeading.hidden = followsList.hidden = !profile?.follows.length;

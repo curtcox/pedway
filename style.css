@@ -335,3 +335,22 @@ body { display: flex; flex-direction: column; overflow: hidden; }
   background: #6d28d9; color: #fff; font-size: 16px; box-shadow: 0 1px 3px rgb(0 0 0 / 0.4); }
 .event-marker.event-past .event-icon { background: #6b7280; }
 .event-when { font-weight: 600; margin: 0.25rem 0; }
+
+/* Media panel bulk actions, channel attachments, hosted rooms and moderation (C3, C5, C6, C7). */
+.media-panel-bulk { display: grid; gap: 4px; margin-bottom: 8px; }
+.media-panel-bulk[hidden] { display: none; }
+.media-panel-bulk button { justify-self: start; min-height: 32px; }
+.channel-attach-bar, .channel-submit-row, .profile-archive-actions, .moderation-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.channel-attach-link-box, .channel-attach-preview, .moderation-import-box { border: 1px solid var(--fk-border, #ccc); border-radius: 6px; padding: 8px; display: grid; gap: 6px; }
+.channel-attach-link-box[hidden], .channel-attach-preview[hidden], .moderation-import-box[hidden], .channel-host[hidden] { display: none; }
+.channel-attach-link-box input, .channel-attach-link-box select, .channel-host input { font: inherit; width: 100%; box-sizing: border-box; }
+.channel-host { display: grid; gap: 6px; }
+.channel-host button { justify-self: start; }
+#moderation-dialog { width: min(560px, calc(100% - 24px)); }
+.moderation-body { display: grid; gap: 10px; }
+.moderation-body h3 { margin: 4px 0 0; font-size: 1rem; }
+.moderation-body p { margin: 0; }
+.moderation-body [hidden] { display: none; }
+.person-archive { border: 1px solid var(--fk-border, #ccc); border-radius: 6px; padding: 8px; display: grid; gap: 6px; }
+.person-archive h3 { margin: 0; }
+.person-archive button { justify-self: start; }
