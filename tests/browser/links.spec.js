@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { blankTiles, open, snapshot, build, written, popup } from './helpers.js';
+import { examples } from '../../src/examples.js';
 
 test.beforeEach(({ page }) => blankTiles(page));
 
@@ -92,12 +93,36 @@ test('pin text is shown as text, never as HTML', async ({ page }) => {
   expect(await page.locator('.pin-popup b, .pin-popup script, .pin-popup img').count()).toBe(0);
 });
 
-test('the examples page links open the map page', async ({ page }) => {
+test('the examples page lists, filters and opens example maps on the map page', async ({ page }) => {
   await page.goto('./examples.html');
-  await expect(page.locator('.fk-gallery-card')).toHaveCount(3);
+  await expect(page.locator('.fk-gallery-card')).toHaveCount(examples.length);
+  await page.getByLabel('Filter by tag').selectOption('events');
+  await expect(page.locator('.fk-gallery-card')).toHaveCount(examples.filter(ex => ex.tags.includes('events')).length);
+  await page.getByLabel('Filter by tag').selectOption('');
+  await page.getByLabel('Search examples').fill('train connections');
+  await expect(page.locator('.fk-gallery-card')).toHaveCount(1);
   const href = await page.getByRole('link', { name: 'Open Pedway train connections' }).getAttribute('href');
   const url = new URL(href, page.url());
   expect(url.pathname).not.toMatch(/examples\.html$/);
   await open(page, url.href);
   await expect(page.locator('.pin-marker')).toHaveCount(4);
+});
+
+test('richer gallery examples apply filters, events, overlays, GPS and follow prompts', async ({ page }) => {
+  await open(page, './?example=filtered-media');
+  await expect(page.locator('.media-marker')).toHaveCount(3);
+  await expect(page.locator('#media-panel-open')).toHaveText('Media (6)');
+
+  await open(page, './?example=loop-events');
+  await expect(page.locator('.event-marker')).toHaveCount(4);
+
+  await open(page, './?example=rainy-commute');
+  await expect(page.locator('#gps-offer')).toBeVisible();
+
+  await open(page, './?example=community-channels');
+  await expect(page.locator('#follow-offer')).toBeVisible();
+  await expect(page.locator('.pin-marker')).toHaveCount(4);
+
+  await open(page, './?example=coord-grids');
+  await expect(page.locator('#coord-readout')).toBeVisible();
 });

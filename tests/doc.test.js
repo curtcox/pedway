@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { encodeGeohash, decodeGeohash } from '../src/geo/geohash.js';
-import { type, defaultMap, normalizeMap, pinAt, pinLocation, LAYERS, LIMITS } from '../src/doc.js';
+import { type, defaultMap, normalizeMap, pinAt, pinLocation, LAYERS, LIMITS, LEVELS, BASES, OVERLAYS, ICONS, MEDIA_KINDS } from '../src/doc.js';
 import { examples } from '../src/examples.js';
 import { createConfig, createUrlState } from '../vendor/fragment-kit-v0.6.0/src/index.js';
 
@@ -83,7 +83,22 @@ test('links round-trip through Fragment Kit URL state', () => {
 
 test('example ids are unique and every example is valid', () => {
   assert.equal(new Set(examples.map(example => example.id)).size, examples.length);
-  for (const example of examples) assert.doesNotThrow(() => type.normalize(example.document));
+  const normalized = examples.map(example => {
+    assert.ok(example.title && example.description && example.tags?.length, example.id);
+    return type.normalize(example.document);
+  });
+  for (const level of LEVELS) assert.ok(normalized.some(doc => doc.map.level === level), `missing level ${level}`);
+  for (const base of BASES) assert.ok(normalized.some(doc => doc.map.base === base), `missing base ${base}`);
+  for (const overlay of Object.keys(OVERLAYS)) assert.ok(normalized.some(doc => doc.map.overlays[overlay]), `missing overlay ${overlay}`);
+  for (const icon of ICONS) assert.ok(normalized.some(doc => doc.map.pins.some(pin => pin.icon === icon)), `missing icon ${icon}`);
+  for (const kind of MEDIA_KINDS) assert.ok(normalized.some(doc => doc.map.media.some(item => item.kind === kind)), `missing media kind ${kind}`);
+  assert.ok(normalized.some(doc => doc.map.filter), 'missing filtered media example');
+  assert.ok(normalized.some(doc => doc.map.events?.length), 'missing events example');
+  assert.ok(normalized.some(doc => doc.map.gps), 'missing gps offer example');
+  assert.ok(normalized.some(doc => doc.map.follow?.length), 'missing follow example');
+  assert.ok(normalized.some(doc => doc.map.pins.some(pin => pin.ch?.startsWith('p-'))), 'missing place channel example');
+  assert.ok(normalized.some(doc => doc.map.pins.some(pin => pin.ch?.startsWith('g-'))), 'missing area channel example');
+  assert.ok(normalized.some(doc => doc.map.pins.some(pin => pin.ch?.startsWith('s-'))), 'missing spot channel example');
 });
 
 test('the document’s layers are exactly the map’s layers, with the same defaults', async () => {
