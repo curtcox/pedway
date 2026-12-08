@@ -269,11 +269,17 @@ with Planetiler from a Geofabrik extract.
 
 ## Pedway schematic
 
-A transit-style diagram of the Pedway is planned as a separate *view*, not a base
-layer. `node scripts/pedway-schematic.mjs` builds a prototype from the snapshot:
+A transit-style diagram of the Pedway is built as a separate *Diagram* view
+(`src/schematic.js`, `src/diagram-view.js`), reached from **Pedway diagram** in
+the Layers panel. It sits beside the map on desktop (and as a sheet on phones),
+supports zooming/panning and a filterable list of stations, buildings and
+entrances, and clicking any station, building or entrance on the SVG or in the
+list flies the map to that place and opens its popup. It runs directly from the
+loaded snapshot with no outside host (working offline and in self-contained
+builds). `node scripts/pedway-schematic.mjs` writes a standalone copy:
 [pedway-schematic.svg](pedway-schematic.svg).
 
-How it lays out the diagram:
+How `src/schematic.js` lays out the diagram:
 
 1. Vertices within 5 m become one node.
 2. Pieces of the Pedway within 60 m of each other are joined with a dashed *gap*
@@ -283,38 +289,38 @@ How it lays out the diagram:
    middle.
 4. Edges shorter than 30 m are merged, then chains of unmarked nodes become one
    edge.
-5. A force layout pulls edges toward multiples of 45° and lengths of 70–260 m,
-   pushes nodes apart, and keeps a weak pull to their real position.
-6. Labels go right or left of their mark and are skipped when they would overlap.
+5. An **octilinear integer grid layout** places each node on a unique integer
+   grid cell along the 8 compass directions (`0°`, `45°`, `90°`, …) with local
+   grid refinement to preserve geography and avoid crossings; any non-octilinear
+   cycle edge is routed with a 45° elbow so 100% of rendered segments are
+   strictly octilinear.
+6. Labels test 8 compass positions around each mark, rejecting overlaps with
+   other labels and scoring against corridor line segments and other nodes.
 
-| Result | |
+| Result (`2026-12-03`) | |
 | --- | ---: |
 | Pedway pieces, before and after joining gaps ≤ 60 m | 20 → 11 |
-| Stations on the Pedway placed | all 13 |
+| Stations on the Pedway placed | 13 of 14 features |
 | Diagram nodes, edges | 137, 134 |
-| Edges within 3° of a multiple of 45° | 99 of 134 |
-| Labels placed: stations, buildings | 12 of 13, 42 of 54 |
-| `graph.json` (lengths, levels, OSM way ids) | 17 KiB raw, 4 KiB gzip |
-| `schematic.svg` | 32 KiB raw, 5 KiB gzip |
-| Build time | about 0.1–0.2 s |
+| Direct octilinear edges (rendered segments strictly octilinear) | 134 of 134 (134 of 134) |
+| Edge crossings, real geometry → diagram | 0 → 0 |
+| Labels placed: stations, buildings | 13 of 13, 52 of 54 |
+| Labels completely clear of corridor lines | 50 of 65 |
+| `graph.json` (lengths, levels, grid, OSM way ids) | 19.3 KiB raw, 4.7 KiB gzip |
+| `schematic.svg` | 37.0 KiB raw, 3.9 KiB gzip |
+| Build time | about 75 ms |
 
-Size and speed are no concern: the diagram can be built with the snapshot and
-drawn as static SVG. The data is the problem: Union Station, LaSalle Street, Van
+The data is still the remaining rough edge: Union Station, LaSalle Street, Van
 Buren, Monroe, Jackson, Ogilvie and the Merchandise Mart stand alone, and the
 Thompson Center is missing. Some of that is true (Union Station is not on the
 Pedway), some is missing data, and a diagram makes the gaps far more visible than
 the map does.
 
-Next steps, in order:
+Remaining steps:
 
 1. Review the gaps against the City's Pedway map and fix what is missing in OSM,
    so the diagram is one connected network where the Pedway really is one.
-2. Replace the force layout with an octilinear grid layout, and place labels
-   against lines as well as labels.
-3. Add a *Diagram* view (a page or panel beside the map, reached from the Layers
-   panel) that shows the SVG, with stations and entrances that open the same place
-   on the map.
-4. Ship `graph.json` as an optional, lazy snapshot layer if routing hints are
+2. Ship `graph.json` as an optional, lazy snapshot layer if routing hints are
    wanted.
 
 ## Risks

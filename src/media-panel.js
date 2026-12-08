@@ -45,7 +45,7 @@ function field(id, label, attributes) {
  * the viewer-side "only people I follow" toggle (never in links); onSavePosts(items) saves
  * the filtered channel posts into the map (C7).
  */
-export function createMediaPanel(L, map, { container, placeName, onFilter, onPick, mapCentre, now = () => Date.now(), onOnlyFollowing = null, onSavePosts = null }) {
+export function createMediaPanel(L, map, { container, placeName, onFilter, onPick, mapCentre, now = () => Date.now(), onOnlyFollowing = null, onSavePosts = null, onOpen = null }) {
   let items = [], filter = {}, rangeMode = false, isPost = () => false, onlyFollowing = false, follows = [], handle = null;
   const names = new Map();   // place id → name, once the data snapshot has answered
   const nameOf = id => names.get(id) ?? null;
@@ -234,6 +234,7 @@ export function createMediaPanel(L, map, { container, placeName, onFilter, onPic
   new Control().addTo(map);
   const phone = () => matchMedia(PHONE).matches;
   function setOpen(open) {
+    if (open && panel.hidden) onOpen?.();
     panel.hidden = !open;
     toggle.setAttribute('aria-expanded', String(open));
     document.body.classList.toggle('media-panel-open', open);

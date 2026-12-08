@@ -63,6 +63,15 @@ test('the Media panel and its filters have no WCAG A/AA problems', async ({ page
   await audit(page, '.media-panel-control');
 });
 
+test('the Pedway diagram panel has no WCAG A/AA problems', async ({ page }) => {
+  await open(page);
+  await page.evaluate(() => pedway.data.loaded);
+  await page.locator('#layers-open').click();
+  await page.locator('#diagram-open').click();
+  await expect(page.locator('#diagram-stage svg.diagram-svg')).toBeVisible();
+  await audit(page, '#diagram-panel');
+});
+
 test('the media viewer has no WCAG A/AA problems', async ({ page }) => {
   await open(page);
   await open(page, await page.evaluate(doc => pedway.urlState.build(doc).href, MEDIA_MAP));

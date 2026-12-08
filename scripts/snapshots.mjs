@@ -61,6 +61,16 @@ export async function describeFiles(texts, layers = Object.keys(texts)) {
   return files;
 }
 
+/** The manifest entries for raw Overpass replies: hash and byte size per query name. */
+export async function describeRaw(rawTexts) {
+  const raw = {};
+  for (const name of Object.keys(rawTexts).sort()) {
+    const bytes = Buffer.isBuffer(rawTexts[name]) ? rawTexts[name] : Buffer.from(rawTexts[name], 'utf8');
+    raw[name] = { sha256: await sha256Hex(bytes), bytes: bytes.length };
+  }
+  return raw;
+}
+
 async function writeStore(dir, texts, files) {
   for (const [layer, file] of Object.entries(files)) {
     const target = path.join(dir, file.path);
@@ -103,7 +113,7 @@ export async function nextId(dir, date = new Date()) {
  * Adds a snapshot holding these file texts and points data/current.json at it.
  * Returns null, writing nothing, when every file matches the current snapshot.
  */
-export async function writeSnapshot(dir, texts, { id = null, built = new Date(), osmBase, builder, attribution } = {}) {
+export async function writeSnapshot(dir, texts, { id = null, built = new Date(), osmBase, builder, attribution, raw } = {}) {
   const missing = DATA_LAYERS.filter(layer => !layer.optional).map(layer => layer.key).filter(key => typeof texts[key] !== 'string');
   if (missing.length) throw new Error(`A snapshot needs every required layer; missing ${missing.join(', ')}.`);
   // Optional layers (the base map, intersections) go in when they are given.
@@ -121,7 +131,8 @@ export async function writeSnapshot(dir, texts, { id = null, built = new Date(),
   const manifest = validateManifest({
     format: SNAPSHOT_FORMAT, version: 1, id: snapshot, schema: DATA_SCHEMA.version,
     built: built.toISOString(), ...(osmBase ? { osmBase } : {}), ...(builder ? { builder } : {}),
-    ...(previous ? { previous } : {}), ...(attribution ? { attribution } : {}), files,
+    ...(previous ? { previous } : {}), ...(attribution ? { attribution } : {}),
+    ...(raw && Object.keys(raw).length ? { raw } : {}), files,
   }, snapshot);
   await fs.mkdir(path.join(dir, 'snapshots'), { recursive: true });
   await writeJson(path.join(dir, snapshotPath(snapshot)), manifest);

@@ -32,11 +32,11 @@ jobs:
       # The monthly run rebuilds the Pedway, stations and places. The downtown base map
       # changes slowly and needs five more large Overpass queries, so it is rebuilt only
       # when the workflow is run by hand with groups including base (docs/map-layers.md).
-      - run: npm run data:build -- --only "$GROUPS"
+      - run: npm run data:build -- --only "$GROUPS" --save-raw "$RUNNER_TEMP/raw"
         env:
           GROUPS: ${{ inputs.groups || 'core,poi' }}
       - run: npm run data:check
-      - name: Open or update the pull request
+      - name: Pack and verify release archives, then open or update the pull request
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -47,6 +47,8 @@ jobs:
             exit 0
           fi
           id=$(node -p "require('./data/current.json').snapshot")
+          node scripts/pack-release.mjs "$id" --out "$RUNNER_TEMP/release" --raw "$RUNNER_TEMP/raw"
+          node scripts/build-data.mjs --from-raw "$RUNNER_TEMP/release/raw-$id.tar.gz" --snapshot "$id"
           node scripts/data-diff.mjs > "$RUNNER_TEMP/summary.md"
           cat "$RUNNER_TEMP/summary.md" >> "$GITHUB_STEP_SUMMARY"
           git config user.name 'github-actions[bot]'
@@ -63,6 +65,15 @@ jobs:
           git add data
           git commit -m "Add data snapshot $id from OpenStreetMap"
           git push --force origin data-refresh
+          # Hold raw-<id>.tar.gz and data-<id>.tar.gz on a draft release until the PR merges
+          # (data-tag.yml publishes it once data/current.json lands on main).
+          if [ "$(gh release view "data-$id" --json isDraft --jq .isDraft 2>/dev/null || true)" = true ]; then
+            gh release delete "data-$id" --yes
+          fi
+          if ! gh release view "data-$id" >/dev/null 2>&1; then
+            gh release create "data-$id" --draft --title "Data snapshot $id" --notes-file "$RUNNER_TEMP/summary.md" \
+              "$RUNNER_TEMP/release/data-$id.tar.gz" "$RUNNER_TEMP/release/raw-$id.tar.gz"
+          fi
           if [ "$(gh pr view data-refresh --json state --jq .state 2>/dev/null)" = OPEN ]; then
             gh pr edit data-refresh --title "Data snapshot $id from OpenStreetMap" --body-file "$RUNNER_TEMP/summary.md"
           else

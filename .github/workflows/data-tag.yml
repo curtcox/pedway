@@ -1,6 +1,7 @@
 name: Data tag
 # Tags each data snapshot when data/current.json first names it on main, as
-# data-<id>, so `git checkout data-<id>` finds the commit that brought it in.
+# data-<id>, and publishes its Release with data-<id>.tar.gz (plus raw-<id>.tar.gz
+# when data-refresh.yml staged a draft release).
 on:
   push:
     branches: [main]
@@ -14,12 +15,24 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - name: Tag the current snapshot if it is new
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - name: Tag and publish the Release for the current snapshot
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           id=$(node -p "require('./data/current.json').snapshot")
-          if git ls-remote --exit-code --tags origin "refs/tags/data-$id" >/dev/null; then
-            echo "data-$id is already tagged."
-            exit 0
+          if ! git ls-remote --exit-code --tags origin "refs/tags/data-$id" >/dev/null; then
+            git tag "data-$id" "$GITHUB_SHA"
+            git push origin "refs/tags/data-$id"
           fi
-          git tag "data-$id" "$GITHUB_SHA"
-          git push origin "refs/tags/data-$id"
+          node scripts/pack-release.mjs "$id" --out "$RUNNER_TEMP/release"
+          is_draft=$(gh release view "data-$id" --json isDraft --jq .isDraft 2>/dev/null || true)
+          if [ "$is_draft" = true ]; then
+            gh release upload "data-$id" "$RUNNER_TEMP/release/data-$id.tar.gz" --clobber
+            gh release edit "data-$id" --draft=false --target "$GITHUB_SHA"
+          elif [ "$is_draft" != false ]; then
+            gh release create "data-$id" --title "Data snapshot $id" --notes "Data snapshot $id from OpenStreetMap." \
+              "$RUNNER_TEMP/release/data-$id.tar.gz"
+          fi

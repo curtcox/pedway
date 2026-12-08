@@ -99,12 +99,13 @@ export function createPanes(map) {
 // overlays and readout draw the coordinate overlays (src/overlays/); the panel switches them.
 // panelExtras: { layerKey: element } puts an element under that layer's checkbox in the panel.
 // onChannel({ place, title, lat, lon }) opens a place's channel from its popup.
-export function createDataLayers(L, map, { tiles, overlays, readout, onChange, onError, panelExtras = {}, onChannel = null, onRemind = null, canRemind: remindable = () => true, baseUrl = new URL('../data/', import.meta.url), snapshotId = null }) {
+export function createDataLayers(L, map, { tiles, overlays, readout, onChange, onError, panelExtras = {}, onChannel = null, onRemind = null, canRemind: remindable = () => true, onDiagram = null, baseUrl = new URL('../data/', import.meta.url), snapshotId = null }) {
   createPanes(map);
   openChannel = onChannel;
   remindAt = onRemind; canRemind = remindable;
   const groups = new Map(MAP_LAYERS.map(layer => [layer.key, L.layerGroup()]));
   const features = new Map(DATA_LAYERS.map(layer => [layer.key, []]));
+  const shapes = new Map();  // feature id → Leaflet shape (stations, entrances, places)
   const built = new Map();   // map layer key → promise that its shapes are in its group
   let state = { layers: {}, overlays: {}, level: 'both', base: 'both', gps: false };
   // The data comes from the snapshot data/current.json names. Each file loads and is
@@ -131,6 +132,7 @@ export function createDataLayers(L, map, { tiles, overlays, readout, onChange, o
         style: style.style,
         pointToLayer: (feature, at) => L.circleMarker(at, { ...style.point(feature), bubblingMouseEvents: false }),
         onEachFeature: (feature, shape) => {
+          if (feature.id && file !== 'pedway') shapes.set(feature.id, shape);
           shape.bindPopup(() => style.popup(feature), { maxWidth: 260 });
           if (feature.properties.name) shape.bindTooltip(feature.properties.name, { direction: 'top', offset: [0, -6] });
         },
@@ -228,6 +230,11 @@ export function createDataLayers(L, map, { tiles, overlays, readout, onChange, o
           sheet.append(label);
           if (panelExtras[layer.key]) sheet.append(panelExtras[layer.key]);
         }
+        if (group.key === 'transit' && onDiagram) {
+          const diagramBtn = element('button', 'Pedway diagram', { type: 'button', id: 'diagram-open', className: 'layers-diagram' });
+          diagramBtn.onclick = () => { setOpen(false); onDiagram(); };
+          sheet.append(diagramBtn);
+        }
       }
       const level = element('select', null, { id: 'layer-level', 'aria-label': 'View' });
       for (const value of LEVELS) level.append(element('option', LEVEL_NAMES[value], { value }));
@@ -281,5 +288,29 @@ export function createDataLayers(L, map, { tiles, overlays, readout, onChange, o
     return value.has('buildings') ? [...points, ...(await value.file('buildings')).features] : points;
   }
 
-  return { show, loaded, groups, features, feature, places, baseMap, get snapshot() { return manifest; } };
+  // Opens the popup of a loaded point feature (station, entrance, place) if its layer is visible.
+  function openFeature(id) {
+    const shape = shapes.get(id);
+    if (!shape || !map.hasLayer(shape)) return false;
+    shape.openPopup();
+    return true;
+  }
+
+  // Snapshot features needed to lay out the Pedway schematic diagram (src/diagram-view.js).
+  async function schematicData() {
+    await loaded;
+    const value = await snapshot;
+    const buildings = value.has('buildings') ? (await value.file('buildings')).features : [];
+    return {
+      pedway: features.get('pedway') ?? [],
+      access: features.get('access') ?? [],
+      cta: features.get('cta') ?? [],
+      metra: features.get('metra') ?? [],
+      buildings,
+      snapshotId: manifest?.id ?? '',
+      attribution: manifest?.attribution ?? '© OpenStreetMap contributors, ODbL 1.0',
+    };
+  }
+
+  return { show, loaded, groups, features, feature, places, baseMap, openFeature, schematicData, get snapshot() { return manifest; } };
 }

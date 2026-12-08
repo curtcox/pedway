@@ -95,6 +95,7 @@ src/
   data-layers.js             data file schemas and DATA_SCHEMA
   data-snapshot.js           snapshot formats and the browser loader (hash and schema checks)
   layers.js                  draws the data layers and builds the Layers panel
+  schematic.js, diagram-view.js  octilinear Pedway schematic layout and interactive Diagram view
   base-map.js                the self-hosted downtown base map (canvas) and its labels
   overlays/                  coordinate overlays: grids.js (pure), overlays.js, readout.js, corners.js
   geo/                       latlon, geohash, usng, chicago-grid, formats (dispatcher), geocode (Nominatim)
@@ -229,6 +230,9 @@ defaults for new blank maps. Details: [docs/map-layers.md](docs/map-layers.md).
 
 * **Pedway, entrances and lifts, CTA and Metra stations.** Station popups list
   lines, step-free access and whether the station connects to the Pedway.
+  **Pedway diagram** in the Layers panel opens an interactive octilinear
+  schematic beside the map (a sheet on phones) whose stations, buildings and
+  entrances open the same place on the map.
 * **Places:** *Food and coffee*, *Restrooms*, *Groceries and pharmacies*,
   *Museums and galleries* and *Parks and plazas*, each its own layer, shown from
   zoom 15 ("Zoom in to see places" further out).
@@ -398,10 +402,17 @@ used. Snapshots, schemas and refreshes are described in
    files stay in the browser that added them (publishing is built and tested
    against a stand-in), and the data mirror (data-history H4) waits.
 2. **Domain:** a custom domain, or `curtcox.github.io/pedway` (the default)?
-3. **Data history:** keep raw Overpass replies in Releases (H3) and mirror
-   snapshots to HashBin (H4). See [docs/data-history.md](docs/data-history.md).
-4. **Pedway diagram view:** fix the Pedway's gaps in OSM, then add a schematic
-   view. See [docs/map-layers.md](docs/map-layers.md#pedway-schematic).
+3. **Data history:** raw Overpass inputs in Releases (H3) are built
+   (`build-data.mjs --save-raw` / `--from-raw` / `--from-release`,
+   `scripts/pack-release.mjs`, `manifest.raw` SHA-256 verification, and Release
+   assets in `data-refresh.yml` and `data-tag.yml`). Mirroring snapshots to
+   HashBin (H4) waits on the HashBin client ID and CI secret. See
+   [docs/data-history.md](docs/data-history.md).
+4. **Pedway diagram view:** the octilinear grid layout, line-aware label
+   placement and interactive **Pedway diagram** panel (reached from the Layers
+   panel) are built (`src/schematic.js`, `src/diagram-view.js`). Fixing the
+   Pedway's remaining gaps in OSM and optional `graph.json` routing hints remain
+   open. See [docs/map-layers.md](docs/map-layers.md#pedway-schematic).
 5. **Base map refresh cadence,** and whether to publish the self-contained build
    as a second site. See [docs/map-layers.md](docs/map-layers.md#still-open).
 6. **Real-phone check** of drawing time and GPS behaviour.

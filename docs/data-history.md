@@ -4,8 +4,9 @@ How the map's data is stored, versioned and staged, so that app code and data
 change **independently** and any app version can be built with any compatible
 snapshot. Part of [PLAN.md](../PLAN.md).
 
-Status: snapshots, the schema version, migrations and `build-at` are in place
-(H1, H2). Keeping raw Overpass replies (H3) and a HashBin mirror (H4) remain.
+Status: snapshots, the schema version, migrations, `build-at` (H1, H2) and raw
+Overpass input archiving/rebuilds through GitHub Releases (H3) are in place. A
+HashBin mirror (H4) remains.
 
 ## Goal
 
@@ -165,15 +166,32 @@ does not trigger CI, so run **CI and Pages** on the branch by hand.
 | App change needing new data | builder, plus a schema bump with `accepts: [N-1, N]` or a migration; the next refresh produces schema N | as above, plus migration unit tests | revert the code; old snapshots still load |
 | Drop an old schema | `accepts` loses N-1, only after `current.json` is on N | the data check warns about snapshots HEAD can no longer read | — |
 
+## Raw inputs in Releases (H3, built)
+
+* `scripts/build-data.mjs --save-raw [dir]` saves the raw Overpass JSON replies
+  used in the build and records each reply's `sha256` and `bytes` under `raw`
+  in the snapshot manifest (validated by `src/data-snapshot.js`).
+* `scripts/pack-release.mjs <id> --out <dir> [--raw <raw-dir>]` writes
+  `data-<id>.tar.gz` (the snapshot manifest, `current.json` and store files) and
+  `raw-<id>.tar.gz` (each raw reply verified against `manifest.raw`).
+* `scripts/build-data.mjs --from-raw <dir-or-tar.gz> [--snapshot <id>]` and
+  `--from-release <id>` unpack the archive (rejecting unexpected paths), verify
+  every raw file against `manifest.raw`, rebuild the snapshot deterministically
+  and verify that every rebuilt layer matches `manifest.files` (or write a new
+  snapshot with `--write`, or materialize into `--out <dir>`).
+* `.github/workflows/data-refresh.yml` runs with `--save-raw`, packs and
+  round-trip verifies `raw-<id>.tar.gz`, and holds both archives on a draft
+  release `data-<id>`. Once the PR merges to `main`, `data-tag.yml` tags
+  `data-<id>` and publishes the release. Tests: `tests/raw-history.test.js`.
+
 ## Remaining work
 
 | Phase | Work | Done when |
 | --- | --- | --- |
-| **H3** Raw inputs | `build-data.mjs --save-raw`; the refresh attaches `raw-<id>.tar.gz` and `data-<id>.tar.gz` to a `data-<id>` Release; `build-data.mjs --from-release <id>` rebuilds a snapshot from stored replies; the manifest records each raw file's SHA-256 | a snapshot rebuilt from its Release's raw replies matches its manifest hashes |
 | **H4** HashBin mirror | needs a client ID (PLAN.md §8) and a CI secret; upload store files, manifests and raw parts, recording each CID in the manifest; alias `pedway-data` → newest manifest; `stage --from-hashbin`; a renewal job | with `data/store` deleted, `stage --from-hashbin --data <id>` builds the same site byte for byte |
 
-H3 and H4 are independent. Optional, later: a `?data=<id>` link to view an older
-snapshot, served from the site but left out of the offline manifest.
+Optional, later: a `?data=<id>` link to view an older snapshot, served from the
+site but left out of the offline manifest.
 
 ### Raw Overpass replies go to Releases, not git
 

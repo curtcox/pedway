@@ -47,6 +47,14 @@ export function validateManifest(manifest, id = manifest?.id) {
     if (manifest[key] !== undefined && typeof manifest[key] !== 'string') fail(`Snapshot ${id}: ${key} must be text.`);
   }
   if (manifest.migratedFrom !== undefined && (!Number.isInteger(manifest.migratedFrom) || manifest.migratedFrom >= manifest.schema)) fail(`Snapshot ${id}: migratedFrom must be an older schema.`);
+  if (manifest.raw !== undefined) {
+    if (!plain(manifest.raw)) fail(`Snapshot ${id}: raw must be an object.`);
+    for (const [name, file] of Object.entries(manifest.raw)) {
+      if (!/^[a-z][a-z0-9-]{0,31}$/.test(name)) fail(`Snapshot ${id}: bad raw file name.`);
+      if (!plain(file) || !SHA256.test(file.sha256 ?? '')) fail(`Snapshot ${id}: raw ${name} needs a sha256.`);
+      if (!Number.isInteger(file.bytes) || file.bytes < 0) fail(`Snapshot ${id}: raw ${name} needs a bytes count.`);
+    }
+  }
   if (!plain(manifest.files)) fail(`Snapshot ${id}: no files.`);
   for (const [layer, file] of Object.entries(manifest.files)) {
     if (!/^[a-z][a-z0-9-]{0,31}$/.test(layer)) fail(`Snapshot ${id}: bad layer name.`);

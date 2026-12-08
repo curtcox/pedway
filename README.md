@@ -48,7 +48,10 @@ Data:
 
 ```sh
 npm run data:build                    # build a new snapshot from OpenStreetMap (review the diff)
+npm run data:build -- --save-raw      # ... and save the raw Overpass replies alongside their manifest hashes
 npm run data:build -- --only base     # rebuild only some groups: core, poi, base
+npm run data:build -- --from-release 2026-12-03  # rebuild and verify a snapshot from its Release's raw replies
+node scripts/pack-release.mjs --out _build/release --raw _build/raw  # pack data-<id>.tar.gz and raw-<id>.tar.gz
 npm run data:check                    # validate every snapshot
 npm run data:list                     # list snapshots; * marks the one data/current.json names
 npm run data:use -- 2026-11-24        # point data/current.json at another snapshot

@@ -1,20 +1,25 @@
 // Builds a new data snapshot from OpenStreetMap through Overpass and points
 // data/current.json at it (see docs/data-history.md). Run by hand or from the
 // monthly data-refresh workflow, then review the diff:
-//   node scripts/build-data.mjs            # adds data/snapshots/<today>.json and its store files
-//   node scripts/build-data.mjs --cache d  # also keeps raw Overpass replies in d/
-//   node scripts/build-data.mjs --only poi # rebuild the places; other files come from the current snapshot
-//   node scripts/build-data.mjs --only base  # rebuild the base map and intersections (docs/map-layers.md)
+//   node scripts/build-data.mjs                  # adds data/snapshots/<today>.json and its store files
+//   node scripts/build-data.mjs --cache d        # also keeps raw Overpass replies in d/
+//   node scripts/build-data.mjs --save-raw [d]   # saves raw replies (for Release raw-<id>.tar.gz) and records their hashes
+//   node scripts/build-data.mjs --only poi       # rebuild the places; other files come from the current snapshot
+//   node scripts/build-data.mjs --only base      # rebuild the base map and intersections (docs/map-layers.md)
+//   node scripts/build-data.mjs --from-raw <p> [--snapshot <id>] [--write] [--out <d>]
+//   node scripts/build-data.mjs --from-release <id> [--write] [--out <d>]
 //   --only takes a comma-separated list of core (the Pedway, entrances and stations),
 //   poi and base. Groups left out keep their files from the current snapshot.
 // Nothing is written when OpenStreetMap's answer matches the current snapshot.
 // The browser never calls Overpass; it only loads the committed files.
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { CHICAGO_BOUNDS } from '../src/map-defaults.js';
-import { DATA_DIR, currentId, readSnapshot, writeSnapshot, geojsonText } from './snapshots.mjs';
+import { DATA_DIR, currentId, readManifest, readSnapshot, writeSnapshot, describeFiles, describeRaw, materialize, geojsonText } from './snapshots.mjs';
+import { unpackRawArchive } from './pack-release.mjs';
 import { BASE_QUERIES, buildBase } from './base-map.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -24,19 +29,27 @@ const [[S, W], [N, E]] = CHICAGO_BOUNDS;
 const CITY = `${S},${W},${N},${E}`;
 const ENDPOINTS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 const ATTEMPTS = 9;
-const option = name => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null;
+const option = (name, argv = process.argv) => {
+  const i = argv.indexOf(name);
+  if (i < 0) return null;
+  const value = argv[i + 1];
+  return value && !value.startsWith('--') ? value : null;
+};
+const flag = (name, argv = process.argv) => argv.includes(name);
 const cacheDir = option('--cache'), only = option('--only');
 
 // The oldest OpenStreetMap timestamp among the replies used, recorded as the snapshot's osmBase.
-let osmBase;
-const noteBase = json => {
-  const base = json?.osm3s?.timestamp_osm_base;
-  if (typeof base === 'string' && (!osmBase || base < osmBase)) osmBase = base;
-  return json;
-};
-async function overpass(name, query) {
-  if (cacheDir) {
-    try { return noteBase(JSON.parse(await fs.readFile(path.join(cacheDir, `${name}.json`), 'utf8'))); } catch { /* fetch it */ }
+function oldestOsmBase(parsed) {
+  let oldest;
+  for (const json of Object.values(parsed)) {
+    const base = json?.osm3s?.timestamp_osm_base;
+    if (typeof base === 'string' && (!oldest || base < oldest)) oldest = base;
+  }
+  return oldest;
+}
+async function overpassText(name, query, { cache = cacheDir } = {}) {
+  if (cache) {
+    try { return await fs.readFile(path.join(cache, `${name}.json`), 'utf8'); } catch { /* fetch it */ }
   }
   let lastError;
   // Public Overpass servers are often busy: back off patiently (about 9 minutes in all) rather than hammer them.
@@ -45,9 +58,10 @@ async function overpass(name, query) {
     try {
       const response = await fetch(endpoint, { method: 'POST', headers: { 'User-Agent': 'pedway-tools-data-build' }, body: new URLSearchParams({ data: query }) });
       if (!response.ok) throw new Error(`${endpoint} answered ${response.status}`);
-      const json = await response.json();
-      if (cacheDir) { await fs.mkdir(cacheDir, { recursive: true }); await fs.writeFile(path.join(cacheDir, `${name}.json`), JSON.stringify(json)); }
-      return noteBase(json);
+      const text = await response.text();
+      JSON.parse(text);
+      if (cache) { await fs.mkdir(cache, { recursive: true }); await fs.writeFile(path.join(cache, `${name}.json`), text); }
+      return text;
     } catch (error) {
       lastError = error;
       console.error(`${name}: ${error.message}; retrying`);
@@ -282,31 +296,154 @@ function builderCommit() {
 }
 
 const GROUPS = ['core', 'poi', 'base'];
+const GROUP_QUERIES = { core: ['pedway', 'cta', 'metra'], poi: ['poi'], base: Object.keys(BASE_QUERIES) };
 
-async function main() {
+function parseGroups(spec) {
+  const groups = spec ? spec.split(',').filter(Boolean) : GROUPS;
+  if (!groups.length || groups.some(group => !GROUPS.includes(group))) {
+    throw new Error(`--only takes ${GROUPS.join(' and/or ')}, or leave it out to rebuild every file.`);
+  }
+  return groups;
+}
+
+/** Infers which groups can be rebuilt from the raw Overpass reply names present. */
+export function groupsInRaw(names) {
+  const set = new Set(names);
+  return GROUPS.filter(group => GROUP_QUERIES[group].every(name => set.has(name)));
+}
+
+/** Builds GeoJSON texts from raw Overpass reply JSON strings (deterministic, no network). */
+export function buildFromRaw(rawTexts, { groups = groupsInRaw(Object.keys(rawTexts)), keptTexts = {} } = {}) {
+  if (!groups.length) throw new Error('No complete data group found in the raw replies.');
+  const parsed = {};
+  for (const group of groups) {
+    for (const name of GROUP_QUERIES[group]) {
+      if (typeof rawTexts[name] !== 'string') throw new Error(`Missing raw Overpass reply ${name}.json for group ${group}.`);
+      parsed[name] = JSON.parse(rawTexts[name]);
+    }
+  }
   const built = {};
-  let vertices, kept = {};
-  const groups = only ? only.split(',') : GROUPS;
-  if (!groups.length || groups.some(group => !GROUPS.includes(group))) throw new Error(`--only takes ${GROUPS.join(' and/or ')}, or leave it out to rebuild every file.`);
-  if (!groups.includes('core')) {
-    ({ texts: kept } = await readSnapshot(DATA_DIR, await currentId()));
-    vertices = JSON.parse(kept.pedway).features.flatMap(f => f.geometry.coordinates.map(([lon, lat]) => [lat, lon]));
-  } else {
-    if (only) ({ texts: kept } = await readSnapshot(DATA_DIR, await currentId()));
-    const raw = await overpass('pedway', PEDWAY_QUERY);
+  let vertices;
+  if (groups.includes('core')) {
     let pedway;
-    ({ pedway, access: built.access, vertices } = buildPedway(raw.elements));
+    ({ pedway, access: built.access, vertices } = buildPedway(parsed.pedway.elements));
     built.pedway = pedway;
-    built.cta = buildStations('cta', (await overpass('cta', stationQuery('CTA'))).elements, vertices, ctaLine);
-    built.metra = buildStations('metra', (await overpass('metra', stationQuery('Metra'))).elements, vertices, metraLine);
+    built.cta = buildStations('cta', parsed.cta.elements, vertices, ctaLine);
+    built.metra = buildStations('metra', parsed.metra.elements, vertices, metraLine);
+  } else {
+    if (!keptTexts.pedway) throw new Error('Rebuilding without core needs pedway from an existing snapshot.');
+    vertices = JSON.parse(keptTexts.pedway).features.flatMap(f => f.geometry.coordinates.map(([lon, lat]) => [lat, lon]));
   }
-  if (groups.includes('poi')) built.poi = buildPoi((await overpass('poi', POI_QUERY)).elements, vertices);
+  if (groups.includes('poi')) built.poi = buildPoi(parsed.poi.elements, vertices);
   if (groups.includes('base')) {
-    const raw = {};
-    for (const [name, query] of Object.entries(BASE_QUERIES)) raw[name] = await overpass(name, query);
-    Object.assign(built, buildBase(raw, vertices.map(([lat, lon]) => [lon, lat])));
+    const baseRaw = Object.fromEntries(Object.keys(BASE_QUERIES).map(name => [name, parsed[name]]));
+    Object.assign(built, buildBase(baseRaw, vertices.map(([lat, lon]) => [lon, lat])));
   }
-  const texts = { ...kept, ...Object.fromEntries(Object.entries(built).map(([key, data]) => [key, geojsonText(data)])) };
+  const texts = { ...keptTexts, ...Object.fromEntries(Object.entries(built).map(([key, data]) => [key, geojsonText(data)])) };
+  return { built, texts, groups, osmBase: oldestOsmBase(parsed) };
+}
+
+async function readRawDir(dir) {
+  const names = (await fs.readdir(dir)).filter(name => name.endsWith('.json')).sort();
+  const rawTexts = {};
+  for (const file of names) rawTexts[file.slice(0, -5)] = await fs.readFile(path.join(dir, file), 'utf8');
+  return rawTexts;
+}
+
+async function writeRawDir(dir, rawTexts) {
+  await fs.mkdir(dir, { recursive: true });
+  for (const name of Object.keys(rawTexts).sort()) await fs.writeFile(path.join(dir, `${name}.json`), rawTexts[name]);
+}
+
+function githubRepo() {
+  if (process.env.GITHUB_REPOSITORY) return process.env.GITHUB_REPOSITORY;
+  try {
+    const remote = execFileSync('git', ['remote', 'get-url', 'origin'], { cwd: root, encoding: 'utf8' }).trim();
+    const match = remote.match(/github\.com[:/]([^/]+\/[^/.]+?)(?:\.git)?$/);
+    if (match) return match[1];
+  } catch { /* fall through */ }
+  return 'curtcox/pedway';
+}
+
+/** Downloads raw-<id>.tar.gz from GitHub Release data-<id> into destDir and returns its path. */
+export async function downloadReleaseRaw(id, destDir, { repo = githubRepo(), releaseUrl = null, fetchImpl = fetch } = {}) {
+  const asset = `raw-${id}.tar.gz`;
+  const target = path.join(destDir, asset);
+  await fs.mkdir(destDir, { recursive: true });
+  if (releaseUrl) {
+    const response = await fetchImpl(releaseUrl);
+    if (!response.ok) throw new Error(`${releaseUrl} answered ${response.status}`);
+    await fs.writeFile(target, Buffer.from(await response.arrayBuffer()));
+    return target;
+  }
+  try {
+    execFileSync('gh', ['release', 'download', `data-${id}`, '--repo', repo, '--pattern', asset, '--dir', destDir, '--clobber'], { stdio: ['ignore', 'pipe', 'pipe'] });
+    return target;
+  } catch { /* fall back to public GitHub Releases URL */ }
+  const url = `https://github.com/${repo}/releases/download/data-${id}/${asset}`;
+  const response = await fetchImpl(url, { headers: { 'User-Agent': 'pedway-tools-data-build' } });
+  if (!response.ok) throw new Error(`Could not download ${asset} from Release data-${id} (${response.status}).`);
+  await fs.writeFile(target, Buffer.from(await response.arrayBuffer()));
+  return target;
+}
+
+/**
+ * Rebuilds a snapshot from a directory of raw Overpass JSON files or a raw-<id>.tar.gz archive.
+ * When snapshotId is given, verifies every raw file's SHA-256 against manifest.raw (when recorded)
+ * and compares rebuilt layer SHA-256 hashes against manifest.files.
+ */
+export async function rebuildFromRaw({ rawPath, snapshotId = null, dataDir = DATA_DIR, groups = null, write = false, out = null, builderScript = null } = {}) {
+  const stat = await fs.stat(rawPath);
+  const tmp = stat.isDirectory() ? null : await fs.mkdtemp(path.join(os.tmpdir(), 'pedway-raw-'));
+  try {
+    const dir = stat.isDirectory() ? rawPath : tmp;
+    if (tmp) await unpackRawArchive(rawPath, tmp);
+    const rawTexts = await readRawDir(dir);
+    const raw = await describeRaw(rawTexts);
+    const manifest = snapshotId ? await readManifest(dataDir, snapshotId) : null;
+    if (manifest?.raw) {
+      for (const [name, expected] of Object.entries(manifest.raw)) {
+        if (!raw[name]) throw new Error(`Snapshot ${snapshotId}: raw file ${name}.json is missing.`);
+        if (raw[name].bytes !== expected.bytes || raw[name].sha256 !== expected.sha256) {
+          throw new Error(`Snapshot ${snapshotId}: raw file ${name}.json does not match its manifest hash.`);
+        }
+      }
+    }
+    const chosen = groups ? parseGroups(Array.isArray(groups) ? groups.join(',') : groups) : groupsInRaw(Object.keys(rawTexts));
+    if (!chosen.length) throw new Error(`No complete data group found in ${rawPath}.`);
+    // For partial rebuilds, keep un-rebuilt layers from the snapshot's predecessor (or the snapshot itself).
+    let keptTexts = {};
+    if (chosen.length < GROUPS.length) {
+      const baseId = manifest?.previous ?? snapshotId ?? await currentId(dataDir);
+      ({ texts: keptTexts } = await readSnapshot(dataDir, baseId));
+    }
+    const { built, texts, osmBase } = buildFromRaw(rawTexts, { groups: chosen, keptTexts });
+    const files = await describeFiles(texts);
+    const diffs = [];
+    if (manifest) {
+      for (const [layer, expected] of Object.entries(manifest.files)) {
+        const actual = files[layer]?.sha256 ?? null;
+        if (actual !== expected.sha256) diffs.push({ layer, expected: expected.sha256, actual });
+      }
+    }
+    if (out) {
+      const outManifest = manifest ?? { format: 'pedway-data-snapshot', version: 1, id: snapshotId ?? await currentId(dataDir), schema: 1, attribution: ATTRIBUTION, osmBase, raw };
+      await materialize(out, { ...outManifest, ...(osmBase ? { osmBase } : {}), raw }, texts);
+    }
+    let written = null;
+    if (write) {
+      written = await writeSnapshot(dataDir, texts, {
+        osmBase, attribution: ATTRIBUTION, raw,
+        builder: { commit: builderCommit(), script: builderScript ?? 'scripts/build-data.mjs --from-raw' },
+      });
+    }
+    return { id: snapshotId, groups: chosen, matched: manifest ? diffs.length === 0 : null, diffs, built, files, texts, osmBase, raw, written };
+  } finally {
+    if (tmp) await fs.rm(tmp, { recursive: true, force: true });
+  }
+}
+
+function logSummary(built, texts) {
   for (const [key, data] of Object.entries(built)) console.log(`${key}: ${data.features.length} features, ${(texts[key].length / 1024).toFixed(0)} KB`);
   if (built.pedway) {
     const km = built.pedway.features.reduce((sum, f) => sum + lengthOf(f.geometry.coordinates.map(([lon, lat]) => [lat, lon])), 0) / 1000;
@@ -316,9 +453,70 @@ async function main() {
     const counts = Object.groupBy(built.poi.features, f => f.properties.category);
     console.log('Places: ' + Object.entries(counts).map(([category, list]) => `${category} ${list.length}`).join(', '));
   }
-  const manifest = await writeSnapshot(DATA_DIR, texts, { osmBase, attribution: ATTRIBUTION,
-    builder: { commit: builderCommit(), script: 'scripts/build-data.mjs' + (only ? ` --only ${only}` : '') } });
+}
+
+async function main() {
+  const fromRelease = option('--from-release');
+  const fromRaw = option('--from-raw');
+  const write = flag('--write');
+  const out = option('--out');
+  if (fromRelease || fromRaw) {
+    const snapshotId = fromRelease ?? option('--snapshot');
+    const tmp = fromRelease ? await fs.mkdtemp(path.join(os.tmpdir(), 'pedway-release-')) : null;
+    try {
+      const rawPath = fromRelease
+        ? await downloadReleaseRaw(fromRelease, tmp, { repo: option('--repo') ?? githubRepo(), releaseUrl: option('--release-url') })
+        : path.resolve(fromRaw);
+      const result = await rebuildFromRaw({
+        rawPath, snapshotId, groups: only, write, out: out ? path.resolve(out) : null,
+        builderScript: fromRelease ? `scripts/build-data.mjs --from-release ${fromRelease}` : 'scripts/build-data.mjs --from-raw',
+      });
+      logSummary(result.built, result.texts);
+      if (snapshotId && !write && !out) {
+        if (!result.matched) {
+          const detail = result.diffs.map(d => `${d.layer} (expected ${d.expected.slice(0, 12)}, got ${d.actual?.slice(0, 12) ?? 'missing'})`).join(', ');
+          throw new Error(`Rebuilt snapshot ${snapshotId} did not match manifest hashes: ${detail}.`);
+        }
+        console.log(`Verified snapshot ${snapshotId}: all ${Object.keys(result.files).length} layer hashes match.`);
+      } else if (write) {
+        console.log(result.written ? `Wrote snapshot ${result.written.id}; data/current.json now names it.` : 'Rebuilt data matches the current snapshot; no new snapshot.');
+      } else if (out) {
+        console.log(`Materialized rebuilt snapshot into ${path.resolve(out)}.`);
+      }
+      return;
+    } finally {
+      if (tmp) await fs.rm(tmp, { recursive: true, force: true });
+    }
+  }
+
+  const groups = parseGroups(only);
+  const saveRawFlag = flag('--save-raw');
+  const saveRawDir = option('--save-raw');
+  let keptTexts = {};
+  if (groups.length < GROUPS.length) ({ texts: keptTexts } = await readSnapshot(DATA_DIR, await currentId()));
+  const rawTexts = {};
+  if (groups.includes('core')) {
+    rawTexts.pedway = await overpassText('pedway', PEDWAY_QUERY);
+    rawTexts.cta = await overpassText('cta', stationQuery('CTA'));
+    rawTexts.metra = await overpassText('metra', stationQuery('Metra'));
+  }
+  if (groups.includes('poi')) rawTexts.poi = await overpassText('poi', POI_QUERY);
+  if (groups.includes('base')) {
+    for (const [name, query] of Object.entries(BASE_QUERIES)) rawTexts[name] = await overpassText(name, query);
+  }
+  const { built, texts, osmBase } = buildFromRaw(rawTexts, { groups, keptTexts });
+  logSummary(built, texts);
+  const raw = await describeRaw(rawTexts);
+  const manifest = await writeSnapshot(DATA_DIR, texts, {
+    osmBase, attribution: ATTRIBUTION, raw,
+    builder: { commit: builderCommit(), script: 'scripts/build-data.mjs' + (only ? ` --only ${only}` : '') },
+  });
+  if (manifest && saveRawFlag) {
+    const dest = path.resolve(saveRawDir ?? path.join(root, '_build', `raw-${manifest.id}`));
+    await writeRawDir(dest, rawTexts);
+    console.log(`Saved ${Object.keys(rawTexts).length} raw Overpass replies to ${dest}.`);
+  }
   console.log(manifest ? `Wrote snapshot ${manifest.id}; data/current.json now names it.` : 'OpenStreetMap data is unchanged; no new snapshot.');
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) await main().catch(error => { console.error(error.message); process.exit(1); });

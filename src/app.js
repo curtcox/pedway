@@ -38,6 +38,7 @@ import { createShare } from './share.js';
 import { pinAt, pinLocation, mediaLocation, inChicago, LIMITS, LAYERS, OVERLAYS, LEVELS, BASES } from './doc.js';
 import { encodeGeohash } from './geo/geohash.js';
 import { createDataLayers, createPanes, POI_KINDS } from './layers.js';
+import { createDiagramView } from './diagram-view.js';
 import { tileInsideBox } from './base-map.js';
 import { SELF_CONTAINED } from './deployment.js';
 import { createOverlays } from './overlays/overlays.js';
@@ -164,6 +165,7 @@ const data = createDataLayers(L, map, { tiles, overlays, readout,
   // Channels need SubEtha, so a self-contained copy has none.
   onChannel: SELF_CONTAINED ? null : place => { map.closePopup(); channels.open({ ...place, channel: placeChannel(place.place) }); },
   onRemind: SELF_CONTAINED ? null : place => { map.closePopup(); remindAbout?.({ text: place.title, at: encodeGeohash(place.lat, place.lon, 9) }); },
+  onDiagram: () => diagramView.open(),
   canRemind });
 const mapCentre = () => { const { lat, lng } = map.getCenter(); return [lat, lng]; };
 // Files added here are kept in this browser. It opens in the background, so the map
@@ -220,7 +222,30 @@ const mediaPanel = createMediaPanel(L, map, { container: document.getElementById
   onFilter: filter => setFilter(filter),
   onOnlyFollowing: SELF_CONTAINED ? null : on => { setOnlyFollowing(on); showMedia(); },
   onSavePosts: SELF_CONTAINED ? null : list => saveFilteredPosts(list),
+  onOpen: () => diagramView?.close(),
   onPick: id => showMediaOnMap(id) });
+function showDiagramPlace(place) {
+  whenSettled(() => {
+    map.setView([place.lat, place.lon], Math.max(map.getZoom(), 17), { animate: false });
+    if (place.id && data.openFeature(place.id)) return;
+    const body = element('div', null, { className: 'data-popup' });
+    body.append(element('h3', place.title));
+    if (place.detail) body.append(element('p', place.detail));
+    if (place.id && channels) {
+      const ch = element('button', 'Channel', { type: 'button', className: 'data-channel', 'aria-label': `Channel: posts about ${place.title}` });
+      ch.onclick = () => { map.closePopup(); channels.open({ place: place.id, title: place.title, lat: place.lat, lon: place.lon, channel: placeChannel(place.id) }); };
+      body.append(ch);
+    }
+    body.append(locationView(place.lat, place.lon), externalLinks(place.lat, place.lon, place.title));
+    L.popup({ maxWidth: 260 }).setLatLng([place.lat, place.lon]).setContent(body).openOn(map);
+  });
+}
+const diagramView = createDiagramView(map, {
+  container: document.getElementById('app'),
+  loadData: () => data.schematicData(),
+  onOpen: () => mediaPanel.close(),
+  onPick: place => showDiagramPlace(place),
+});
 // Viewer-side filters (C5 hidden kinds, hidden map items, and "only people I follow"): never in links.
 const visibleMapMedia = () => {
   const hiddenIds = new Set(getHiddenItems()), masked = new Set(getHiddenKinds());
@@ -947,6 +972,6 @@ if (posts) {
 }
 
 // Exposed for browser tests and debugging.
-globalThis.pedway = { services, map, shell, urlState, snapshot, examples, pins, events: eventLayer, media, posts, mediaPanel, viewer, channels, profiles, personView, channelList, moderationView, mediaStore, mediaEditor, publisher, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
+globalThis.pedway = { services, map, shell, urlState, snapshot, examples, pins, events: eventLayer, media, posts, mediaPanel, diagram: diagramView, viewer, channels, profiles, personView, channelList, moderationView, mediaStore, mediaEditor, publisher, data, overlays, readout, gps, search, files, offline, get library() { return libraryPanel; } };
 document.body.dataset.ready = 'true';
 document.documentElement.dataset.ready = 'true';

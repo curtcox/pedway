@@ -354,3 +354,40 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .person-archive { border: 1px solid var(--fk-border, #ccc); border-radius: 6px; padding: 8px; display: grid; gap: 6px; }
 .person-archive h3 { margin: 0; }
 .person-archive button { justify-self: start; }
+
+/* Pedway schematic diagram view (src/diagram-view.js). */
+.layers-diagram { margin: 6px 0 2px; min-height: 32px; padding: 4px 10px; font: inherit; font-size: .9rem; cursor: pointer; }
+.diagram-panel { flex: 0 0 min(480px, 48vw); box-sizing: border-box; overflow: auto; padding: 10px 12px 16px; display: flex; flex-direction: column; gap: 8px; background: var(--fk-surface, #fff); color: var(--fk-text, #111); border-left: 1px solid var(--fk-border, #ccc); }
+.diagram-panel[hidden] { display: none; }
+.diagram-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.diagram-head h2 { margin: 0; font-size: 1.1rem; }
+.diagram-head button, .diagram-controls button { min-height: 32px; padding: 4px 10px; font: inherit; font-size: .9rem; cursor: pointer; }
+.diagram-controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.diagram-status { margin: 0; font-size: .85rem; color: var(--fk-muted, #555); }
+.diagram-stage { border: 1px solid var(--fk-border, #ccc); border-radius: 6px; background: #fbfaf7; overflow: hidden; }
+.diagram-svg { display: block; width: 100%; height: auto; max-height: 44dvh; touch-action: none; user-select: none; }
+.diagram-hit { cursor: pointer; }
+.diagram-hit:hover .diagram-mark { stroke: #b91c1c; stroke-width: 5; }
+.diagram-hit.diagram-selected .diagram-mark { stroke: #b91c1c; stroke-width: 6; fill: #fef2f2; }
+.diagram-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: .8rem; color: var(--fk-muted, #444); }
+.diagram-key { display: inline-flex; align-items: center; gap: 5px; }
+.diagram-key-mark { display: inline-block; width: 18px; height: 4px; border-radius: 2px; background: #1d5fa7; }
+.diagram-key-above .diagram-key-mark { background: #c25e00; }
+.diagram-key-street .diagram-key-mark { background: #2e7d32; }
+.diagram-key-gap .diagram-key-mark { background: none; border-top: 3px dashed #1d5fa7; height: 0; }
+.diagram-key-station .diagram-key-mark { width: 11px; height: 11px; border-radius: 3px; background: #fff; border: 2px solid #111; }
+.diagram-key-entrance .diagram-key-mark { width: 10px; height: 10px; border-radius: 50%; background: #fff; border: 2px solid #333; }
+.diagram-places { display: grid; gap: 6px; }
+.diagram-places-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.diagram-filter-label { display: flex; align-items: center; gap: 6px; font-size: .9rem; font-weight: 600; }
+.diagram-filter-label select { font: inherit; min-height: 32px; }
+.diagram-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 220px; overflow: auto; }
+.diagram-list-item { display: grid; gap: 2px; width: 100%; min-height: 36px; padding: 6px 8px; text-align: left; font: inherit; color: inherit; background: none; border: 1px solid var(--fk-border, #ccc); border-radius: 6px; cursor: pointer; }
+.diagram-list-item:hover { background: rgb(29 95 167 / .08); }
+.diagram-list-item[aria-current="true"] { border-color: #1d5fa7; background: rgb(29 95 167 / .12); }
+.diagram-list-title { font-weight: 600; font-size: .9rem; }
+.diagram-list-detail { font-size: .8rem; color: var(--fk-muted, #555); }
+.diagram-note { margin: 0; font-size: .8rem; color: var(--fk-muted, #555); }
+@media (max-width: 767px) {
+  .diagram-panel { position: absolute; z-index: 1100; left: 0; right: 0; bottom: 0; max-height: 75%; border-left: 0; border-top: 1px solid var(--fk-border, #ccc); border-radius: 12px 12px 0 0; box-shadow: 0 -4px 16px rgb(0 0 0 / .25); }
+}
