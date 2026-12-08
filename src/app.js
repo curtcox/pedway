@@ -495,6 +495,13 @@ services?.push?.onOpen(async ({ name, id }) => {
   } catch (error) { setStatus(`Could not read the reminder: ${error.message}`); }
 });
 
+/** Publishes a map document to HashBin (DBA up to 1 MiB, or popup window with client ID). */
+async function publishMapToHashbin(doc = snapshot()) {
+  const serialized = urlState.documents.serialize(doc);
+  const result = await publisher.publishRaw(serialized, { kind: 'map', contentType: 'application/json', fileName: 'pedway-map.json', snapshot: doc });
+  if (result.redirected) return { redirected: true };
+  return { cid: result.cid, href: new URL('#' + result.cid, urlState.build(doc).href).href };
+}
 // Where a map, pin or media item can be posted: its own channel and area, then the channels followed.
 const sharePost = SELF_CONTAINED ? null : createSharePost({
   async choices({ pin = null, media: item = null }) {
@@ -504,6 +511,7 @@ const sharePost = SELF_CONTAINED ? null : createSharePost({
     const near = [...(pin?.ch ? [pin.ch] : []), ...(itemChannel ? [itemChannel] : []), areaChannel(encodeGeohash(lat, lon, 7))];
     return Promise.all([...near, ...getChannels().filter(channel => channel !== SHARED)].map(async channel => ({ channel, label: channelLabel(channel, await channelName(channel)) })));
   },
+  onPublishMap: publisher.enabled ? () => publishMapToHashbin() : null,
   async onPost(channel, comment, shared) {
     await openChannel(channel);
     await channels.share({ ...shared, ...(comment ? { comment } : {}) });
@@ -853,9 +861,14 @@ async function navigate(href = location.href) {
       setStatus(`This map suggests following ${names} on its place channels. `, follow);
     }
     if (published) {
-      setStatus(published.error ?? 'Published to HashBin. Anyone with this map can now open the file.');
-      const item = current.map.media.find(value => value.src?.cid && value.src.cid === published.cid);
-      if (item && current.map.layers.media) media.open(item.id);
+      if (published.kind === 'map' && !published.error) {
+        setStatus('Saved map to HashBin.');
+        share.open({ cid: published.cid, message: 'Short link ready.' });
+      } else {
+        setStatus(published.error ?? 'Published to HashBin. Anyone with this map can now open the file.');
+        const item = current.map.media.find(value => value.src?.cid && value.src.cid === published.cid);
+        if (item && current.map.layers.media) media.open(item.id);
+      }
     }
     if (intent.kind === 'example' || intent.kind === 'publish') history.replaceState(null, '', urlState.build(current).href);
     else if (href !== location.href) {
@@ -874,6 +887,7 @@ async function navigate(href = location.href) {
 }
 
 const share = createShare({ urlState, getSnapshot: snapshot, onQr: href => qr.open(href),
+  onSaveHashbin: SELF_CONTAINED || !publisher.enabled ? null : doc => publishMapToHashbin(doc),
   onPost: SELF_CONTAINED ? null : href => void sharePost.open({ share: { kind: 'map', id: newMediaId(), title: current.src, link: new URL(href).hash }, context: {} }) });
 const qr = createQrDialog({ config, urlState,
   onLoad: outcome => outcome.kind === 'cid' ? navigate(new URL('#' + outcome.cid, location.href).href) : navigate(outcome.href) });

@@ -117,6 +117,8 @@ test('HashBin’s answer by redirect brings back the map, and notes the file onl
   answer = async () => ({ cid: 'other', clientState: { kind: 'media', cid: item.src.cid, snapshot } });
   assert.match((await publisher.callback('#x')).error, /saved something other than this file/);
   assert.equal((await publisher.callback('#x')).snapshot, snapshot);
+  answer = async () => ({ cid: item.src.cid, clientState: { kind: 'map', snapshot } });
+  assert.deepEqual(await publisher.callback('#hashbin_publish=s&cid=x'), { kind: 'map', cid: item.src.cid, snapshot });
   answer = async () => ({ cid: item.src.cid, clientState: { snapshot } });
   assert.deepEqual(await publisher.callback('#x'), { error: 'Saving maps to HashBin is not set up for Pedway Tools yet.', snapshot: null });
   answer = async () => { throw new Error('Publish transaction not found.'); };

@@ -26,6 +26,7 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .pin-note { margin: 0; max-width: 260px; max-height: min(240px, 24dvh); overflow: auto; }
 #share-link { width: 100%; box-sizing: border-box; font: 12px/1.4 ui-monospace, monospace; word-break: break-all; }
 .share-note { margin-top: 0; color: var(--fk-muted, #555); }
+.share-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 @media (max-width: 480px) {
   #map-title { min-width: 0; flex: 1 1 5em; }
   .fk-compact > .fk-toolbar button { padding: 8px 10px; }

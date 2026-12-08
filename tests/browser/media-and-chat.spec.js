@@ -294,3 +294,68 @@ test('C7: Bulk Save filtered posts to map, and Archive my posts to HashBin into 
   await expect(page.locator('#map-title')).toHaveValue('@me’s Pedway archive');
   expect((await snapshot(page)).map.media.map(item => item.id)).toEqual(['p1', 'p2']);
 });
+
+test('SH + HashBin via DBA: Save short #<cid> link in Share dialog and share a long map to a channel', async ({ page, context }) => {
+  const log = await fakeServices(context);
+  await setViewer(page, { handle: 'me' });
+  const doc = {
+    src: 'DBA HashBin Map',
+    map: {
+      view: { c: [MACYS.lat, MACYS.lon], z: 16 },
+      pins: [{ id: 'p1', at: 'dp3wq08p0', label: 'Meet here', icon: 'star', color: '#c0392b', md: 'By the **Macy’s** doors.' }],
+    },
+  };
+  await open(page);
+  await open(page, await build(page, doc));
+  page.on('dialog', dialog => dialog.accept());
+
+  // 1. Save short link (HashBin) in Share dialog.
+  await page.locator('#share-open').click();
+  await expect(page.locator('#share-hashbin')).toBeVisible();
+  await page.locator('#share-hashbin').click();
+  await expect(page.locator('#share-status')).toHaveText('Short link ready.');
+  const shortHref = await page.locator('#share-link').inputValue();
+  const shortHash = new URL(shortHref).hash;
+  expect(shortHash).toMatch(/^#[A-Za-z0-9_-]{8,}$/);
+  expect(shortHash.startsWith('#v1.')).toBe(false);
+  expect(log.uploads.size).toBe(1);
+  await page.keyboard.press('Escape');
+
+  // Opening the short #<cid> link loads back the exact same map read-only from 256t.us.
+  await open(page, `./${shortHash}`);
+  await expect(page.locator('#map-title')).toHaveValue('DBA HashBin Map');
+  expect((await snapshot(page)).map.pins.map(p => p.label)).toEqual(['Meet here']);
+
+  // 2. Build a long map whose #v1. fragment exceeds SubEtha's 4,096-byte message limit.
+  const longPins = Array.from({ length: 45 }, (_, i) => ({
+    id: `p${i + 1}`,
+    at: 'dp3wq08p0',
+    label: `Stop ${i + 1} with unique token ${Math.sin(i + 1).toString(36).slice(2)}`,
+    icon: 'pin',
+    color: '#c0392b',
+    md: `Unique details for stop ${i + 1}: ` + Array.from({ length: 18 }, (_, j) => ((i * 73 + j * 37) % 997).toString(36)).join(' '),
+  }));
+  const longDoc = { src: 'Very long Pedway tour', map: { view: { c: [MACYS.lat, MACYS.lon], z: 16 }, pins: longPins } };
+  const longUrl = await build(page, longDoc);
+  expect(new URL(longUrl).hash.length).toBeGreaterThan(4000);
+  await open(page, longUrl);
+
+  // Share -> Post to a channel automatically saves to HashBin and posts the short #<cid> link.
+  await page.locator('#share-open').click();
+  await expect(page.locator('.share-note')).toContainText('Save a short HashBin link');
+  await page.locator('#share-post').click();
+  await expect(page.locator('#share-post-dialog')).toBeVisible();
+  await expect(page.locator('#share-post-dialog .media-hint')).toContainText('save it to HashBin first');
+  await page.locator('#share-post-send').click();
+
+  // Channel opens and posts the short #<cid> map share.
+  await expect(page.locator('#channel-dialog')).toBeVisible();
+  await expect.poll(() => log.posts.filter(p => p.topic === '@me/pedway_shared').length).toBe(1);
+  const posted = log.posts.find(p => p.topic === '@me/pedway_shared');
+  const body = JSON.parse(posted.message);
+  expect(body.pedway).toBe('share');
+  expect(body.kind).toBe('map');
+  expect(body.link).toMatch(/^#[A-Za-z0-9_-]{8,}$/);
+  expect(body.link.startsWith('#v1.')).toBe(false);
+  expect(log.uploads.size).toBe(2);
+});

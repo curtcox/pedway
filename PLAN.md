@@ -164,8 +164,12 @@ docs/                        design documents
   map has pins, the app asks whether to add to them or open a new map. Opening a
   file or a library entry adds a history entry, so Back returns to the previous
   map.
-* Saving maps to HashBin is hidden until there is a client ID (§8), and so is
-  publishing media files (below).
+* **Save short link (HashBin)** in Share saves maps up to 1 MiB through
+  `devicebasedauth.org` (Fragment Kit 0.6.0, 3-month default retention, quoted
+  and confirmed before paying), producing a `#<cid>` link. Sharing a long map
+  (>4,096 B) to a SubEtha channel saves it to HashBin automatically and posts
+  the short link. HashBin's own publish window (files and maps up to 5 MiB)
+  waits until there is a client ID (§8).
 
 ### Pins and notes
 
@@ -398,9 +402,11 @@ used. Snapshots, schemas and refreshes are described in
 
 1. **HashBin publishing** needs a registered client ID (and the callback URL
    `https://curtcox.github.io/pedway/`), set as `hashbinClientId` in
-   `src/config.js`. Until there is one, long maps fall back to file export, media
-   files stay in the browser that added them (publishing is built and tested
-   against a stand-in), and the data mirror (data-history H4) waits.
+   `src/config.js`. Until there is one, maps and media files up to 1 MiB
+   publish through `devicebasedauth.org` (Fragment Kit 0.6.0, 3-month default
+   retention), while larger files (1–5 MiB) stay in the browser that added them
+   (HashBin's publish window is built and tested against a stand-in), and the
+   data mirror (data-history H4) waits for a CI secret.
 2. **Domain:** a custom domain, or `curtcox.github.io/pedway` (the default)?
 3. **Data history:** raw Overpass inputs in Releases (H3) are built
    (`build-data.mjs --save-raw` / `--from-raw` / `--from-release`,

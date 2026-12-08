@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { encodeShare, decodeShare, normalizeShare, shareName, SHARE_NOTE } from '../src/shares.js';
+import { encodeShare, decodeShare, normalizeShare, shareName, shareLinkTooLong, SHARE_NOTE } from '../src/shares.js';
 import { parseTopic, decodePost, MAX_MESSAGE_BYTES } from '../src/channels.js';
 import { sharedPinsToShow } from '../src/shared-pins.js';
 import { unreadCounts } from '../src/unread.js';
@@ -57,4 +57,11 @@ test('shared pins show from followed people, once each; shares count as unread',
   assert.deepEqual(sharedPinsToShow([one], { follows: ['alice'], mutes: ['alice'] }), []);
   const counts = unreadCounts([one, again, stranger, map], { follows: ['alice'], now: 1764371100e3 });
   assert.deepEqual([...counts], [['shared', 2]]);
+});
+
+test('shareLinkTooLong identifies map shares whose fragment exceeds SubEtha’s message limit', () => {
+  assert.equal(shareLinkTooLong({ kind: 'map', id: 'm1', title: 'Short', link: '#v1.abc' }), false);
+  assert.equal(shareLinkTooLong({ kind: 'map', id: 'm1', title: 'Short', link: '#' + 'a'.repeat(4005) }), true);
+  assert.equal(shareLinkTooLong({ kind: 'map', id: 'm1', title: 't'.repeat(120), comment: 'c'.repeat(280), link: '#' + 'a'.repeat(3990) }), true);
+  assert.equal(shareLinkTooLong({ kind: 'pin', id: 'm2', pin: PIN }), false);
 });

@@ -3,15 +3,16 @@
 // channels you follow, or any #name. Posting itself happens in the channel's dialog.
 import { createDialog, element } from './kit.js';
 import { parseChannelWord, channelLabel, SHARED } from './channels.js';
-import { SHARE_COMMENT, shareName } from './shares.js';
+import { SHARE_COMMENT, shareName, shareLinkTooLong } from './shares.js';
 import { mediaTitle } from './media.js';
 
 /**
  * choices(context) resolves [{ channel, label }] for what is being shared; onPost(channel,
  * comment, share) posts a map/pin/event share; onPostMedia(channel, item) posts a map media
- * item (C3). open({ share, context }) or open({ media, context }) shows the dialog.
+ * item (C3); onPublishMap() saves the current map to HashBin and resolves { cid } when a
+ * map share's #v1. link is too long for SubEtha's 4,096-byte message limit.
  */
-export function createSharePost({ choices, onPost, onPostMedia = null }) {
+export function createSharePost({ choices, onPost, onPostMedia = null, onPublishMap = null }) {
   const ui = createDialog('Post to a channel', { id: 'share-post-dialog' });
   const what = element('p', '', { className: 'share-post-what', id: 'share-post-what' });
   const form = element('form', null, { className: 'share-post-form' });
@@ -40,9 +41,34 @@ export function createSharePost({ choices, onPost, onPostMedia = null }) {
       if (!found) { status.textContent = 'Name a channel, such as #lost-and-found.'; other.focus(); return; }
       channel = found.channel;
     }
+    if (currentMedia) {
+      ui.dialog.close();
+      await onPostMedia?.(channel, currentMedia);
+      return;
+    }
+    const text = comment.value.trim();
+    let share = current;
+    if (shareLinkTooLong({ ...share, ...(text ? { comment: text } : {}) })) {
+      if (!onPublishMap) {
+        status.textContent = 'This map’s link is too long for a SubEtha post. Remove some pins or notes, or export as a file.';
+        return;
+      }
+      post.disabled = true;
+      status.textContent = 'Saving map to HashBin…';
+      try {
+        const result = await onPublishMap();
+        if (result?.redirected) { status.textContent = 'Opening HashBin to save this map…'; return; }
+        share = { ...share, link: `#${result.cid}` };
+      } catch (error) {
+        status.textContent = error?.message ?? 'Could not save this map to HashBin.';
+        post.disabled = false;
+        return;
+      } finally {
+        post.disabled = false;
+      }
+    }
     ui.dialog.close();
-    if (currentMedia) await onPostMedia?.(channel, currentMedia);
-    else await onPost(channel, comment.value.trim(), current);
+    await onPost(channel, text, share);
   };
   return {
     ...ui,
@@ -50,10 +76,13 @@ export function createSharePost({ choices, onPost, onPostMedia = null }) {
       current = share; currentMedia = media;
       what.textContent = media ? mediaTitle(media) : shareName(share);
       commentRow.hidden = Boolean(media);
+      const longMap = Boolean(share && shareLinkTooLong(share));
       note.textContent = media
         ? 'What you post is public on SubEtha for 30 days. If this file is only in your browser so far, it will be published to HashBin first.'
-        : 'What you post is public on SubEtha for 30 days. Shared with your followers, it shows to the people who follow you, under Shared with you.';
-      status.textContent = ''; comment.value = ''; other.value = ''; otherRow.hidden = true;
+        : longMap && onPublishMap
+          ? 'This map’s link is too long for a SubEtha post, so Pedway will save it to HashBin first and post its short link. What you post is public on SubEtha for 30 days.'
+          : 'What you post is public on SubEtha for 30 days. Shared with your followers, it shows to the people who follow you, under Shared with you.';
+      status.textContent = ''; comment.value = ''; other.value = ''; otherRow.hidden = true; post.disabled = false;
       const list = [...(media ? [] : [{ channel: SHARED, label: 'The people who follow you' }]), ...(await choices(context))];
       const seen = new Set();
       where.replaceChildren(...list.filter(choice => !seen.has(choice.channel) && seen.add(choice.channel))

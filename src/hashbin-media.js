@@ -111,10 +111,10 @@ export function createMediaPublisher({ hashbin, store, enabled = false, services
       })();
     },
     /**
-     * Publishes raw bytes or text (such as a C7 archive map document) to HashBin via DBA
+     * Publishes raw bytes or text (such as a map document or C7 archive) to HashBin via DBA
      * (up to 1 MiB) or the popup SDK (when configured). Resolves { cid } or { redirected }.
      */
-    async publishRaw(data, { contentType = 'application/json', fileName = 'archive.json', snapshot = null, confirm: ask = confirm } = {}) {
+    async publishRaw(data, { kind = 'archive', contentType = 'application/json', fileName = 'archive.json', snapshot = null, confirm: ask = confirm } = {}) {
       const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data;
       if (hasDba() && bytes.length <= dbaLimit()) {
         try {
@@ -126,12 +126,12 @@ export function createMediaPublisher({ hashbin, store, enabled = false, services
       if (hasPopup()) {
         const sdk = await this.prepare();
         try {
-          const result = await sdk.publish(new Blob([bytes], { type: contentType }), { contentType, fileName, clientState: { kind: 'archive', snapshot } });
+          const result = await sdk.publish(new Blob([bytes], { type: contentType }), { contentType, fileName, clientState: { kind, snapshot } });
           if (result.redirected) return { redirected: true };
           return { cid: result.cid };
         } catch (error) { throw new Error(message(error)); }
       }
-      if (hasDba()) throw new Error(`Archives over ${formatSize(dbaLimit())} need HashBin’s own publish window, which is not set up for Pedway Tools yet.`);
+      if (hasDba()) throw new Error(`Files over ${formatSize(dbaLimit())} need HashBin’s own publish window, which is not set up for Pedway Tools yet.`);
       throw new Error('Publishing to HashBin is not set up for Pedway Tools yet.');
     },
     /**
@@ -144,13 +144,14 @@ export function createMediaPublisher({ hashbin, store, enabled = false, services
         const sdk = await this.prepare();
         const { cid, clientState } = await sdk.handlePublishCallback({ hash });
         state = clientState;
+        if (clientState?.kind === 'map') return { kind: 'map', cid, snapshot: clientState.snapshot ?? null };
         if (clientState?.kind !== 'media') throw new Error('Saving maps to HashBin is not set up for Pedway Tools yet.');
         if (cid !== clientState.cid) throw new Error('Published CID does not match content.');
         await markPublished(cid);
         return { cid, snapshot: clientState.snapshot ?? null };
       } catch (error) {
         const kept = state ?? error?.clientState;
-        return { error: message(error), snapshot: kept?.kind === 'media' ? kept.snapshot ?? null : null };
+        return { error: message(error), snapshot: kept?.kind === 'media' || kept?.kind === 'map' ? kept.snapshot ?? null : null };
       }
     },
   };

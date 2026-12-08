@@ -89,6 +89,15 @@ export function decodeShare(envelope) {
   return { id: envelope.id, topic: envelope.topic, handle: topic.handle, channel: topic.channel, time: envelope.time ?? null, share };
 }
 
+/** True when a share's map link would exceed SubEtha's 4,096-byte post limit. */
+export function shareLinkTooLong(share) {
+  if (!share || typeof share !== 'object' || typeof share.link !== 'string') return false;
+  const hash = share.link.startsWith('#') ? share.link : (() => { try { return new URL(share.link).hash; } catch { return ''; } })();
+  if (!hash.startsWith('#')) return false;
+  if (hash.length > 4000) return true;
+  try { encodeShare(share); return false; } catch (error) { return /can hold|too large/i.test(error.message); }
+}
+
 /** "Map: Lunch route" or "Pin: Bench", for headings and accessible names. */
 export const shareName = share => share.kind === 'map' ? `Map: ${share.title || 'Untitled map'}`
   : share.kind === 'event' ? `Event: ${share.event.title}` : `Pin: ${share.pin.label || 'Pin'}`;

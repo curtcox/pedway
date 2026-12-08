@@ -31,7 +31,11 @@ the plan below, this list wins.
   in their channel or in **Shared with you**.
 * **SH.** Shares are their own message body, not new post kinds:
   `{ pedway: 'share', v: 1, kind: 'map' | 'pin' | 'event', … }` (`src/shares.js`),
-  under 4,096 bytes. A map share carries its `#v1.` fragment; a pin or event
+  under 4,096 bytes. A map share carries its `#v1.` fragment, or a `#<cid>`
+  short link: **Save short link (HashBin)** in Share saves maps up to 1 MiB
+  through `devicebasedauth.org` (3-month default retention), and **Post to a
+  channel** saves maps whose `#v1.` link exceeds 4,096 bytes automatically so
+  long maps can be shared on SubEtha without a HashBin client ID. A pin or event
   share carries the item, with its note cut to 1,000 characters and the map's
   fragment when it was cut. Shared pins from followed people show on the map
   (`src/shared-pins.js`) with **Add to my map**, **Open its map** and **Hide**.
@@ -369,8 +373,10 @@ Each step updates PLAN.md, media-and-chat.md and README as it lands.
 
 ## Open questions
 
-1. Can map sharing use HashBin through DBA (0.6.0, uploads up to 1 MiB) instead
-   of waiting for Pedway's HashBin client ID (PLAN §8.1)?
+1. ~~Can map sharing use HashBin through DBA (0.6.0, uploads up to 1 MiB) instead
+   of waiting for Pedway's HashBin client ID (PLAN §8.1)?~~ **Yes, built:**
+   Share offers **Save short link (HashBin)** via DBA up to 1 MiB, and posting a
+   long map (>4,096 B) to a channel saves it to HashBin first automatically.
 2. Custom domain or `curtcox.github.io` (PLAN §8.2): the shared-origin warning
    on DBA consent is one more reason to decide.
 3. Default monthly caps: $1 each for SubEtha and cronly, as channels use now?
