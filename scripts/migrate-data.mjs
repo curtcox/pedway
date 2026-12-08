@@ -7,6 +7,7 @@
 // is bumped, and keep the old ones: they are how old snapshots stay usable.
 // Only upward migrations exist. A newer snapshot cannot be made to fit an older app.
 import { geojsonText, readSnapshot } from './snapshots.mjs';
+import { fetchSnapshotFromHashbin } from './hashbin-mirror.mjs';
 
 export const MIGRATIONS = Object.freeze({
   // Example, for when schema 2 renames poi.kind to poi.type:
@@ -47,8 +48,10 @@ export function mapProperties(text, change) {
  * those layers. Layers listed in `optional` may be missing. Throws, saying why,
  * when the app cannot use the snapshot.
  */
-export async function dataForApp(dataDir, id, { accepts, layers, optional = [], migrations = MIGRATIONS }) {
-  const { manifest, texts } = await readSnapshot(dataDir, id);
+export async function dataForApp(dataDir, id, { accepts, layers, optional = [], migrations = MIGRATIONS, fromHashbin = false, contentBase, fetchImpl }) {
+  const { manifest, texts } = fromHashbin
+    ? await fetchSnapshotFromHashbin(dataDir, id, { contentBase, fetchImpl })
+    : await readSnapshot(dataDir, id);
   const required = layers.filter(layer => !optional.includes(layer));
   const missing = required.filter(layer => typeof texts[layer] !== 'string');
   if (missing.length && accepts.includes(manifest.schema)) throw new Error(`Data snapshot ${id} has no ${missing.join(', ')} data.`);

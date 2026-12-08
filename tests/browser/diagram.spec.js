@@ -51,7 +51,12 @@ test('the Pedway diagram opens from Layers, renders the octilinear SVG, and jump
   const graphFormat = await page.evaluate(async () => (await pedway.data.graph())?.format ?? null);
   expect(graphFormat).toBe('pedway-graph');
 
-  // Walking directions between Clark/Lake and Lake highlight the diagram and map.
+  // Reopen if mobile sheet stepped aside after picking the entrance, then test Walking directions.
+  if (await page.locator('#diagram-panel').isHidden()) {
+    await page.locator('#layers-open').click();
+    await page.locator('#diagram-open').click();
+    await expect(page.locator('#diagram-panel')).toBeVisible();
+  }
   await page.locator('#diagram-route-details summary').click();
   const fromOption = await page.locator('#diagram-route-from option', { hasText: 'Clark/Lake' }).first().getAttribute('value');
   const toOption = await page.locator('#diagram-route-to option', { hasText: 'Lake' }).filter({ hasNotText: 'Clark/Lake' }).first().getAttribute('value');

@@ -7,6 +7,7 @@
 //
 // See docs/data-history.md.
 import { DATA_LAYERS, DATA_SCHEMA } from './data-layers.js';
+import { isCID, ALIAS_NAME } from './kit.js';
 
 export const CURRENT_FORMAT = 'pedway-data-current';
 export const SNAPSHOT_FORMAT = 'pedway-data-snapshot';
@@ -34,6 +35,14 @@ export function readCurrent(value) {
 }
 export const makeCurrent = id => ({ format: CURRENT_FORMAT, version: 1, snapshot: id });
 
+function validateHashbinRefs(entry, where) {
+  if (entry.cid !== undefined && !isCID(entry.cid)) fail(`${where} has an invalid HashBin cid.`);
+  if (entry.cids !== undefined) {
+    if (!Array.isArray(entry.cids) || !entry.cids.length || !entry.cids.every(isCID)) fail(`${where} cids must be a list of valid HashBin CIDs.`);
+  }
+  if (entry.cid !== undefined && entry.cids !== undefined) fail(`${where} cannot have both cid and cids.`);
+}
+
 /**
  * Checks a snapshot manifest's shape. It does not check the files themselves, or
  * whether this app accepts the manifest's schema: see acceptsSchema.
@@ -48,12 +57,23 @@ export function validateManifest(manifest, id = manifest?.id) {
     if (manifest[key] !== undefined && typeof manifest[key] !== 'string') fail(`Snapshot ${id}: ${key} must be text.`);
   }
   if (manifest.migratedFrom !== undefined && (!Number.isInteger(manifest.migratedFrom) || manifest.migratedFrom >= manifest.schema)) fail(`Snapshot ${id}: migratedFrom must be an older schema.`);
+  if (manifest.hashbin !== undefined) {
+    if (!plain(manifest.hashbin)) fail(`Snapshot ${id}: hashbin must be an object.`);
+    const { alias, manifestCid, retentionMonths, mirroredAt, expiresAt } = manifest.hashbin;
+    if (alias !== undefined && (typeof alias !== 'string' || !ALIAS_NAME.test(alias) || alias.includes('..') || isCID(alias))) fail(`Snapshot ${id}: bad hashbin alias.`);
+    if (manifestCid !== undefined && !isCID(manifestCid)) fail(`Snapshot ${id}: bad hashbin manifestCid.`);
+    if (retentionMonths !== undefined && (!Number.isInteger(retentionMonths) || retentionMonths < 1 || retentionMonths > 120)) fail(`Snapshot ${id}: bad hashbin retentionMonths.`);
+    for (const key of ['mirroredAt', 'expiresAt']) {
+      if (manifest.hashbin[key] !== undefined && typeof manifest.hashbin[key] !== 'string') fail(`Snapshot ${id}: hashbin.${key} must be text.`);
+    }
+  }
   if (manifest.raw !== undefined) {
     if (!plain(manifest.raw)) fail(`Snapshot ${id}: raw must be an object.`);
     for (const [name, file] of Object.entries(manifest.raw)) {
       if (!/^[a-z][a-z0-9-]{0,31}$/.test(name)) fail(`Snapshot ${id}: bad raw file name.`);
       if (!plain(file) || !SHA256.test(file.sha256 ?? '')) fail(`Snapshot ${id}: raw ${name} needs a sha256.`);
       if (!Number.isInteger(file.bytes) || file.bytes < 0) fail(`Snapshot ${id}: raw ${name} needs a bytes count.`);
+      validateHashbinRefs(file, `Snapshot ${id}: raw ${name}`);
     }
   }
   if (!plain(manifest.files)) fail(`Snapshot ${id}: no files.`);
@@ -63,6 +83,7 @@ export function validateManifest(manifest, id = manifest?.id) {
     // The path is derived, never trusted: a manifest cannot point outside the store.
     if (file.path !== storePath(layer, file.sha256)) fail(`Snapshot ${id}: ${layer} path must be ${storePath(layer, file.sha256)}.`);
     if (!Number.isInteger(file.bytes) || file.bytes < 0 || !Number.isInteger(file.features) || file.features < 0) fail(`Snapshot ${id}: ${layer} needs bytes and features counts.`);
+    validateHashbinRefs(file, `Snapshot ${id}: ${layer}`);
   }
   return manifest;
 }

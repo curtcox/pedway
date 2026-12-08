@@ -4,9 +4,10 @@ How the map's data is stored, versioned and staged, so that app code and data
 change **independently** and any app version can be built with any compatible
 snapshot. Part of [PLAN.md](../PLAN.md).
 
-Status: snapshots, the schema version, migrations, `build-at` (H1, H2) and raw
-Overpass input archiving/rebuilds through GitHub Releases (H3) are in place. A
-HashBin mirror (H4) remains.
+Status: snapshots, the schema version, migrations, `build-at` (H1, H2), raw
+Overpass input archiving/rebuilds through GitHub Releases (H3), and the HashBin
+mirror tooling and renewal workflow (H4, waiting only on the `HASHBIN_TOKEN` CI
+secret to run live) are in place.
 
 ## Goal
 
@@ -184,11 +185,27 @@ does not trigger CI, so run **CI and Pages** on the branch by hand.
   release `data-<id>`. Once the PR merges to `main`, `data-tag.yml` tags
   `data-<id>` and publishes the release. Tests: `tests/raw-history.test.js`.
 
-## Remaining work
+## HashBin mirror (H4, built)
 
-| Phase | Work | Done when |
-| --- | --- | --- |
-| **H4** HashBin mirror | needs a client ID (PLAN.md §8) and a CI secret; upload store files, manifests and raw parts, recording each CID in the manifest; alias `pedway-data` → newest manifest; `stage --from-hashbin`; a renewal job | with `data/store` deleted, `stage --from-hashbin --data <id>` builds the same site byte for byte |
+* `src/data-snapshot.js` validates optional HashBin `cid` / `cids` references on
+  `manifest.files` and `manifest.raw`, plus optional `manifest.hashbin` metadata
+  (`alias`, `manifestCid`, `retentionMonths`, `mirroredAt`, `expiresAt`).
+* `scripts/hashbin-mirror.mjs upload [--data <id>] [--raw <dir-or-tar.gz>]
+  [--alias pedway-data] [--months 3] [--max-cents 500] [--dry-run]` uploads
+  store files (and optional raw Overpass replies, split into 1 MiB `cids` parts
+  when over 1 MiB) within a spending cap, skips CIDs already present on HashBin,
+  uploads the updated manifest, and points the `pedway-data` alias at it.
+* `scripts/stage.mjs --from-hashbin [--data <id>]` falls back to HashBin CIDs
+  recorded in the manifest whenever local `data/store` files are absent,
+  verifying both the 256t CID (SHA-512) and the manifest's SHA-256; with
+  `data/store` deleted, it builds the exact same site byte for byte.
+* `scripts/hashbin-mirror.mjs renew [--months 3] [--min-days 30] [--max-cents
+  500]` checks mirrored CIDs and extends missing or expiring ones within the
+  spending cap. `.github/workflows/hashbin-mirror.yml` runs monthly (and on
+  demand) and skips cleanly until the `HASHBIN_TOKEN` repository secret is set.
+  Tests: `tests/hashbin-mirror.test.js`.
+
+## Remaining work
 
 Optional, later: a `?data=<id>` link to view an older snapshot, served from the
 site but left out of the offline manifest.

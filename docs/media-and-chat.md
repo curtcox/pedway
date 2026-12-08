@@ -613,10 +613,7 @@ All four services are ours; these make the plan simpler or possible:
 
 ## Still open
 
-1. HashBin client ID (shared with PLAN §8.1).
-2. Whether SubEtha's namespace-policy change (C1) lands before C, or C ships
-   with a console step.
-3. Whether cronly gets one-shot schedules before S, or S deletes jobs after
-   their run when the app next opens.
-4. Default retention for media on HashBin (1, 3 or 12 months), and whether the
-   app offers to renew it.
+1. HashBin client ID (shared with PLAN §8.1), for files and maps over 1 MiB
+   (up to 5 MiB) via HashBin's own publish window.
+2. Whether to offer a per-upload retention picker (1, 3 or 12 months) and
+   renewal UI for media on HashBin (default retention is 3 months).

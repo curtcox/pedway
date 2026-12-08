@@ -411,11 +411,14 @@ used. Snapshots, schemas and refreshes are described in
    (HashBin's publish window is built and tested against a stand-in), and the
    data mirror (data-history H4) waits for a CI secret.
 2. **Domain:** a custom domain, or `curtcox.github.io/pedway` (the default)?
-3. **Data history:** raw Overpass inputs in Releases (H3) are built
-   (`build-data.mjs --save-raw` / `--from-raw` / `--from-release`,
+3. **Data history:** H1–H4 are built. Raw Overpass inputs in Releases (H3:
+   `build-data.mjs --save-raw` / `--from-raw` / `--from-release`,
    `scripts/pack-release.mjs`, `manifest.raw` SHA-256 verification, and Release
-   assets in `data-refresh.yml` and `data-tag.yml`). Mirroring snapshots to
-   HashBin (H4) waits on the HashBin client ID and CI secret. See
+   assets in `data-refresh.yml` and `data-tag.yml`) and the HashBin mirror
+   (H4: `scripts/hashbin-mirror.mjs` upload/renew with 1 MiB chunking,
+   `pedway-data` alias, `stage --from-hashbin` byte-for-byte staging without
+   `data/store`, and `.github/workflows/hashbin-mirror.yml` gated on the
+   `HASHBIN_TOKEN` CI secret) are built and tested. See
    [docs/data-history.md](docs/data-history.md).
 4. **Pedway diagram view and routing:** the octilinear grid layout, line-aware
    label placement, optional lazy `graph.json` snapshot layer (`build-data.mjs

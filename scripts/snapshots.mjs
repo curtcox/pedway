@@ -90,6 +90,13 @@ async function writeStore(dir, texts, files) {
  */
 export async function materialize(dir, manifest, texts, { schema = manifest.schema, layers = Object.keys(texts), migratedFrom } = {}) {
   const files = await describeFiles(texts, layers);
+  for (const [layer, file] of Object.entries(files)) {
+    const prev = manifest.files?.[layer];
+    if (prev && prev.sha256 === file.sha256) {
+      if (prev.cid) file.cid = prev.cid;
+      if (prev.cids) file.cids = prev.cids;
+    }
+  }
   await writeStore(dir, texts, files);
   const out = validateManifest({ ...manifest, schema, files, ...(migratedFrom !== undefined ? { migratedFrom } : {}) }, manifest.id);
   await fs.mkdir(path.join(dir, 'snapshots'), { recursive: true });

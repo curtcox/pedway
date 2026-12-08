@@ -1,0 +1,86 @@
+name: HashBin data mirror
+# Data history H4 (docs/data-history.md): mirrors data snapshots to HashBin,
+# points the pedway-data alias at the newest manifest, and renews expiring CIDs
+# within a monthly spending cap. Skips cleanly until HASHBIN_TOKEN is added to
+# repository secrets.
+on:
+  schedule:
+    - cron: '23 10 10 * *'   # 10:23 UTC on the 10th of each month
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Action: renew (extend expiring CIDs) or upload (mirror a snapshot and update alias)'
+        type: choice
+        default: renew
+        options:
+          - renew
+          - upload
+      snapshot:
+        description: 'Snapshot id for upload (blank = data/current.json)'
+        default: ''
+      months:
+        description: 'HashBin retention in months (default 3)'
+        default: '3'
+      max_cents:
+        description: 'Spending cap in cents (default 500 = $5.00)'
+        default: '500'
+      dry_run:
+        description: 'Quote costs without uploading or updating aliases'
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: hashbin-mirror
+  cancel-in-progress: false
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '22'
+      - name: Run HashBin mirror or renewal
+        env:
+          HASHBIN_TOKEN: ${{ secrets.HASHBIN_TOKEN }}
+          ACTION: ${{ inputs.action || 'renew' }}
+          SNAPSHOT: ${{ inputs.snapshot || '' }}
+          MONTHS: ${{ inputs.months || '3' }}
+          MAX_CENTS: ${{ inputs.max_cents || '500' }}
+          DRY_RUN: ${{ inputs.dry_run || false }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -z "$HASHBIN_TOKEN" ] && [ "$DRY_RUN" != "true" ]; then
+            echo "HASHBIN_TOKEN secret is not set; skipping HashBin mirror (docs/data-history.md, H4)."
+            exit 0
+          fi
+          FLAGS="--months $MONTHS --max-cents $MAX_CENTS"
+          if [ "$DRY_RUN" = "true" ]; then
+            FLAGS="$FLAGS --dry-run"
+          fi
+          if [ "$ACTION" = "upload" ]; then
+            if [ -n "$SNAPSHOT" ]; then
+              FLAGS="$FLAGS --data $SNAPSHOT"
+            fi
+            node scripts/hashbin-mirror.mjs upload $FLAGS
+            npm run data:check
+            if [ -n "$(git status --porcelain -- data/snapshots)" ] && [ "$DRY_RUN" != "true" ]; then
+              id=$(node -p "process.env.SNAPSHOT || require('./data/current.json').snapshot")
+              git config user.name 'github-actions[bot]'
+              git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+              git switch -C "hashbin-mirror-$id"
+              git add data/snapshots
+              git commit -m "Record HashBin mirror CIDs for snapshot $id"
+              git push --force origin "hashbin-mirror-$id"
+              gh pr create --head "hashbin-mirror-$id" --base main \
+                --title "Record HashBin mirror CIDs for snapshot $id" \
+                --body "Mirrored snapshot \`$id\` to HashBin and updated alias \`pedway-data\`." || true
+            fi
+          else
+            node scripts/hashbin-mirror.mjs renew $FLAGS
+          fi
