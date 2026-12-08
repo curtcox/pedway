@@ -47,6 +47,28 @@ test('the Pedway diagram opens from Layers, renders the octilinear SVG, and jump
   await expect(page.locator('.leaflet-popup .data-popup').last()).toBeVisible();
   await expect(page.locator('.leaflet-popup .data-popup h3').last()).not.toHaveText('Clark/Lake');
 
+  // Verify the optional precomputed graph.json snapshot layer loads lazily.
+  const graphFormat = await page.evaluate(async () => (await pedway.data.graph())?.format ?? null);
+  expect(graphFormat).toBe('pedway-graph');
+
+  // Walking directions between Clark/Lake and Lake highlight the diagram and map.
+  await page.locator('#diagram-route-details summary').click();
+  const fromOption = await page.locator('#diagram-route-from option', { hasText: 'Clark/Lake' }).first().getAttribute('value');
+  const toOption = await page.locator('#diagram-route-to option', { hasText: 'Lake' }).filter({ hasNotText: 'Clark/Lake' }).first().getAttribute('value');
+  await page.locator('#diagram-route-from').selectOption(fromOption);
+  await page.locator('#diagram-route-to').selectOption(toOption);
+  await expect(page.locator('#diagram-route-summary')).toContainText('min');
+  expect(await page.locator('#diagram-route-steps li').count()).toBeGreaterThanOrEqual(3);
+  expect(await svg.locator('.diagram-route-edge').count()).toBeGreaterThanOrEqual(1);
+  await expect(page.locator('#route-clear-status')).toBeVisible();
+
+  // Swap reverses start and destination; Clear removes the route highlight.
+  await page.locator('#diagram-route-swap').click();
+  expect(await page.locator('#diagram-route-from').inputValue()).toBe(toOption);
+  await page.locator('#diagram-route-clear').click();
+  await expect(page.locator('#diagram-route-summary')).toHaveText('');
+  expect(await svg.locator('.diagram-route-edge').count()).toBe(0);
+
   // Close with Escape when open.
   if (await page.locator('#diagram-panel').isVisible()) {
     await page.locator('#diagram-close').focus();

@@ -296,21 +296,33 @@ export function createDataLayers(L, map, { tiles, overlays, readout, onChange, o
     return true;
   }
 
+  // Lazily loads the optional precomputed pedway-graph layer when the snapshot includes it.
+  async function graph() {
+    try {
+      const value = await snapshot;
+      return value.has('graph') ? await value.file('graph') : null;
+    } catch { return null; }
+  }
+
   // Snapshot features needed to lay out the Pedway schematic diagram (src/diagram-view.js).
   async function schematicData() {
     await loaded;
     const value = await snapshot;
-    const buildings = value.has('buildings') ? (await value.file('buildings')).features : [];
+    const [buildings, precomputedGraph] = await Promise.all([
+      value.has('buildings') ? (await value.file('buildings')).features : [],
+      graph(),
+    ]);
     return {
       pedway: features.get('pedway') ?? [],
       access: features.get('access') ?? [],
       cta: features.get('cta') ?? [],
       metra: features.get('metra') ?? [],
       buildings,
+      graph: precomputedGraph,
       snapshotId: manifest?.id ?? '',
       attribution: manifest?.attribution ?? '© OpenStreetMap contributors, ODbL 1.0',
     };
   }
 
-  return { show, loaded, groups, features, feature, places, baseMap, openFeature, schematicData, get snapshot() { return manifest; } };
+  return { show, loaded, groups, features, feature, places, baseMap, openFeature, graph, schematicData, get snapshot() { return manifest; } };
 }

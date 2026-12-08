@@ -99,7 +99,7 @@ export function buildSchematic({
     const coords = f.geometry?.coordinates ?? [];
     for (let i = 1; i < coords.length; i++) {
       const a = nodeAt(coords[i - 1]), b = nodeAt(coords[i]);
-      if (a !== b) edges.push({ a: a.id, b: b.id, length: dist(a.xy, b.xy), level: f.properties?.level ?? 'below', kind: f.properties?.kind ?? 'corridor', gap: false, ways: [f.id] });
+      if (a !== b) edges.push({ a: a.id, b: b.id, length: dist(a.xy, b.xy), level: f.properties?.level ?? 'below', kind: f.properties?.kind ?? 'corridor', gap: false, steps: f.properties?.kind === 'steps', ways: [f.id], pts: [] });
     }
   }
   const rawCounts = { ways: pedway.length, nodes: nodes.length, edges: edges.length };
@@ -120,7 +120,7 @@ export function buildSchematic({
   for (const c of candidates) {
     if (find(c.a) === find(c.b)) continue;
     parent[find(c.a)] = find(c.b);
-    edges.push({ a: c.a, b: c.b, length: c.d, level: 'below', kind: 'gap', gap: true, ways: [] });
+    edges.push({ a: c.a, b: c.b, length: c.d, level: 'below', kind: 'gap', gap: true, steps: false, ways: [], pts: [] });
     gaps++;
   }
   const piecesAfter = new Set(nodes.map(n => find(n.id))).size;
@@ -203,10 +203,14 @@ export function buildSchematic({
       if (!e1 || !e2 || e1 === e2 || (e1.level !== e2.level && !(e1.gap || e2.gap))) continue;
       const other1 = e1.a === n.id ? e1.b : e1.a, other2 = e2.a === n.id ? e2.b : e2.a;
       if (other1 === other2) continue;
+      const pts1 = e1.a === other1 ? (e1.pts ?? []) : [...(e1.pts ?? [])].reverse();
+      const pts2 = e2.a === n.id ? (e2.pts ?? []) : [...(e2.pts ?? [])].reverse();
       edges[list[0]] = {
         a: other1, b: other2, length: e1.length + e2.length,
         level: e1.gap ? e2.level : e1.level, kind: e1.kind === e2.kind ? e1.kind : 'corridor',
-        gap: e1.gap && e2.gap, ways: [...e1.ways, ...e2.ways],
+        gap: e1.gap || e2.gap, steps: Boolean(e1.steps || e2.steps),
+        ways: [...new Set([...e1.ways, ...e2.ways])],
+        pts: [...pts1, n.ll, ...pts2],
       };
       edges[list[1]] = null;
       edges = edges.filter(Boolean);
@@ -486,7 +490,7 @@ export function buildSchematic({
   const layoutMs = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - started;
 
   const graph = {
-    format: 'pedway-graph', version: 1, snapshot: snapshotId, attribution,
+    format: 'pedway-graph', version: 1, ...(snapshotId ? { snapshot: snapshotId } : {}), attribution,
     nodes: kept.map(n => ({
       id: n.id, ll: n.ll.map(round6), grid: pos.get(n.id),
       ...(n.stops.length ? { stops: n.stops.map(s => `${s.system}:${s.name}`) } : {}),
@@ -495,7 +499,9 @@ export function buildSchematic({
     })),
     edges: edges.map(e => ({
       a: e.a, b: e.b, m: Math.round(e.length), level: e.level,
-      ...(e.gap ? { gap: true } : {}), ...(e.kind === 'steps' ? { steps: true } : {}), ways: e.ways,
+      ...(e.gap ? { gap: true } : {}), ...(e.steps || e.kind === 'steps' ? { steps: true } : {}),
+      ...(e.pts?.length ? { pts: e.pts.map(p => p.map(round6)) } : {}),
+      ways: e.ways,
     })),
   };
 

@@ -270,14 +270,20 @@ with Planetiler from a Geofabrik extract.
 ## Pedway schematic
 
 A transit-style diagram of the Pedway is built as a separate *Diagram* view
-(`src/schematic.js`, `src/diagram-view.js`), reached from **Pedway diagram** in
-the Layers panel. It sits beside the map on desktop (and as a sheet on phones),
-supports zooming/panning and a filterable list of stations, buildings and
-entrances, and clicking any station, building or entrance on the SVG or in the
-list flies the map to that place and opens its popup. It runs directly from the
-loaded snapshot with no outside host (working offline and in self-contained
-builds). `node scripts/pedway-schematic.mjs` writes a standalone copy:
-[pedway-schematic.svg](pedway-schematic.svg).
+(`src/schematic.js`, `src/routing.js`, `src/diagram-view.js`), reached from
+**Pedway diagram** in the Layers panel. It sits beside the map on desktop (and
+as a sheet on phones), supports zooming/panning, a filterable list of stations,
+buildings and entrances, and interactive **Walking directions** (shortest route
+between any two Pedway places, estimated walking time, step-by-step landmark,
+stair and unmapped-gap hints, an *Avoid stairs* option, and route highlights on
+both the diagram and the map). Clicking any station, building, entrance or step
+flies the map to that place and opens its popup. The precomputed `pedway-graph`
+(`graph.json`, about 20 KiB raw / 5 KiB gzip) ships as an optional, lazy
+snapshot layer (`scripts/build-data.mjs --only graph` or automatically whenever
+`core` or `base` rebuilds); older snapshots without `graph.json` fall back to
+computing the graph on the fly. Everything runs with no outside host (working
+offline and in self-contained builds). `node scripts/pedway-schematic.mjs`
+writes a standalone copy: [pedway-schematic.svg](pedway-schematic.svg).
 
 How `src/schematic.js` lays out the diagram:
 
@@ -319,9 +325,8 @@ the map does.
 Remaining steps:
 
 1. Review the gaps against the City's Pedway map and fix what is missing in OSM,
-   so the diagram is one connected network where the Pedway really is one.
-2. Ship `graph.json` as an optional, lazy snapshot layer if routing hints are
-   wanted.
+   so the diagram and walking directions form one connected network where the
+   Pedway really is one.
 
 ## Risks
 

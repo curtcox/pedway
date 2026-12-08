@@ -56,7 +56,10 @@ export async function describeFiles(texts, layers = Object.keys(texts)) {
   for (const layer of layers) {
     const bytes = Buffer.from(texts[layer], 'utf8');
     const sha256 = await sha256Hex(bytes);
-    files[layer] = { path: storePath(layer, sha256), sha256, bytes: bytes.length, features: JSON.parse(texts[layer]).features.length };
+    const parsed = JSON.parse(texts[layer]);
+    const features = Array.isArray(parsed.features) ? parsed.features.length
+      : parsed.format === 'pedway-graph' && Array.isArray(parsed.nodes) ? parsed.nodes.length : 0;
+    files[layer] = { path: storePath(layer, sha256), sha256, bytes: bytes.length, features };
   }
   return files;
 }

@@ -370,6 +370,22 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .diagram-hit { cursor: pointer; }
 .diagram-hit:hover .diagram-mark { stroke: #b91c1c; stroke-width: 5; }
 .diagram-hit.diagram-selected .diagram-mark { stroke: #b91c1c; stroke-width: 6; fill: #fef2f2; }
+.diagram-hit.diagram-route-end .diagram-mark { stroke: #d81b60; stroke-width: 6; fill: #fce7f3; }
+.diagram-route { border: 1px solid var(--fk-border, #ccc); border-radius: 6px; padding: 6px 8px; }
+.diagram-route > summary { cursor: pointer; font-weight: 600; font-size: .9rem; min-height: 28px; display: flex; align-items: center; }
+.diagram-route-controls { display: grid; gap: 6px; margin-top: 6px; }
+.diagram-route-field { display: grid; grid-template-columns: 3.2em 1fr; align-items: center; gap: 6px; font-size: .85rem; font-weight: 600; }
+.diagram-route-field select { font: inherit; min-height: 32px; width: 100%; min-width: 0; }
+.diagram-route-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.diagram-route-actions button { min-height: 32px; padding: 4px 10px; font: inherit; font-size: .85rem; cursor: pointer; }
+.diagram-route-check { display: inline-flex; align-items: center; gap: 6px; font-size: .85rem; min-height: 32px; cursor: pointer; }
+.diagram-route-check input { width: 18px; height: 18px; }
+.diagram-route-summary { margin: 0; font-size: .85rem; font-weight: 600; color: var(--fk-text, #111); }
+.diagram-route-steps { margin: 0; padding: 0 0 0 1.2em; display: grid; gap: 4px; max-height: 180px; overflow: auto; font-size: .85rem; }
+.diagram-route-steps[hidden] { display: none; }
+.diagram-route-step { display: block; width: 100%; min-height: 28px; padding: 4px 6px; text-align: left; font: inherit; color: inherit; background: none; border: 1px solid transparent; border-radius: 4px; cursor: pointer; }
+.diagram-route-step:hover { background: rgb(216 27 96 / .08); border-color: rgb(216 27 96 / .3); }
+.diagram-route-step[data-step-kind="gap"] { color: #9a3412; }
 .diagram-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: .8rem; color: var(--fk-muted, #444); }
 .diagram-key { display: inline-flex; align-items: center; gap: 5px; }
 .diagram-key-mark { display: inline-block; width: 18px; height: 4px; border-radius: 2px; background: #1d5fa7; }

@@ -39,6 +39,7 @@ import { pinAt, pinLocation, mediaLocation, inChicago, LIMITS, LAYERS, OVERLAYS,
 import { encodeGeohash } from './geo/geohash.js';
 import { createDataLayers, createPanes, POI_KINDS } from './layers.js';
 import { createDiagramView } from './diagram-view.js';
+import { routeLatLngs, formatDistance } from './routing.js';
 import { tileInsideBox } from './base-map.js';
 import { SELF_CONTAINED } from './deployment.js';
 import { createOverlays } from './overlays/overlays.js';
@@ -240,11 +241,35 @@ function showDiagramPlace(place) {
     L.popup({ maxWidth: 260 }).setLatLng([place.lat, place.lon]).setContent(body).openOn(map);
   });
 }
+const pedwayRouteLayer = L.layerGroup().addTo(map);
+let showingRouteStatus = false;
+function showPedwayRoute(route, graph) {
+  pedwayRouteLayer.clearLayers();
+  if (!route?.reachable || !route.edges?.length) {
+    if (showingRouteStatus) { showingRouteStatus = false; setStatus(''); }
+    return;
+  }
+  const segments = routeLatLngs(route, graph);
+  const allPoints = [];
+  for (const seg of segments) {
+    allPoints.push(...seg.latlngs);
+    L.polyline(seg.latlngs, { color: '#ffffff', weight: seg.gap ? 7 : 9, opacity: 0.9, interactive: false, lineCap: 'round', lineJoin: 'round' }).addTo(pedwayRouteLayer);
+    L.polyline(seg.latlngs, { color: '#d81b60', weight: seg.gap ? 4 : 5, opacity: 0.95, interactive: false, lineCap: 'round', lineJoin: 'round', ...(seg.gap ? { dashArray: '6 8' } : {}) }).addTo(pedwayRouteLayer);
+  }
+  if (allPoints.length) {
+    whenSettled(() => map.fitBounds(L.latLngBounds(allPoints), { padding: [50, 50], maxZoom: 18, ...motion }));
+  }
+  const clear = element('button', 'Clear route', { type: 'button', id: 'route-clear-status' });
+  clear.onclick = () => diagramView.clearRoute();
+  showingRouteStatus = true;
+  setStatus(`Pedway route: ${route.fromName} → ${route.toName} (${formatDistance(route.totalM)}, ~${route.walkMin} min). `, clear);
+}
 const diagramView = createDiagramView(map, {
   container: document.getElementById('app'),
   loadData: () => data.schematicData(),
   onOpen: () => mediaPanel.close(),
   onPick: place => showDiagramPlace(place),
+  onRoute: (route, graph) => showPedwayRoute(route, graph),
 });
 // Viewer-side filters (C5 hidden kinds, hidden map items, and "only people I follow"): never in links.
 const visibleMapMedia = () => {

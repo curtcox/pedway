@@ -69,6 +69,12 @@ test('the Pedway diagram panel has no WCAG A/AA problems', async ({ page }) => {
   await page.locator('#layers-open').click();
   await page.locator('#diagram-open').click();
   await expect(page.locator('#diagram-stage svg.diagram-svg')).toBeVisible();
+  await page.locator('#diagram-route-details summary').click();
+  const fromOption = await page.locator('#diagram-route-from option', { hasText: 'Clark/Lake' }).first().getAttribute('value');
+  const toOption = await page.locator('#diagram-route-to option', { hasText: 'Lake' }).filter({ hasNotText: 'Clark/Lake' }).first().getAttribute('value');
+  await page.locator('#diagram-route-from').selectOption(fromOption);
+  await page.locator('#diagram-route-to').selectOption(toOption);
+  await expect(page.locator('#diagram-route-summary')).toContainText('min');
   await audit(page, '#diagram-panel');
 });
 

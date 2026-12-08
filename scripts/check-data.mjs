@@ -40,6 +40,31 @@ export function checkLayerText(layer, text, name = layer.file) {
   if (Buffer.byteLength(text) > maxBytes) errors.push(`${name}: larger than ${maxBytes / 1024} KB`);
   let data;
   try { data = JSON.parse(text); } catch (error) { errors.push(`${name}: not JSON (${error.message})`); return errors; }
+  if (layer.format === 'pedway-graph') {
+    if (data.format !== 'pedway-graph' || data.version !== 1) { errors.push(`${name}: not a pedway-graph v1 file`); return errors; }
+    if (!/OpenStreetMap/.test(data.attribution ?? '')) errors.push(`${name}: attribution missing`);
+    if (!Array.isArray(data.nodes) || data.nodes.length < (layer.minNodes ?? 1)) errors.push(`${name}: too few nodes`);
+    if (!Array.isArray(data.edges) || data.edges.length < (layer.minEdges ?? 1)) errors.push(`${name}: too few edges`);
+    const nodeIds = new Set();
+    for (const node of data.nodes ?? []) {
+      if (!Number.isInteger(node?.id)) { errors.push(`${name}: node missing integer id`); continue; }
+      if (nodeIds.has(node.id)) errors.push(`${name}: duplicate node id ${node.id}`);
+      nodeIds.add(node.id);
+      if (!isPoint(node.ll) || !inBounds(node.ll)) errors.push(`${name} node ${node.id}: coordinates outside Chicago`);
+      if (!Array.isArray(node.grid) || node.grid.length !== 2 || !Number.isInteger(node.grid[0]) || !Number.isInteger(node.grid[1])) {
+        errors.push(`${name} node ${node.id}: grid must be two integers`);
+      }
+    }
+    for (const [i, edge] of (data.edges ?? []).entries()) {
+      if (!nodeIds.has(edge?.a) || !nodeIds.has(edge?.b)) errors.push(`${name} edge ${i}: unknown endpoint`);
+      if (!Number.isFinite(edge?.m) || edge.m < 0) errors.push(`${name} edge ${i}: bad length`);
+      if (!['below', 'street', 'above'].includes(edge?.level)) errors.push(`${name} edge ${i}: bad level`);
+      if (edge?.pts !== undefined && (!Array.isArray(edge.pts) || !edge.pts.every(p => isPoint(p) && inBounds(p)))) {
+        errors.push(`${name} edge ${i}: bad pts`);
+      }
+    }
+    return errors;
+  }
   if (data.type !== 'FeatureCollection' || !Array.isArray(data.features)) { errors.push(`${name}: not a FeatureCollection`); return errors; }
   if (!/OpenStreetMap/.test(data.attribution ?? '')) errors.push(`${name}: attribution missing`);
   if (data.features.length < layer.minFeatures) errors.push(`${name}: only ${data.features.length} features, expected at least ${layer.minFeatures}`);

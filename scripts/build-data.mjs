@@ -21,6 +21,7 @@ import { CHICAGO_BOUNDS } from '../src/map-defaults.js';
 import { DATA_DIR, currentId, readManifest, readSnapshot, writeSnapshot, describeFiles, describeRaw, materialize, geojsonText } from './snapshots.mjs';
 import { unpackRawArchive } from './pack-release.mjs';
 import { BASE_QUERIES, buildBase } from './base-map.mjs';
+import { buildSchematic } from '../src/schematic.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const ATTRIBUTION = '© OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright)';
@@ -296,14 +297,30 @@ function builderCommit() {
 }
 
 const GROUPS = ['core', 'poi', 'base'];
-const GROUP_QUERIES = { core: ['pedway', 'cta', 'metra'], poi: ['poi'], base: Object.keys(BASE_QUERIES) };
+const ALL_GROUPS = [...GROUPS, 'graph'];
+const GROUP_QUERIES = { core: ['pedway', 'cta', 'metra'], poi: ['poi'], base: Object.keys(BASE_QUERIES), graph: [] };
 
 function parseGroups(spec) {
   const groups = spec ? spec.split(',').filter(Boolean) : GROUPS;
-  if (!groups.length || groups.some(group => !GROUPS.includes(group))) {
-    throw new Error(`--only takes ${GROUPS.join(' and/or ')}, or leave it out to rebuild every file.`);
+  if (!groups.length || groups.some(group => !ALL_GROUPS.includes(group))) {
+    throw new Error(`--only takes ${ALL_GROUPS.join(', ')}, or leave it out to rebuild every file.`);
   }
   return groups;
+}
+
+/** Deterministic pedway-graph JSON text from snapshot layer texts (no snapshot id so identical graphs share hashes). */
+export function buildGraphText(texts, attribution = ATTRIBUTION) {
+  const featuresOf = key => (texts[key] ? JSON.parse(texts[key]).features : []);
+  const { graph } = buildSchematic({
+    pedway: featuresOf('pedway'),
+    access: featuresOf('access'),
+    cta: featuresOf('cta'),
+    metra: featuresOf('metra'),
+    buildings: featuresOf('buildings'),
+    snapshotId: '',
+    attribution,
+  });
+  return JSON.stringify(graph) + '\n';
 }
 
 /** Infers which groups can be rebuilt from the raw Overpass reply names present. */
@@ -330,7 +347,7 @@ export function buildFromRaw(rawTexts, { groups = groupsInRaw(Object.keys(rawTex
     built.pedway = pedway;
     built.cta = buildStations('cta', parsed.cta.elements, vertices, ctaLine);
     built.metra = buildStations('metra', parsed.metra.elements, vertices, metraLine);
-  } else {
+  } else if (groups.includes('poi') || groups.includes('base')) {
     if (!keptTexts.pedway) throw new Error('Rebuilding without core needs pedway from an existing snapshot.');
     vertices = JSON.parse(keptTexts.pedway).features.flatMap(f => f.geometry.coordinates.map(([lon, lat]) => [lat, lon]));
   }
@@ -340,6 +357,9 @@ export function buildFromRaw(rawTexts, { groups = groupsInRaw(Object.keys(rawTex
     Object.assign(built, buildBase(baseRaw, vertices.map(([lat, lon]) => [lon, lat])));
   }
   const texts = { ...keptTexts, ...Object.fromEntries(Object.entries(built).map(([key, data]) => [key, geojsonText(data)])) };
+  if ((groups.includes('core') || groups.includes('base') || groups.includes('graph')) && texts.pedway && texts.access && texts.cta && texts.metra) {
+    texts.graph = buildGraphText(texts);
+  }
   return { built, texts, groups, osmBase: oldestOsmBase(parsed) };
 }
 
@@ -492,8 +512,10 @@ async function main() {
   const groups = parseGroups(only);
   const saveRawFlag = flag('--save-raw');
   const saveRawDir = option('--save-raw');
-  let keptTexts = {};
-  if (groups.length < GROUPS.length) ({ texts: keptTexts } = await readSnapshot(DATA_DIR, await currentId()));
+  let keptTexts = {}, prevManifest = null;
+  if (!GROUPS.every(group => groups.includes(group))) {
+    ({ manifest: prevManifest, texts: keptTexts } = await readSnapshot(DATA_DIR, await currentId()));
+  }
   const rawTexts = {};
   if (groups.includes('core')) {
     rawTexts.pedway = await overpassText('pedway', PEDWAY_QUERY);
@@ -506,9 +528,13 @@ async function main() {
   }
   const { built, texts, osmBase } = buildFromRaw(rawTexts, { groups, keptTexts });
   logSummary(built, texts);
-  const raw = await describeRaw(rawTexts);
+  if (texts.graph) {
+    const parsedGraph = JSON.parse(texts.graph);
+    console.log(`graph: ${parsedGraph.nodes.length} nodes, ${parsedGraph.edges.length} edges, ${(texts.graph.length / 1024).toFixed(0)} KB`);
+  }
+  const raw = Object.keys(rawTexts).length ? await describeRaw(rawTexts) : undefined;
   const manifest = await writeSnapshot(DATA_DIR, texts, {
-    osmBase, attribution: ATTRIBUTION, raw,
+    osmBase: osmBase ?? prevManifest?.osmBase, attribution: ATTRIBUTION, raw,
     builder: { commit: builderCommit(), script: 'scripts/build-data.mjs' + (only ? ` --only ${only}` : '') },
   });
   if (manifest && saveRawFlag) {

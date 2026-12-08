@@ -8,8 +8,15 @@ import { DATA_DIR, currentId, readManifest, readSnapshot } from './snapshots.mjs
 
 const SHOWN = 15;
 
-const label = feature => feature.properties?.name || feature.properties?.kind || feature.id;
-const parse = text => { try { return JSON.parse(text).features ?? []; } catch { return []; } };
+const label = feature => feature.properties?.name || feature.properties?.kind || feature.place || feature.stops?.[0] || feature.id;
+const parse = text => {
+  try {
+    const json = JSON.parse(text);
+    if (Array.isArray(json.features)) return json.features;
+    if (json.format === 'pedway-graph' && Array.isArray(json.nodes)) return json.nodes;
+    return [];
+  } catch { return []; }
+};
 
 /** Compares two FeatureCollection texts by feature id. */
 export function diffFeatures(beforeText, afterText) {

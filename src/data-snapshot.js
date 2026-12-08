@@ -17,7 +17,8 @@ const REQUIRED_KEYS = DATA_LAYERS.filter(layer => !layer.optional).map(layer => 
 
 const fail = message => { throw new Error(message); };
 const plain = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-export const storePath = (layer, sha256) => `store/${layer}/${sha256}.geojson`;
+const LAYER_EXT = Object.fromEntries(DATA_LAYERS.map(layer => [layer.key, layer.file.endsWith('.json') ? 'json' : 'geojson']));
+export const storePath = (layer, sha256) => `store/${layer}/${sha256}.${LAYER_EXT[layer] ?? 'geojson'}`;
 export const snapshotPath = id => `snapshots/${id}.json`;
 
 export async function sha256Hex(bytes) {

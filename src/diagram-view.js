@@ -3,6 +3,7 @@
 // Clicking a station, building or entrance on the diagram or in its list opens that place on the map.
 import { element } from './kit.js';
 import { buildSchematic, LEVEL_COLORS } from './schematic.js';
+import { findPedwayRoute, formatDistance } from './routing.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const PHONE = '(max-width: 767px)';
@@ -30,13 +31,14 @@ function entranceLabel(node) {
 
 /**
  * container: element holding the map (#app).
- * loadData: async () => ({ pedway, access, cta, metra, buildings, snapshotId, attribution })
+ * loadData: async () => ({ pedway, access, cta, metra, buildings, graph, snapshotId, attribution })
  * onPick: ({ kind, id, title, detail, lat, lon }) => void
  * onOpen: optional () => void called when the panel opens (e.g. to close another side panel).
+ * onRoute: optional (route, graph) => void called whenever walking directions update or clear.
  */
-export function createDiagramView(map, { container, loadData, onPick, onOpen = null }) {
-  let schematic = null, loading = null, selectedId = null, returnFocus = null;
-  let baseBox = null, viewBox = null, filterKind = 'station';
+export function createDiagramView(map, { container, loadData, onPick, onOpen = null, onRoute = null }) {
+  let schematic = null, routingGraph = null, loading = null, selectedId = null, returnFocus = null;
+  let baseBox = null, viewBox = null, filterKind = 'station', activeRoute = null;
 
   const panel = element('aside', null, { id: 'diagram-panel', className: 'diagram-panel', hidden: '', 'aria-labelledby': 'diagram-title' });
   const head = element('div', null, { className: 'diagram-head' });
@@ -62,6 +64,28 @@ export function createDiagramView(map, { container, loadData, onPick, onOpen = n
     legend.append(item);
   }
 
+  // Interactive Pedway walking directions using the precomputed graph.json (or schematic graph).
+  const routeDetails = element('details', null, { id: 'diagram-route-details', className: 'diagram-route' });
+  const routeHeading = element('summary', 'Walking directions');
+  const routeForm = element('div', null, { className: 'diagram-route-controls' });
+  const fromSelect = element('select', null, { id: 'diagram-route-from', 'aria-label': 'Start place' });
+  const toSelect = element('select', null, { id: 'diagram-route-to', 'aria-label': 'Destination place' });
+  const fromLabel = element('label', null, { className: 'diagram-route-field', for: 'diagram-route-from' });
+  fromLabel.append(element('span', 'From'), fromSelect);
+  const toLabel = element('label', null, { className: 'diagram-route-field', for: 'diagram-route-to' });
+  toLabel.append(element('span', 'To'), toSelect);
+  const routeBtns = element('div', null, { className: 'diagram-route-actions' });
+  const swapBtn = element('button', 'Swap', { type: 'button', id: 'diagram-route-swap', 'aria-label': 'Swap start and destination' });
+  const stepFreeInput = element('input', null, { type: 'checkbox', id: 'diagram-route-stepfree' });
+  const stepFreeLabel = element('label', null, { className: 'diagram-route-check', for: 'diagram-route-stepfree' });
+  stepFreeLabel.append(stepFreeInput, element('span', 'Avoid stairs'));
+  const clearBtn = element('button', 'Clear', { type: 'button', id: 'diagram-route-clear', hidden: '' });
+  routeBtns.append(swapBtn, stepFreeLabel, clearBtn);
+  const routeSummary = element('p', '', { id: 'diagram-route-summary', className: 'diagram-route-summary', role: 'status', 'aria-live': 'polite' });
+  const routeSteps = element('ol', null, { id: 'diagram-route-steps', className: 'diagram-route-steps', hidden: '' });
+  routeForm.append(fromLabel, toLabel, routeBtns, routeSummary, routeSteps);
+  routeDetails.append(routeHeading, routeForm);
+
   const listWrap = element('div', null, { className: 'diagram-places' });
   const listHead = element('div', null, { className: 'diagram-places-head' });
   const filterSelect = element('select', null, { id: 'diagram-filter', 'aria-label': 'Show places in list' });
@@ -75,12 +99,13 @@ export function createDiagramView(map, { container, loadData, onPick, onOpen = n
   listWrap.append(listHead, list);
 
   const note = element('p', 'Schematic, not to scale. Click a station, building or entrance to show it on the map.', { className: 'diagram-note' });
-  panel.append(head, controls, status, stage, legend, listWrap, note);
+  panel.append(head, controls, status, stage, legend, routeDetails, listWrap, note);
   container.append(panel);
 
-  let svgNode = null;
+  let svgNode = null, routeOverlay = null;
   let targets = [];            // [{ nodeId, kind, id, title, detail, lat, lon }]
   let targetByNode = new Map();
+  let routePointsByEdge = new Map(); // "minId-maxId" -> svgPoints
 
   function applyViewBox() {
     if (!svgNode || !viewBox) return;
@@ -180,9 +205,119 @@ export function createDiagramView(map, { container, loadData, onPick, onOpen = n
   }
   filterSelect.onchange = () => { filterKind = filterSelect.value; renderList(); };
 
+  function populateRouteSelects() {
+    const groups = [
+      ['Stations', targets.filter(t => t.kind === 'station')],
+      ['Buildings', targets.filter(t => t.kind === 'building')],
+      ['Entrances', targets.filter(t => t.kind === 'entrance')],
+    ];
+    for (const select of [fromSelect, toSelect]) {
+      const prev = select.value;
+      select.replaceChildren(element('option', 'Choose a place…', { value: '' }));
+      for (const [label, items] of groups) {
+        if (!items.length) continue;
+        const group = element('optgroup', null, { label });
+        for (const item of items) group.append(element('option', item.title, { value: String(item.nodeId) }));
+        select.append(group);
+      }
+      if (prev) select.value = prev;
+    }
+  }
+
+  function renderRouteSvg(route) {
+    if (!routeOverlay || !svgNode) return;
+    routeOverlay.replaceChildren();
+    for (const el of svgNode.querySelectorAll('.diagram-route-end')) el.classList.remove('diagram-route-end');
+    if (!route?.reachable || !route.edges?.length) return;
+    for (const e of route.edges) {
+      const key = `${Math.min(e.from, e.to)}-${Math.max(e.from, e.to)}`;
+      const pts = routePointsByEdge.get(key);
+      if (!pts) continue;
+      const points = pts.map(([x, y]) => `${f1(x)},${f1(y)}`).join(' ');
+      routeOverlay.append(
+        svgEl('polyline', { points, fill: 'none', stroke: '#ffffff', 'stroke-width': e.gap ? 10 : 15, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }),
+        svgEl('polyline', { points, fill: 'none', stroke: '#d81b60', 'stroke-width': e.gap ? 6 : 10, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'stroke-dasharray': e.gap ? '5 9' : null, class: 'diagram-route-edge' }),
+      );
+    }
+    for (const id of [route.from, route.to]) {
+      svgNode.querySelector(`[data-node-id="${id}"]`)?.classList.add('diagram-route-end');
+    }
+  }
+
+  function clearRoute() {
+    activeRoute = null;
+    fromSelect.value = '';
+    toSelect.value = '';
+    clearBtn.hidden = true;
+    routeSummary.textContent = '';
+    routeSteps.replaceChildren();
+    routeSteps.hidden = true;
+    renderRouteSvg(null);
+    onRoute?.(null, routingGraph);
+  }
+
+  function updateRoute() {
+    if (!routingGraph) return;
+    const fromVal = fromSelect.value, toVal = toSelect.value;
+    if (!fromVal || !toVal) {
+      activeRoute = null;
+      clearBtn.hidden = !fromVal && !toVal;
+      routeSummary.textContent = '';
+      routeSteps.replaceChildren();
+      routeSteps.hidden = true;
+      renderRouteSvg(null);
+      onRoute?.(null, routingGraph);
+      return;
+    }
+    const route = findPedwayRoute(routingGraph, Number(fromVal), Number(toVal), { avoidSteps: stepFreeInput.checked });
+    activeRoute = route;
+    clearBtn.hidden = false;
+    if (!route.reachable) {
+      routeSummary.textContent = route.message;
+      routeSteps.replaceChildren();
+      routeSteps.hidden = true;
+      renderRouteSvg(null);
+      onRoute?.(null, routingGraph);
+      return;
+    }
+    const extras = [
+      route.gaps ? `${route.gaps} unmapped gap${route.gaps === 1 ? '' : 's'} (${formatDistance(route.gapM)})` : null,
+      route.stepsCount ? `${route.stepsCount} stair segment${route.stepsCount === 1 ? '' : 's'}` : null,
+    ].filter(Boolean);
+    routeSummary.textContent = route.totalM === 0
+      ? `Already at ${route.fromName}.`
+      : `${formatDistance(route.totalM)} (~${route.walkMin} min)${extras.length ? ` · ${extras.join(', ')}` : ''}.`;
+    const nodeById = new Map(routingGraph.nodes.map(n => [n.id, n]));
+    routeSteps.replaceChildren(...route.steps.map(step => {
+      const li = element('li');
+      const nodeId = step.toNodeId ?? step.nodeId;
+      const btn = element('button', step.text, { type: 'button', className: 'diagram-route-step', 'data-step-kind': step.kind });
+      btn.onclick = () => {
+        const target = targetByNode.get(nodeId);
+        if (target) return pick(target);
+        const node = nodeById.get(nodeId);
+        if (node) {
+          onPick({ kind: 'junction', id: null, title: step.text, detail: 'Pedway corridor', lat: node.ll[1], lon: node.ll[0] });
+          if (globalThis.matchMedia?.(PHONE).matches) setOpen(false);
+        }
+      };
+      li.append(btn);
+      return li;
+    }));
+    routeSteps.hidden = false;
+    renderRouteSvg(route);
+    onRoute?.(route, routingGraph);
+  }
+  fromSelect.onchange = updateRoute;
+  toSelect.onchange = updateRoute;
+  stepFreeInput.onchange = updateRoute;
+  swapBtn.onclick = () => { const a = fromSelect.value; fromSelect.value = toSelect.value; toSelect.value = a; updateRoute(); };
+  clearBtn.onclick = clearRoute;
+
   function renderSvg(built) {
     const { width, height, routes, stationLabels, placeLabels, entranceNodes, nodes } = built.layout;
     const byId = new Map(nodes.map(n => [n.id, n]));
+    routePointsByEdge = new Map(routes.map(r => [`${Math.min(r.edge.a, r.edge.b)}-${Math.max(r.edge.a, r.edge.b)}`, r.svgPoints]));
     baseBox = [0, 0, width, height];
     viewBox = [...baseBox];
     const svg = svgEl('svg', {
@@ -207,6 +342,8 @@ export function createDiagramView(map, { container, loadData, onPick, onOpen = n
       }));
     }
     svg.append(edgeGroup);
+    routeOverlay = svgEl('g', { class: 'diagram-route-layer' });
+    svg.append(routeOverlay);
 
     const nodeGroup = svgEl('g', { class: 'diagram-nodes' });
     for (const n of entranceNodes) {
@@ -272,10 +409,12 @@ export function createDiagramView(map, { container, loadData, onPick, onOpen = n
         const input = await loadData();
         const built = buildSchematic(input);
         schematic = built;
+        routingGraph = input.graph?.format === 'pedway-graph' && input.graph.nodes?.length === built.graph.nodes.length ? input.graph : built.graph;
         const builtTargets = buildTargets(built);
         targets = builtTargets.out;
         targetByNode = builtTargets.mapByNode;
         renderSvg(built);
+        populateRouteSelects();
         renderList();
         status.textContent = `${built.stats.stationsPlaced} stations, ${built.stats.placeLabelsTotal} buildings and ${built.stats.entrances} entrances on the Pedway.`;
         return built;
@@ -315,6 +454,9 @@ export function createDiagramView(map, { container, loadData, onPick, onOpen = n
     close: () => setOpen(false),
     isOpen: () => !panel.hidden,
     ready: () => ensureBuilt(),
+    clearRoute,
+    get route() { return activeRoute; },
+    get graph() { return routingGraph; },
     get schematic() { return schematic; },
   };
 }

@@ -49,4 +49,6 @@ export const DATA_LAYERS = Object.freeze([
   { key: 'labels', file: 'labels.geojson', geometry: 'Point', minFeatures: 1000, title: 'Labels', optional: true, lazy: true, base: true, maxBytes: 500 * 1024, id: /^l\d+$/,
     properties: { text: { required: true, ...text }, kind: { required: true, values: ['street', 'water', 'park', 'building'] },
       rank: { required: true, type: 'number' }, angle: { type: 'number' }, minZoom: { required: true, type: 'number' } } },
+  // Precomputed octilinear Pedway routing graph (docs/map-layers.md, "Pedway schematic").
+  { key: 'graph', file: 'graph.json', format: 'pedway-graph', title: 'Pedway graph', optional: true, lazy: true, minNodes: 50, minEdges: 50 },
 ]);
