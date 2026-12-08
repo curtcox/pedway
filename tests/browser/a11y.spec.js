@@ -44,7 +44,7 @@ test('a media popup has no WCAG A/AA problems, asking whether to load from HashB
   // which axe counts as crowded touch targets though the popup covers them.
   const doc = { ...MEDIA_MAP, map: { ...MEDIA_MAP.map, media: MEDIA_MAP.map.media.slice(0, 1) } };
   await open(page, await page.evaluate(doc => pedway.urlState.build(doc).href, doc));
-  await page.evaluate(() => pedway.data.loaded);
+  await page.evaluate(() => Promise.all([pedway.data.loaded, pedway.mediaStore]));
   await page.evaluate(() => pedway.media.open('m1'));
   await expect(page.locator('.leaflet-popup .media-popup h3').last()).toHaveText("Photo at Macy's");
   await expect(page.locator('.leaflet-popup .media-ask').last()).toBeVisible();

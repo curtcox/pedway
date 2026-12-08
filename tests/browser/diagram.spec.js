@@ -47,9 +47,15 @@ test('the Pedway diagram opens from Layers, renders the octilinear SVG, and jump
   await expect(page.locator('.leaflet-popup .data-popup').last()).toBeVisible();
   await expect(page.locator('.leaflet-popup .data-popup h3').last()).not.toHaveText('Clark/Lake');
 
-  // Verify the optional precomputed graph.json snapshot layer loads lazily.
-  const graphFormat = await page.evaluate(async () => (await pedway.data.graph())?.format ?? null);
-  expect(graphFormat).toBe('pedway-graph');
+  // Verify the optional precomputed graph.json snapshot layer loads lazily when the snapshot ships it,
+  // and that older snapshots (compat runs) still build a pedway-graph on the fly for walking directions.
+  const graphState = await page.evaluate(async () => ({
+    hasGraphLayer: Boolean(pedway.data.snapshot?.files?.graph),
+    loadedFormat: (await pedway.data.graph())?.format ?? null,
+    diagramFormat: pedway.diagram.graph?.format ?? null,
+  }));
+  expect(graphState.loadedFormat).toBe(graphState.hasGraphLayer ? 'pedway-graph' : null);
+  expect(graphState.diagramFormat).toBe('pedway-graph');
 
   // Reopen if mobile sheet stepped aside after picking the entrance, then test Walking directions.
   if (await page.locator('#diagram-panel').isHidden()) {
