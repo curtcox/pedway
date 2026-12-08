@@ -96,6 +96,8 @@ export function createMediaLayer(L, map, group, { placeName, onRemove = null, on
   const relayout = () => {
     if (!open?.isOpen() || !open._contentNode?.querySelector('.media-popup')) return;
     open._updateLayout(); open._updatePosition(); open._adjustPan();
+    if (open._contentNode.classList.contains('leaflet-popup-scrolled')) open._contentNode.tabIndex = 0;
+    else open._contentNode.removeAttribute('tabindex');
   };
   const options = { placeName, onRemove, onHide, onFollow, canFollow, onPostChannel, onView, onRemind, canRemind, files, view: { urls, controllers, relayout, close: () => map.closePopup() }, verified, actions };
   // Object URLs for previews live as long as their popup, and so do downloads.

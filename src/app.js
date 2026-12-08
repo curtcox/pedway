@@ -87,6 +87,13 @@ const [[south, west], [north, east]] = CHICAGO_BOUNDS;
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches, motion = still ? { animate: false } : {};
 const map = L.map('map', { center: LOOP_CENTER, zoom: DEFAULT_ZOOM, minZoom: MIN_ZOOM, maxZoom: MAX_ZOOM, maxBounds: CHICAGO_BOUNDS, maxBoundsViscosity: 0.8, zoomControl: false,
   zoomAnimation: !still, fadeAnimation: !still, markerZoomAnimation: !still, inertia: !still });
+// Scrolled Leaflet popups need tabindex="0" so keyboard users can scroll them (WCAG 2.1 AA).
+map.on('popupopen', event => {
+  const content = event.popup?._contentNode;
+  if (!content) return;
+  if (content.classList.contains('leaflet-popup-scrolled')) content.tabIndex = 0;
+  else content.removeAttribute('tabindex');
+});
 // Search first so it sits at the top left, above zoom and "my location".
 const search = createSearch(L, map, { places: () => searchPlaces(), onPick: place => showSearchHit(place), addressLookup: !SELF_CONTAINED,
   snapCorner: (label, lat, lon) => corners.snap(label, lat, lon) });
