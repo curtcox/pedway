@@ -93,7 +93,8 @@ src/
   map-defaults.js            Loop centre, zoom limits, Chicago box, base-map box, tile URL
   map-layers.js              layer registry: groups, panes, layers, base modes, overlays
   data-layers.js             data file schemas and DATA_SCHEMA
-  data-snapshot.js           snapshot formats and the browser loader (hash and schema checks)
+  data-snapshot.js           snapshot formats, ?data=<id> parsing, index and browser loader
+  access-enrichment.js       matching unnamed access points to named downtown buildings
   layers.js                  draws the data layers and builds the Layers panel
   schematic.js, routing.js, diagram-view.js  octilinear Pedway schematic, graph routing and interactive Diagram view
   base-map.js                the self-hosted downtown base map (canvas) and its labels
@@ -165,11 +166,11 @@ docs/                        design documents
   file or a library entry adds a history entry, so Back returns to the previous
   map.
 * **Save short link (HashBin)** in Share saves maps up to 1 MiB through
-  `devicebasedauth.org` (Fragment Kit 0.6.0, 3-month default retention, quoted
-  and confirmed before paying), producing a `#<cid>` link. Sharing a long map
-  (>4,096 B) to a SubEtha channel saves it to HashBin automatically and posts
-  the short link. HashBin's own publish window (files and maps up to 5 MiB)
-  waits until there is a client ID (§8).
+  `devicebasedauth.org` (Fragment Kit 0.6.0, with a 1-, 3- or 12-month retention
+  picker, 3-month default, quoted and confirmed before paying), producing a
+  `#<cid>` link. Sharing a long map (>4,096 B) to a SubEtha channel saves it to
+  HashBin automatically and posts the short link. HashBin's own publish window
+  (files and maps up to 5 MiB) waits until there is a client ID (§8).
 
 ### Pins and notes
 
@@ -333,8 +334,12 @@ used. Snapshots, schemas and refreshes are described in
   would add 15 km of subway platforms and garages, so it is not done. Riverwalk
   and Lower Wacker are excluded by name.
 * **Entrances and lifts** (122): entrances, lifts and subway entrances on those
-  ways. Hours and building names are filled only where OSM has them, which is
-  rarely.
+  ways. Unnamed access points inside or within 15 m of a named downtown building
+  are enriched at build time with a `building` property (104 of 122 in the
+  current snapshot, without overwriting OSM's `name` tag), shown in popups,
+  tooltips, search, **Nearest entrance** and the Pedway diagram. Hours remain
+  filled only where OSM has them; `npm run data:audit` reports Pedway network
+  gaps and missing entrance tags with direct OSM links.
 * **Stations:** 143 CTA and 129 Metra, citywide. A line serves a station when its
   stop is within 80 m of the nearest stop of any line. A station connects to the
   Pedway when a Pedway vertex is within 90 m. Known rough edges: Monroe (Blue) and
@@ -405,44 +410,39 @@ used. Snapshots, schemas and refreshes are described in
 
 1. **HashBin publishing** needs a registered client ID (and the callback URL
    `https://curtcox.github.io/pedway/`), set as `hashbinClientId` in
-   `src/config.js`. Until there is one, maps and media files up to 1 MiB
-   publish through `devicebasedauth.org` (Fragment Kit 0.6.0, 3-month default
-   retention), while larger files (1–5 MiB) stay in the browser that added them
-   (HashBin's publish window is built and tested against a stand-in), and the
-   data mirror (data-history H4) waits for a CI secret.
-2. **Domain:** a custom domain, or `curtcox.github.io/pedway` (the default)?
-3. **Data history:** H1–H4 are built. Raw Overpass inputs in Releases (H3:
-   `build-data.mjs --save-raw` / `--from-raw` / `--from-release`,
-   `scripts/pack-release.mjs`, `manifest.raw` SHA-256 verification, and Release
-   assets in `data-refresh.yml` and `data-tag.yml`) and the HashBin mirror
-   (H4: `scripts/hashbin-mirror.mjs` upload/renew with 1 MiB chunking,
-   `pedway-data` alias, `stage --from-hashbin` byte-for-byte staging without
-   `data/store`, and `.github/workflows/hashbin-mirror.yml` gated on the
-   `HASHBIN_TOKEN` CI secret) are built and tested. See
+   `src/config.js` (left empty for now). Until there is one, maps and media
+   files up to 1 MiB publish and renew through `devicebasedauth.org` (Fragment
+   Kit 0.6.0, with a 1-, 3- or 12-month retention picker, 3-month default),
+   while larger files (1–5 MiB) stay in the browser that added them (HashBin's
+   publish window is built and tested against a stand-in), and the data mirror
+   (data-history H4) waits for a `HASHBIN_TOKEN` CI secret.
+2. **Domain:** staying on `curtcox.github.io/pedway` for now.
+3. **Data history:** H1–H4 and the `?data=<id>` historical snapshot viewer are
+   built (`scripts/stage.mjs --include-history` serves older compatible
+   snapshots and `data/index.json` for `?data=<id>` and the About snapshot
+   switcher while keeping `offline-assets.js` precached at one snapshot). See
    [docs/data-history.md](docs/data-history.md).
-4. **Pedway diagram view and routing:** the octilinear grid layout, line-aware
-   label placement, optional lazy `graph.json` snapshot layer (`build-data.mjs
-   --only graph`), and interactive **Pedway diagram** with **Walking
-   directions** (distance, walking time, gap/stair hints, *Avoid stairs*,
-   highlighted on the diagram and map) are built (`src/schematic.js`,
-   `src/routing.js`, `src/diagram-view.js`). Fixing the Pedway's remaining gaps
-   in OSM remains open. See [docs/map-layers.md](docs/map-layers.md#pedway-schematic).
-5. **Base map refresh cadence,** and whether to publish the self-contained build
-   as a second site. See [docs/map-layers.md](docs/map-layers.md#still-open).
+4. **Pedway diagram view and routing:** built (`src/schematic.js`,
+   `src/routing.js`, `src/diagram-view.js`), with `npm run data:audit`
+   (`scripts/osm-audit.mjs`) reporting bridged gaps, disconnected pieces and
+   OSM links. Fixing the Pedway's remaining gaps in OSM remains open. See
+   [docs/map-layers.md](docs/map-layers.md#pedway-schematic).
+5. **Base map refresh cadence and self-contained build:** keeping base refreshes
+   manual (`Data refresh` workflow dispatch with `base`) and the self-contained
+   copy as a local build option (`npm run stage -- --self-contained`) for now.
+   See [docs/map-layers.md](docs/map-layers.md#still-open).
 6. **Real-phone check** of drawing time and GPS behaviour.
-7. **Entrance data quality:** hours and building names for access points.
-8. **Media, channels and scheduling:** built. Media in links, adding, HashBin
-   publishing (via DBA up to 1 MiB, plus HashBin's publish window up to 5 MiB
-   once `hashbinClientId` is set), other shared links, filtering (including
-   viewer-side "Only people I follow") and viewing (M1–M6); place, area, spot,
-   topic and hosted-room channels with text/link/media posting, outbox and
-   offline reading, viewer-side moderation (mute, hide posts/items/kinds,
-   export/import lists) and post archives beyond 30 days (C1–C7); and scheduling
-   on cronly (S). See [docs/media-and-chat.md](docs/media-and-chat.md).
-9. **Fragment Kit 0.6.0, SubEtha and cronly:** built. The kit is vendored from
-   its main branch (`a2e6178`) until a release has what Pedway uses; sharing
-   maps and pins, unread counts on the map, channels at pins and points,
-   events, reminders and scheduled posts (one-time runs on cronly) work.
-   A new channel is opened to readers from the app (SubEtha `topics:setup`),
-   with SubEtha's console as the fallback. See
-   [docs/services-plan.md](docs/services-plan.md).
+7. **Entrance data quality:** unnamed access points are enriched at build time
+   with containing/nearest downtown building names (`src/access-enrichment.js`,
+   104/122 matched) and `npm run data:audit` lists missing OSM `name`,
+   `opening_hours` and `wheelchair` tags with direct node links. Adding hours
+   and names upstream in OpenStreetMap remains open.
+8. **Media, channels and scheduling:** built, including the per-upload 1/3/12-month
+   HashBin retention picker, expiry tracking and **Renew on HashBin** UI in
+   media popups/viewer and Share (`src/hashbin-media.js`, `src/media-store.js`,
+   `src/media-view.js`, `src/share.js`). See
+   [docs/media-and-chat.md](docs/media-and-chat.md).
+9. **Fragment Kit 0.6.0, SubEtha and cronly:** built (keeping default caps of
+   \$1/month per service and \$2/month overall, with **Shared with you** counted
+   in the toolbar and channel list). Re-vendoring from a published Fragment Kit
+   release waits on upstream. See [docs/services-plan.md](docs/services-plan.md).

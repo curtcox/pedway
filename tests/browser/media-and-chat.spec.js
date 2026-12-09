@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { blankTiles, open, build, snapshot, popup, menu } from './helpers.js';
+import { blankTiles, open, build, snapshot, popup, menu, openAddMedia } from './helpers.js';
 import { computeCID } from '../../vendor/fragment-kit-v0.6.0/src/core/cid.js';
 
 const ULID = n => `01JD5Z8W3V6X0M3K9Q2T4R7C${String(n).padStart(2, '0')}`.replace(/[ILOU]/g, 'A');
@@ -14,7 +14,7 @@ function postEnvelope(id, handle, channel, item, extra = {}) {
 }
 
 async function fakeServices(context, { topics = {}, whoami = { handle: 'me' } } = {}) {
-  const log = { posts: [], uploads: new Map(), polls: [] };
+  const log = { posts: [], uploads: new Map(), retentions: [], polls: [] };
   const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'X-Message-Id, X-Cost-Micros' };
   await context.route('https://subetha.us/**', async route => {
     const req = route.request(), url = new URL(req.url());
@@ -50,8 +50,12 @@ async function fakeServices(context, { topics = {}, whoami = { handle: 'me' } } 
     if (url.pathname === '/api/content' && req.method() === 'POST') {
       const bytes = req.postDataBuffer();
       const cid = await computeCID(new Uint8Array(bytes));
+      const months = Number(url.searchParams.get('retention_months') ?? 3);
+      log.retentions.push(months);
+      const extended = log.uploads.has(cid);
       log.uploads.set(cid, bytes);
-      return route.fulfill({ status: 201, headers: cors, json: { cid, cost_cents: 1, expires_at: '2027-03-07T00:00:00Z' } });
+      const expiresAt = months === 12 ? '2027-12-09T00:00:00Z' : months === 1 ? '2027-01-09T00:00:00Z' : '2027-03-09T00:00:00Z';
+      return route.fulfill({ status: extended ? 200 : 201, headers: cors, json: { cid, cost_cents: 1, expires_at: expiresAt } });
     }
     return route.fulfill({ status: 404, headers: cors, json: { error: 'not_found' } });
   });
@@ -358,4 +362,55 @@ test('SH + HashBin via DBA: Save short #<cid> link in Share dialog and share a l
   expect(body.link).toMatch(/^#[A-Za-z0-9_-]{8,}$/);
   expect(body.link.startsWith('#v1.')).toBe(false);
   expect(log.uploads.size).toBe(2);
+});
+
+test('HashBin retention picker (1/3/12 months) and renewal UI for local media and short links', async ({ page, context }) => {
+  const log = await fakeServices(context);
+  await setViewer(page, { handle: 'me' });
+  await open(page);
+  await page.evaluate(() => pedway.data.loaded);
+  page.on('dialog', dialog => dialog.accept());
+
+  // Add a local photo via Add media.
+  await openAddMedia(page);
+  await page.locator('#media-photo-input').setInputFiles({ name: 'pedway.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(await drawJpeg(page)) });
+  await page.locator('#media-text').fill('Blue skylight');
+  await page.locator('#media-save').click();
+  await expect(page.locator('#media-dialog')).toBeHidden();
+
+  // Select 1 month retention and publish via DBA HashBin.
+  const local = popup(page).locator('.media-local');
+  const retention = local.locator('.media-retention');
+  await expect(retention).toHaveValue('3');
+  await retention.selectOption('1');
+  await local.locator('.media-publish-button').click();
+  await expect(local.locator('.media-details')).toHaveText('Published to HashBin. Anyone with this map can now open it.');
+  await expect(local.locator('.media-retention-info')).toContainText('Jan');
+  expect(log.retentions).toEqual([1]);
+
+  // Renew the published photo for 12 months from its popup.
+  const renew = local.locator('.media-renew');
+  await expect(renew).toBeVisible();
+  await renew.locator('summary').click();
+  await renew.locator('.media-retention').selectOption('12');
+  await renew.locator('.media-renew-button').click();
+  await expect(renew.locator('.media-renew-status')).toHaveText('Renewed on HashBin for 12 months.');
+  await expect(local.locator('.media-retention-info')).toContainText('Dec');
+  expect(log.retentions).toEqual([1, 12]);
+  const [item] = (await snapshot(page)).map.media;
+  const stored = await page.evaluate(async cid => {
+    const f = await (await pedway.mediaStore).file(cid);
+    return { published: f.published, retentionMonths: f.retentionMonths, expiresAt: f.expiresAt };
+  }, item.src.cid);
+  expect(stored).toEqual({ published: true, retentionMonths: 12, expiresAt: '2027-12-09T00:00:00Z' });
+
+  // Also check retention picker in Share dialog.
+  await page.evaluate(() => { pedway.map.closePopup(); });
+  await page.locator('#share-open').click();
+  await expect(page.locator('#share-retention')).toHaveValue('3');
+  await page.locator('#share-retention').selectOption('12');
+  await page.locator('#share-hashbin').click();
+  await expect(page.locator('#share-status')).toHaveText('Short link ready.');
+  await expect(page.locator('.share-note')).toContainText('Dec');
+  expect(log.retentions).toEqual([1, 12, 12]);
 });

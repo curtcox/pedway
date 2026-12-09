@@ -154,7 +154,11 @@ export function buildSchematic({
     const n = nearest(f.geometry.coordinates, entranceReach);
     if (n) {
       n.entrances++;
-      n.accessPoints.push({ id: f.id, name: f.properties?.name || null, kind: f.properties?.kind || 'entrance', ll: f.geometry.coordinates });
+      n.accessPoints.push({
+        id: f.id, name: f.properties?.name || null,
+        ...(f.properties?.building ? { building: f.properties.building } : {}),
+        kind: f.properties?.kind || 'entrance', ll: f.geometry.coordinates,
+      });
     }
   }
   for (const f of buildings.filter(item => item.properties?.pedway && item.properties?.name)) {

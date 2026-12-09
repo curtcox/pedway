@@ -1,20 +1,22 @@
 #!/usr/bin/env node
 // Copies only the files the site needs into an output folder for GitHub Pages,
 // then writes the offline manifest (offline-assets.js) for the service worker.
-//   node scripts/stage.mjs [out] [--data <snapshot id>] [--self-contained] [--from-hashbin]
+//   node scripts/stage.mjs [out] [--data <snapshot id>] [--include-history] [--self-contained] [--from-hashbin]
+// --include-history also serves older readable snapshots and data/index.json for ?data=<id>,
+//   leaving them out of offline-assets.js so the offline precache stays at one snapshot.
 // --self-contained stages a copy that never contacts another server (docs/map-layers.md, "Self-contained build").
 // --from-hashbin fetches any missing store files from HashBin using the CIDs in the manifest (docs/data-history.md, H4).
-// Of the data, only one snapshot is staged: the one data/current.json names, or
-// --data's. Its files are checked against their hashes. A snapshot on an older
-// schema is migrated (scripts/migrate-data.mjs); staging stops if this version of
-// the app cannot read the snapshot even then.
+// Of the data, only the primary snapshot (current.json or --data) is precached offline.
+// A snapshot on an older schema is migrated (scripts/migrate-data.mjs); staging stops if
+// this version of the app cannot read the primary snapshot even then.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { generateOffline } from '../vendor/fragment-kit-v0.6.0/tools/offline-assets.mjs';
 import { walk } from '../vendor/fragment-kit-v0.6.0/tools/lib.mjs';
 import { DATA_LAYERS, DATA_SCHEMA } from '../src/data-layers.js';
-import { DATA_DIR, currentId, materialize } from './snapshots.mjs';
+import { SNAPSHOT_INDEX_FORMAT, snapshotPath } from '../src/data-snapshot.js';
+import { DATA_DIR, currentId, listSnapshots, materialize } from './snapshots.mjs';
 import { dataForApp } from './migrate-data.mjs';
 
 const LAYER_KEYS = DATA_LAYERS.map(layer => layer.key);
@@ -64,10 +66,41 @@ export async function makeSelfContained(target) {
   }
 }
 
+/**
+ * Stages older compatible snapshots alongside the primary snapshot and writes data/index.json
+ * so ?data=<id> links can view them on demand without adding them to the offline precache.
+ */
+async function stageHistory(target, primaryManifest, { dataDir = DATA_DIR, migrations, accepts = DATA_SCHEMA.accepts, fromHashbin = false, contentBase, fetchImpl } = {}) {
+  const entries = [{
+    id: primaryManifest.id,
+    ...(primaryManifest.built ? { built: primaryManifest.built } : {}),
+    ...(primaryManifest.osmBase ? { osmBase: primaryManifest.osmBase } : {}),
+  }];
+  const ids = await listSnapshots(dataDir);
+  for (const id of ids) {
+    if (id === primaryManifest.id) continue;
+    let ready;
+    try {
+      ready = await dataForApp(dataDir, id, { accepts, layers: LAYER_KEYS, optional: OPTIONAL_KEYS, migrations, fromHashbin, contentBase, fetchImpl });
+    } catch { continue; }
+    const out = await materialize(path.join(target, 'data'), ready.manifest, ready.texts, { schema: ready.schema, migratedFrom: ready.migratedFrom, writeCurrent: false });
+    entries.push({
+      id: out.id,
+      ...(out.built ? { built: out.built } : {}),
+      ...(out.osmBase ? { osmBase: out.osmBase } : {}),
+    });
+  }
+  entries.sort((a, b) => b.id.localeCompare(a.id));
+  const index = { format: SNAPSHOT_INDEX_FORMAT, version: 1, current: primaryManifest.id, snapshots: entries };
+  await fs.writeFile(path.join(target, 'data', 'index.json'), JSON.stringify(index, null, 2) + '\n');
+  return index;
+}
+
 // `accepts` and `migrations` default to this app's own; tests pass others to try future schemas.
 // selfContained stages a copy that contacts no other server (makeSelfContained).
 // fromHashbin falls back to HashBin CIDs recorded in the manifest when local store files are missing (H4).
-export async function stage(out, { data = null, dataDir = DATA_DIR, migrations, accepts = DATA_SCHEMA.accepts, selfContained = false, fromHashbin = false, contentBase, fetchImpl } = {}) {
+// includeHistory stages older compatible snapshots and data/index.json for ?data=<id>, kept out of offline-assets.js.
+export async function stage(out, { data = null, dataDir = DATA_DIR, migrations, accepts = DATA_SCHEMA.accepts, selfContained = false, fromHashbin = false, includeHistory = false, contentBase, fetchImpl } = {}) {
   const target = path.resolve(root, out);
   if (target === root || !target.startsWith(root + path.sep)) throw new Error('Stage into a subfolder of the repository.');
   // Check the data before touching the output folder, so a bad --data leaves it as it was.
@@ -77,10 +110,20 @@ export async function stage(out, { data = null, dataDir = DATA_DIR, migrations, 
   for (const entry of SHIP) {
     await fs.cp(path.join(root, entry), path.join(target, entry), { recursive: true, errorOnExist: true, filter: source => !skip.has(source) });
   }
-  await stageData(target, { prepared });
+  const primary = await stageData(target, { prepared });
+  const primaryDataFiles = new Set([
+    'data/current.json',
+    `data/${snapshotPath(primary.id)}`,
+    ...Object.values(primary.files).map(file => `data/${file.path}`),
+  ]);
+  if (includeHistory) await stageHistory(target, primary, { dataDir, migrations, accepts, fromHashbin, contentBase, fetchImpl });
   if (selfContained) await makeSelfContained(target);
   await fs.writeFile(path.join(target, '.nojekyll'), '');
-  const files = (await walk(target)).filter(file => file !== 'service-worker.js' && !NOT_OFFLINE.test(file));
+  const files = (await walk(target)).filter(file =>
+    file !== 'service-worker.js'
+    && !NOT_OFFLINE.test(file)
+    && (!file.startsWith('data/') || primaryDataFiles.has(file))
+  );
   const config = path.join(target, 'offline.config.json');
   await fs.writeFile(config, JSON.stringify({ prefix: CACHE_PREFIX, files, output: 'offline-assets.js' }));
   try { await generateOffline(config); } finally { await fs.rm(config); }
@@ -101,8 +144,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const contentBase = takeOpt('--hashbin-content-base') ?? undefined;
     const selfContained = args.includes('--self-contained');
     const fromHashbin = args.includes('--from-hashbin');
-    const out = args.filter(arg => arg !== '--self-contained' && arg !== '--from-hashbin')[0] ?? '_site';
-    console.log('Staged ' + await stage(out, { data, selfContained, fromHashbin, contentBase }) + ` with data snapshot ${data ?? await currentId()}${fromHashbin ? ' (from HashBin)' : ''}${selfContained ? ', self-contained' : ''}`);
+    const includeHistory = args.includes('--include-history');
+    const out = args.filter(arg => !['--self-contained', '--from-hashbin', '--include-history'].includes(arg))[0] ?? '_site';
+    console.log('Staged ' + await stage(out, { data, selfContained, fromHashbin, includeHistory, contentBase }) + ` with data snapshot ${data ?? await currentId()}${includeHistory ? ' (+ history)' : ''}${fromHashbin ? ' (from HashBin)' : ''}${selfContained ? ', self-contained' : ''}`);
   } catch (error) {
     console.error(error.message);
     process.exit(1);

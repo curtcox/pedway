@@ -18,6 +18,7 @@ function list(items) {
 export function createAbout({ publishing = false } = {}) {
   const ui = createDialog('About Pedway Tools', { id: 'about-dialog' });
   const dataLine = element('p', 'Loading data…', { id: 'about-data' });
+  const historyBox = element('div', null, { id: 'about-history', className: 'about-history', hidden: '' });
   ui.body.classList.add('about-body');
   ui.body.append(
     element('p', 'Maps for getting around the Chicago Pedway, the buildings it connects and the stations beside it. Add pins and notes, then share the map as a link: everything on it travels in the link itself.'),
@@ -26,6 +27,7 @@ export function createAbout({ publishing = false } = {}) {
       ' (© OpenStreetMap contributors, Open Database License) and are refreshed monthly after review. Map tiles are © OpenStreetMap contributors. '
       + 'The Pedway has no official map data, so some corridors, doors and hours may be out of date. Building hours decide which passages are open: check signs underground.'),
     dataLine,
+    historyBox,
     paragraph('Spotted a mistake? Fix it on ', link('OpenStreetMap', 'https://www.openstreetmap.org/'), ' and it will reach this map at the next refresh.'),
     element('h3', 'Privacy'),
     list([
@@ -52,12 +54,39 @@ export function createAbout({ publishing = false } = {}) {
     ]),
     paragraph('Source code and the plan: ', link('github.com/curtcox/pedway', 'https://github.com/curtcox/pedway'), '.'),
   );
-  /** Names the data snapshot on show, once it has loaded. */
-  ui.setData = manifest => {
-    if (!manifest) { dataLine.textContent = 'The map data could not be loaded.'; return; }
+  /** Names the data snapshot on show, once it has loaded, and offers a switcher when history is served. */
+  ui.setData = (manifest, { requestedId = null, snapshots = null, onSelectSnapshot = null } = {}) => {
     const date = text => new Date(text).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' });
-    dataLine.textContent = `This map shows data snapshot ${manifest.id}`
-      + (manifest.osmBase ? `, from OpenStreetMap as of ${date(manifest.osmBase)}.` : manifest.built ? `, built ${date(manifest.built)}.` : '.');
+    if (!manifest) {
+      dataLine.textContent = requestedId ? `Data snapshot ${requestedId} could not be loaded.` : 'The map data could not be loaded.';
+    } else {
+      const older = requestedId && (!snapshots || requestedId !== snapshots.current);
+      dataLine.textContent = `This map shows ${older ? 'historical ' : ''}data snapshot ${manifest.id}`
+        + (manifest.osmBase ? `, from OpenStreetMap as of ${date(manifest.osmBase)}.` : manifest.built ? `, built ${date(manifest.built)}.` : '.');
+    }
+    historyBox.replaceChildren();
+    historyBox.hidden = true;
+    const list = snapshots?.snapshots ?? [];
+    if (!onSelectSnapshot || (!requestedId && list.length < 2)) return;
+    historyBox.hidden = false;
+    if (list.length >= 2) {
+      const select = element('select', null, { id: 'about-snapshot-select' });
+      for (const entry of list) {
+        const label = `${entry.id}${entry.id === snapshots.current ? ' (latest)' : ''}`;
+        select.append(element('option', label, { value: entry.id }));
+      }
+      if (manifest?.id && list.some(e => e.id === manifest.id)) select.value = manifest.id;
+      const label = element('label', null, { for: 'about-snapshot-select', className: 'about-history-label' });
+      label.append(element('span', 'Data snapshot'), select);
+      const go = element('button', 'View snapshot', { type: 'button', id: 'about-snapshot-open' });
+      go.onclick = () => onSelectSnapshot(select.value === snapshots.current ? null : select.value);
+      historyBox.append(label, go);
+    }
+    if (requestedId && (!snapshots || requestedId !== snapshots.current)) {
+      const latest = element('button', 'Use latest data', { type: 'button', id: 'about-snapshot-latest' });
+      latest.onclick = () => onSelectSnapshot(null);
+      historyBox.append(latest);
+    }
   };
   return ui;
 }

@@ -49,12 +49,13 @@ Data:
 ```sh
 npm run data:build                    # build a new snapshot from OpenStreetMap (review the diff)
 npm run data:build -- --save-raw      # ... and save the raw Overpass replies alongside their manifest hashes
-npm run data:build -- --only base     # rebuild only some groups: core, poi, base, graph
+npm run data:build -- --only base     # rebuild only some groups: core, poi, base, access, graph
 npm run data:build -- --from-release 2026-12-03  # rebuild and verify a snapshot from its Release's raw replies
 node scripts/pack-release.mjs --out _build/release --raw _build/raw  # pack data-<id>.tar.gz and raw-<id>.tar.gz
 node scripts/hashbin-mirror.mjs upload --dry-run  # quote mirroring a snapshot to HashBin (H4; set HASHBIN_TOKEN to upload)
 node scripts/hashbin-mirror.mjs renew --dry-run   # check and quote renewing mirrored CIDs
 npm run data:check                    # validate every snapshot
+npm run data:audit                    # audit Pedway OSM gaps and entrance metadata quality (--json for machine output)
 npm run data:list                     # list snapshots; * marks the one data/current.json names
 npm run data:use -- 2026-11-24        # point data/current.json at another snapshot
 node scripts/data-diff.mjs            # summarise the current snapshot against the one before it
@@ -64,6 +65,7 @@ Staging and builds:
 
 ```sh
 npm run stage                          # stage the site into _site
+npm run stage -- --include-history     # ... also serving older snapshots & data/index.json for ?data=<id> (not precached offline)
 npm run stage -- --data 2026-11-24     # ... with a chosen snapshot
 npm run stage -- --from-hashbin        # ... fetching any missing store files from HashBin CIDs
 npm run stage -- --self-contained      # ... as a copy that contacts no other server

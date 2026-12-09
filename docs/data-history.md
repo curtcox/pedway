@@ -205,10 +205,18 @@ does not trigger CI, so run **CI and Pages** on the branch by hand.
   demand) and skips cleanly until the `HASHBIN_TOKEN` repository secret is set.
   Tests: `tests/hashbin-mirror.test.js`.
 
-## Remaining work
+## Historical snapshot viewer (`?data=<id>`, built)
 
-Optional, later: a `?data=<id>` link to view an older snapshot, served from the
-site but left out of the offline manifest.
+* `scripts/stage.mjs --include-history` (used by `.github/workflows/ci.yml` for
+  GitHub Pages) stages older compatible snapshots alongside the current snapshot
+  and writes `data/index.json` (`format: "pedway-data-index"`), while keeping
+  `offline-assets.js` restricted to the primary snapshot so the offline precache
+  never grows with history.
+* Opening `?data=<id>` validates `<id>` (`parseDataParam`), loads that snapshot
+  (checked against its SHA-256 hashes and schema), preserves `?data=<id>` as the
+  map moves, shows a historical-snapshot banner with **Use latest data**, and
+  exposes a **Data snapshot** switcher in **About** whenever `data/index.json`
+  lists more than one snapshot.
 
 ### Raw Overpass replies go to Releases, not git
 
@@ -232,14 +240,13 @@ re-saves CIDs before they expire within a spending limit, and git and Releases
 always keep everything. The repo keeps every manifest, so it always knows what
 to fetch from HashBin and how to check it.
 
-### Decisions needed
+### Decisions
 
-1. Keep raw Overpass replies at all, and if so in Releases (recommended), in git
-   gzipped, or only on HashBin?
-2. How many months HashBin should keep, once its price is known. Each month adds
-   at most the changed store files plus a manifest, and raw parts if mirrored.
-3. Whether to offer `?data=<id>` for viewing older data, or keep history for
-   builds only.
+1. Raw Overpass replies are kept in GitHub Releases (`raw-<id>.tar.gz`, H3).
+2. HashBin mirror retention defaults to 3 months (`--months 3`, renewed monthly
+   by `hashbin-mirror.yml` once `HASHBIN_TOKEN` is set).
+3. `?data=<id>` viewing of older snapshots is enabled via `--include-history`
+   (kept out of the offline precache).
 
 ## Size budget
 

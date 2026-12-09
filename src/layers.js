@@ -10,6 +10,7 @@ const BASE_CHOICES = BASE_MODES.filter(mode => !SELF_CONTAINED || mode.key === '
 import { LEVELS } from './doc.js';
 import { externalLinks } from './external.js';
 import { fetchSnapshot } from './data-snapshot.js';
+import { accessDisplayName } from './access-enrichment.js';
 
 export const CTA_COLORS = Object.freeze({ Red: '#c60c30', Blue: '#00a1de', Brown: '#62361b', Green: '#009b3a',
   Orange: '#f9461c', Pink: '#e27ea6', Purple: '#522398', Yellow: '#f9e300' });
@@ -79,7 +80,8 @@ const STYLES = {
       p.kind === 'steps' ? 'Stairs' : { below: 'Below street level', street: 'At street level', above: 'Above street level' }[p.level],
       p.hours && `Hours: ${p.hours}`, WHEELCHAIR[p.wheelchair]], p.osm) },
   access: { point: ({ properties: p }) => ({ radius: 5, color: '#fff', weight: 1.5, fillColor: ACCESS[p.kind].color, fillOpacity: 1 }),
-    popup: ({ properties: p, geometry }) => card(p.name || ACCESS[p.kind].name, [p.name && ACCESS[p.kind].name, p.level && `Level ${p.level}`,
+    popup: ({ properties: p, geometry }) => card(accessDisplayName(p), [p.name && ACCESS[p.kind].name,
+      p.name && p.building && p.building !== p.name && `Building: ${p.building}`, p.level && `Level ${p.level}`,
       p.hours && `Hours: ${p.hours}`, WHEELCHAIR[p.wheelchair]], p.osm, geometry.coordinates) },
   cta: { point: ({ properties: p }) => ({ radius: p.pedway ? 8 : 6, color: CTA_COLORS[p.lines?.[0]] ?? '#333', weight: 3, fillColor: '#fff', fillOpacity: 1 }),
     popup: ({ properties: p, geometry }) => card(p.name, [lineChips(p.lines), p.pedway && 'Connects to the Pedway', WHEELCHAIR[p.wheelchair]], p.osm, geometry.coordinates) },
@@ -134,7 +136,10 @@ export function createDataLayers(L, map, { tiles, overlays, readout, onChange, o
         onEachFeature: (feature, shape) => {
           if (feature.id && file !== 'pedway') shapes.set(feature.id, shape);
           shape.bindPopup(() => style.popup(feature), { maxWidth: 260 });
-          if (feature.properties.name) shape.bindTooltip(feature.properties.name, { direction: 'top', offset: [0, -6] });
+          const tip = file === 'access'
+            ? (feature.properties.name || feature.properties.building ? accessDisplayName(feature.properties) : null)
+            : feature.properties.name;
+          if (tip) shape.bindTooltip(tip, { direction: 'top', offset: [0, -6] });
         },
       }).addTo(groups.get(layer.key));
       return data.features.length;

@@ -24,8 +24,10 @@ function stationSummary(stops) {
 function entranceLabel(node) {
   const named = node.accessPoints.find(p => p.name);
   if (named) return node.entrances > 1 ? `${named.name} (+${node.entrances - 1})` : named.name;
-  const kind = node.accessPoints[0]?.kind;
+  const byBuilding = node.accessPoints.find(p => p.building);
+  const kind = (byBuilding ?? node.accessPoints[0])?.kind;
   const base = kind === 'elevator' ? 'Elevator' : kind === 'station' ? 'Station entrance' : 'Entrance';
+  if (byBuilding) return node.entrances > 1 ? `${base} — ${byBuilding.building} (+${node.entrances - 1})` : `${base} — ${byBuilding.building}`;
   return node.entrances > 1 ? `${base} (${node.entrances})` : base;
 }
 

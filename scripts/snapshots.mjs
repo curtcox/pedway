@@ -88,7 +88,7 @@ async function writeStore(dir, texts, files) {
  * folder, such as a staged site. `manifest` supplies the id and metadata; the files
  * are described anew from `texts`, so migrated texts get their own hashes.
  */
-export async function materialize(dir, manifest, texts, { schema = manifest.schema, layers = Object.keys(texts), migratedFrom } = {}) {
+export async function materialize(dir, manifest, texts, { schema = manifest.schema, layers = Object.keys(texts), migratedFrom, writeCurrent = true } = {}) {
   const files = await describeFiles(texts, layers);
   for (const [layer, file] of Object.entries(files)) {
     const prev = manifest.files?.[layer];
@@ -101,7 +101,7 @@ export async function materialize(dir, manifest, texts, { schema = manifest.sche
   const out = validateManifest({ ...manifest, schema, files, ...(migratedFrom !== undefined ? { migratedFrom } : {}) }, manifest.id);
   await fs.mkdir(path.join(dir, 'snapshots'), { recursive: true });
   await writeJson(path.join(dir, snapshotPath(out.id)), out);
-  await writeJson(path.join(dir, 'current.json'), makeCurrent(out.id));
+  if (writeCurrent) await writeJson(path.join(dir, 'current.json'), makeCurrent(out.id));
   return out;
 }
 

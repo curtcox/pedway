@@ -119,6 +119,68 @@ async function walkData(dir, prefix = '') {
   return found;
 }
 
+test('staging with --include-history serves older snapshots and index.json without adding them to offline-assets.js', async () => {
+  const out = path.relative(root, await fs.mkdtemp(path.join(root, '.stage-hist-')));
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'pedway-stage-hist-'));
+  try {
+    const { manifest, texts } = await readSnapshot(DATA_DIR, await currentId());
+    const older = await writeSnapshot(dataDir, texts, { id: '2099-05-01' });
+    const poi = JSON.parse(texts.poi);
+    poi.features.pop();
+    const newer = await writeSnapshot(dataDir, { ...texts, poi: JSON.stringify(poi) }, { id: '2099-06-01' });
+
+    const target = await stage(out, { dataDir, includeHistory: true });
+    const staged = await walkData(path.join(target, 'data'));
+    assert.ok(staged.includes('index.json'), 'data/index.json is served');
+    assert.ok(staged.includes('snapshots/2099-06-01.json'), 'current snapshot manifest is served');
+    assert.ok(staged.includes('snapshots/2099-05-01.json'), 'older snapshot manifest is served');
+    assert.ok(staged.includes(older.files.poi.path), 'older distinct blob is served');
+    assert.ok(staged.includes(newer.files.poi.path), 'current blob is served');
+
+    const index = JSON.parse(await fs.readFile(path.join(target, 'data/index.json'), 'utf8'));
+    assert.equal(index.format, 'pedway-data-index');
+    assert.equal(index.current, '2099-06-01');
+    assert.deepEqual(index.snapshots.map(s => s.id), ['2099-06-01', '2099-05-01']);
+
+    // Crucially, offline-assets.js precaches ONLY the primary snapshot, keeping offline size bounded.
+    const sandbox = {};
+    vm.runInNewContext(await fs.readFile(path.join(target, 'offline-assets.js'), 'utf8'), sandbox);
+    const { assets } = sandbox.OfflineAssets;
+    assert.ok(assets.includes('data/current.json'));
+    assert.ok(assets.includes('data/snapshots/2099-06-01.json'));
+    assert.ok(assets.includes(`data/${newer.files.poi.path}`));
+    assert.ok(!assets.includes('data/index.json'), 'index.json stays out of offline precache');
+    assert.ok(!assets.includes('data/snapshots/2099-05-01.json'), 'older manifest stays out of offline precache');
+    assert.ok(!assets.includes(`data/${older.files.poi.path}`), 'older-only blob stays out of offline precache');
+    // Shared blobs (like pedway) still remain precached for the primary snapshot.
+    assert.ok(assets.includes(`data/${manifest.files.pedway.path}`));
+  } finally {
+    await fs.rm(path.join(root, out), { recursive: true, force: true });
+    await fs.rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+test('parseDataParam, snapshotLink and validateSnapshotIndex handle ?data=<id> safely', async () => {
+  const { parseDataParam, snapshotLink, validateSnapshotIndex, fetchSnapshotIndex } = await import('../src/data-snapshot.js');
+  assert.deepEqual(parseDataParam(''), { id: null, error: null });
+  assert.deepEqual(parseDataParam('?example=meet'), { id: null, error: null });
+  assert.deepEqual(parseDataParam('?data=2026-11-24'), { id: '2026-11-24', error: null });
+  assert.deepEqual(parseDataParam('?data=2026-11-24-2'), { id: '2026-11-24-2', error: null });
+  assert.match(parseDataParam('?data=../etc/passwd').error, /not a valid data snapshot id/);
+  assert.equal(parseDataParam('?data=bad').id, null);
+
+  assert.equal(snapshotLink('https://curtcox.github.io/pedway/#v1.abc', '2026-11-24'), 'https://curtcox.github.io/pedway/?data=2026-11-24#v1.abc');
+  assert.equal(snapshotLink('https://curtcox.github.io/pedway/?data=2026-11-24#v1.abc', null), 'https://curtcox.github.io/pedway/#v1.abc');
+  assert.throws(() => snapshotLink('https://curtcox.github.io/pedway/', 'bad'), /not a valid data snapshot id/);
+
+  const valid = validateSnapshotIndex({ format: 'pedway-data-index', version: 1, current: '2026-12-09', snapshots: [{ id: '2026-12-09', osmBase: '2026-12-03T00:00:00Z' }] });
+  assert.equal(valid.current, '2026-12-09');
+  assert.throws(() => validateSnapshotIndex({ format: 'wrong', version: 1 }), /not a Pedway snapshot index/);
+  assert.equal(await fetchSnapshotIndex('https://example.test/data/', { fetch: async () => new Response('', { status: 404 }) }), null);
+  const fetched = await fetchSnapshotIndex('https://example.test/data/', { fetch: async () => new Response(JSON.stringify(valid), { status: 200 }) });
+  assert.deepEqual(fetched, valid);
+});
+
 test('staging refuses to write outside the repository', async () => {
   await assert.rejects(stage(os.tmpdir()), /subfolder/);
   await assert.rejects(stage('.'), /subfolder/);

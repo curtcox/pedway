@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchMediaFile, createMediaPublisher, MAX_SHOW_BYTES } from '../src/hashbin-media.js';
+import { fetchMediaFile, createMediaPublisher, MAX_SHOW_BYTES, RETENTION_MONTHS, normalizeRetention, formatRetention, describeExpiry } from '../src/hashbin-media.js';
 import { computeCID } from '../vendor/fragment-kit-v0.6.0/src/core/cid.js';
 import { encode64 } from '../vendor/fragment-kit-v0.6.0/src/core/bytes.js';
 
@@ -149,9 +149,69 @@ test('without a client ID, files up to 1 MiB and raw archives publish through DB
   assert.equal(publisher.dbaEnabled, true);
   assert.equal(publisher.canPublish(BYTES.length), true);
   assert.equal(publisher.canPublish(2 * 1024 * 1024), false);
-  assert.deepEqual(await publisher.publish(item, blob, {}), { cid: item.src.cid });
+  assert.deepEqual(await publisher.publish(item, blob, {}), { cid: item.src.cid, retentionMonths: 3 });
   assert.deepEqual(marked, [item.src.cid]);
   const raw = await publisher.publishRaw('{"archive":true}', { contentType: 'application/json' });
   assert.equal(raw.cid, await computeCID(new TextEncoder().encode('{"archive":true}')));
   assert.equal(published.length, 2);
+});
+
+test('retention choices, expiry descriptions, and HashBin renewal via DBA work cleanly', async () => {
+  assert.deepEqual(RETENTION_MONTHS, [1, 3, 12]);
+  assert.equal(normalizeRetention(1), 1);
+  assert.equal(normalizeRetention('12'), 12);
+  assert.equal(normalizeRetention(0), 3);
+  assert.equal(normalizeRetention('bad'), 3);
+  assert.equal(formatRetention(1), '1 month');
+  assert.equal(formatRetention(3), '3 months');
+  assert.equal(formatRetention(12), '12 months');
+
+  const now = Date.parse('2026-12-09T12:00:00Z');
+  assert.equal(describeExpiry(null, { now }), null);
+  assert.match(describeExpiry(null, { now, retentionMonths: 3 }).text, /3 months/);
+  const ok = describeExpiry('2027-06-09T12:00:00Z', { now });
+  assert.equal(ok.expired, false);
+  assert.equal(ok.expiringSoon, false);
+  assert.match(ok.text, /Kept on HashBin until/);
+  const soon = describeExpiry('2026-12-15T12:00:00Z', { now });
+  assert.equal(soon.expired, false);
+  assert.equal(soon.expiringSoon, true);
+  assert.match(soon.text, /Expires soon/);
+  const past = describeExpiry('2026-12-01T12:00:00Z', { now });
+  assert.equal(past.expired, true);
+  assert.equal(past.expiringSoon, true);
+  assert.match(past.text, /Expired on HashBin/);
+
+  const item = await photo();
+  const blob = new Blob([BYTES], { type: 'image/jpeg' });
+  const marked = [], calls = [];
+  const store = Promise.resolve({ markPublished: async (cid, meta) => { marked.push({ cid, meta }); } });
+  const services = {
+    available: true, connected: true,
+    hashbin: { limit: 1024 * 1024 },
+    async publishBlob(data, opts) {
+      const bytes = data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data;
+      const cid = await computeCID(bytes);
+      calls.push({ retentionMonths: opts.retentionMonths, contentType: opts.contentType });
+      return { cid, size: bytes.length, expiresAt: opts.retentionMonths === 12 ? '2027-12-09T00:00:00Z' : '2027-01-09T00:00:00Z', extended: calls.length > 1 };
+    },
+  };
+  const publisher = createMediaPublisher({ hashbin: { init: () => assert.fail('no popup') }, store, enabled: false, services });
+  const first = await publisher.publish(item, blob, {}, { retentionMonths: 1 });
+  assert.equal(first.cid, item.src.cid);
+  assert.equal(first.retentionMonths, 1);
+  assert.equal(first.expiresAt, '2027-01-09T00:00:00Z');
+  const renewed = await publisher.renew(item, blob, {}, { retentionMonths: 12 });
+  assert.equal(renewed.cid, item.src.cid);
+  assert.equal(renewed.retentionMonths, 12);
+  assert.equal(renewed.expiresAt, '2027-12-09T00:00:00Z');
+  assert.equal(renewed.extended, true);
+  assert.deepEqual(calls.map(c => c.retentionMonths), [1, 12]);
+  assert.deepEqual(marked, [
+    { cid: item.src.cid, meta: { retentionMonths: 1, expiresAt: '2027-01-09T00:00:00Z' } },
+    { cid: item.src.cid, meta: { retentionMonths: 12, expiresAt: '2027-12-09T00:00:00Z' } },
+  ]);
+  const raw = await publisher.publishRaw('{"map":true}', { retentionMonths: 12 });
+  assert.equal(raw.retentionMonths, 12);
+  assert.equal(raw.expiresAt, '2027-12-09T00:00:00Z');
 });

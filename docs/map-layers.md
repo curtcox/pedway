@@ -342,12 +342,11 @@ Remaining steps:
 
 ## Still open
 
-1. **How often to rebuild the base map.** The monthly refresh rebuilds only
-   `core,poi` and keeps the base files from the current snapshot: the monthly run
-   is already near its 60-minute limit on busy Overpass days, and the base adds
-   five large queries. Rebuild the base by running *Data refresh* by hand with
-   `groups` including `base`. Until then, `pedway: true` on buildings reflects the
-   Pedway as of the last base build.
-2. **Publish the self-contained copy as a second site?** It is a build option
-   for now.
-3. **Pedway schematic:** the steps above.
+1. **Base map refresh cadence:** decided to keep manual for now (run *Data
+   refresh* by hand with `groups` including `base`). Until then, `pedway: true`
+   on buildings reflects the Pedway as of the last base build.
+2. **Self-contained copy:** decided to keep as a local build option
+   (`npm run stage -- --self-contained`) for now rather than publishing a second
+   site.
+3. **Pedway schematic:** fixing the remaining Pedway gaps in OSM (listed by
+   `npm run data:audit`).

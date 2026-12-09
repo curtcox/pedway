@@ -31,13 +31,15 @@ import { onceCron, reminderContent, decodeReminder, REMINDERS } from './reminder
 import { unreadCounts, watchedChannels, totalUnread } from './unread.js';
 import { filterMedia, isFiltering, matches } from './media-filter.js';
 import { openMediaStore } from './media-store.js';
-import { createMediaPublisher, fetchMediaFile, autoLoadable } from './hashbin-media.js';
+import { createMediaPublisher, fetchMediaFile, autoLoadable, formatRetention } from './hashbin-media.js';
 import { newMediaId, fromChicagoWall, toChicagoWall, KIND_NAMES } from './media.js';
 import { createPinEditor } from './pin-editor.js';
 import { createShare } from './share.js';
 import { pinAt, pinLocation, mediaLocation, inChicago, LIMITS, LAYERS, OVERLAYS, LEVELS, BASES } from './doc.js';
 import { encodeGeohash } from './geo/geohash.js';
 import { createDataLayers, createPanes, POI_KINDS } from './layers.js';
+import { parseDataParam, fetchSnapshotIndex, snapshotLink } from './data-snapshot.js';
+import { accessDisplayName } from './access-enrichment.js';
 import { createDiagramView } from './diagram-view.js';
 import { routeLatLngs, formatDistance } from './routing.js';
 import { tileInsideBox } from './base-map.js';
@@ -156,11 +158,28 @@ const latlonFormat = () => getFormat() === 'dms' ? 'dms' : 'decimal';
 const corners = createCorners(() => data.features.get('intersections') ?? []);
 const overlays = createOverlays(L, map, { latlonFormat, extras: { grid: group => drawCornerLabels(L, map, group, () => data.features.get('intersections') ?? []) } });
 const readout = createReadout(L, map, { latlonFormat, corner: (lat, lon) => corners.describe(lat, lon) });
-// A data file that failed to load stays said: clearing the status (a map opening) shows it again.
-let dataProblem = '';
-const data = createDataLayers(L, map, { tiles, overlays, readout,
+// Optional ?data=<id> query parameter to view a historical data snapshot (docs/data-history.md).
+const dataParam = parseDataParam(location.search);
+const DATA_BASE_URL = new URL('../data/', import.meta.url);
+// A data file that failed to load (or a historical snapshot notice) stays said after navigation clears status.
+let dataProblem = dataParam.error ?? '';
+let dataNotice = '';
+let dataNoticeAction = null;
+function latestDataButton(id = 'data-use-latest') {
+  const button = element('button', 'Use latest data', { type: 'button', id });
+  button.onclick = () => { location.href = snapshotLink(location.href, null); };
+  return button;
+}
+if (dataParam.error) dataNoticeAction = () => latestDataButton();
+const data = createDataLayers(L, map, { tiles, overlays, readout, snapshotId: dataParam.id,
   onChange: ({ layers, level, gps: offer, overlays: on, base }) => setLayers(layers, level, offer, on, base),
-  onError: () => { dataProblem = 'Some map data could not be loaded. Pins still work.'; setStatus(dataProblem); },
+  onError: () => {
+    dataProblem = dataParam.id
+      ? `Data snapshot ${dataParam.id} could not be loaded. Pins still work.`
+      : 'Some map data could not be loaded. Pins still work.';
+    if (dataParam.id) dataNoticeAction = () => latestDataButton();
+    setStatus(dataProblem, ...(dataNoticeAction ? [' ', dataNoticeAction()] : []));
+  },
   // A self-contained copy contacts no other server, so it has nothing to load automatically.
   panelExtras: SELF_CONTAINED ? {} : { media: autoLoadControl() },
   // Channels need SubEtha, so a self-contained copy has none.
@@ -177,7 +196,7 @@ const store = new HashBinStore({ config, type });
 // Creating them contacts nothing; devicebasedauth.org loads only when the person connects.
 const services = SELF_CONTAINED ? null : await openServices({ config, type }).catch(() => null);
 const confirmHashbin = async (cost, info) => globalThis.confirm(
-  `Publishing to HashBin (${info?.retentionMonths ?? 3} months) costs $${cost.toFixed(4)}. Go ahead?`
+  `Publishing to HashBin (${formatRetention(info?.retentionMonths)}) costs $${cost.toFixed(4)}. Go ahead?`
 );
 // Publishing uses HashBin's window when a client ID is set (up to 5 MiB), or DBA HashBin (up to 1 MiB).
 const publisher = createMediaPublisher({ hashbin: store, store: mediaStore, enabled: Boolean(config.hashbinClientId) && !SELF_CONTAINED, services, confirm: confirmHashbin });
@@ -197,9 +216,13 @@ const mediaFiles = {
   localFile: async cid => (await mediaStore)?.file(cid) ?? null,
   fetchFile: SELF_CONTAINED ? null : fetchKeptFile, autoLoad: item => autoLoadable(item) ? getAutoLoad() : 'never',
   asked: { answer: null },   // Ask each time's answer, for as long as this page is open
-  publisher, onPublish: (item, blob) => publisher.publish(item, blob, snapshot()),
+  publisher, onPublish: (item, blob, options) => publisher.publish(item, blob, snapshot(), options),
 };
-const mediaPlaceName = async id => (await data.feature(id).catch(() => null))?.properties?.name ?? null;
+const mediaPlaceName = async id => {
+  const feature = await data.feature(id).catch(() => null);
+  if (!feature?.properties) return null;
+  return feature.properties.name ?? (feature.properties.building ? accessDisplayName(feature.properties) : null);
+};
 const canFollowHandle = handle => !SELF_CONTAINED && handle !== getHandle() && !getFollows().includes(handle);
 function followHandle(handle) {
   if (SELF_CONTAINED || !HANDLE.test(handle) || getFollows().includes(handle)) return;
@@ -521,11 +544,11 @@ services?.push?.onOpen(async ({ name, id }) => {
 });
 
 /** Publishes a map document to HashBin (DBA up to 1 MiB, or popup window with client ID). */
-async function publishMapToHashbin(doc = snapshot()) {
+async function publishMapToHashbin(doc = snapshot(), options = {}) {
   const serialized = urlState.documents.serialize(doc);
-  const result = await publisher.publishRaw(serialized, { kind: 'map', contentType: 'application/json', fileName: 'pedway-map.json', snapshot: doc });
+  const result = await publisher.publishRaw(serialized, { kind: 'map', contentType: 'application/json', fileName: 'pedway-map.json', snapshot: doc, ...options });
   if (result.redirected) return { redirected: true };
-  return { cid: result.cid, href: new URL('#' + result.cid, urlState.build(doc).href).href };
+  return { ...result, href: new URL('#' + result.cid, urlState.build(doc).href).href };
 }
 // Where a map, pin or media item can be posted: its own channel and area, then the channels followed.
 const sharePost = SELF_CONTAINED ? null : createSharePost({
@@ -588,7 +611,11 @@ function searchPlaces() {
     ...current.map.pins.filter(pin => pin.label).map(pin => { const [lat, lon] = pinLocation(pin); return { name: pin.label, detail: 'Pin on this map', lat, lon }; }),
     ...named('cta', p => `CTA ${p.lines?.join(', ') ?? ''}`.trim()),
     ...named('metra', p => `Metra ${p.lines?.join(', ') ?? ''}`.trim()),
-    ...named('access', p => ({ elevator: 'Pedway elevator', station: 'Station entrance' }[p.kind] ?? 'Pedway entrance')),
+    ...(data.features.get('access') ?? []).filter(f => f.properties.name || f.properties.building).map(f => ({
+      name: accessDisplayName(f.properties),
+      detail: { elevator: 'Pedway elevator', station: 'Station entrance' }[f.properties.kind] ?? 'Pedway entrance',
+      lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
+    })),
     ...named('poi', p => `${POI_KINDS[p.kind] ?? p.kind}${p.pedway ? ', on the Pedway' : ''}`),
   ];
 }
@@ -711,7 +738,19 @@ function snapshot() {
   return type.normalize({ src: title.value, map: { ...current.map,
     view: { c: [clamp(center.lat, south, north), clamp(center.lng, west, east)], z: clamp(Math.round(map.getZoom()), MIN_ZOOM, MAX_ZOOM) } } });
 }
-function setStatus(message, ...extra) { message ||= dataProblem; status.replaceChildren(message, ...extra); status.hidden = !message; }
+function setStatus(message, ...extra) {
+  if (!message) {
+    const fallback = dataProblem || dataNotice;
+    if (fallback && dataNoticeAction) {
+      status.replaceChildren(fallback, ' ', dataNoticeAction());
+      status.hidden = false;
+      return;
+    }
+    message = fallback;
+  }
+  status.replaceChildren(message, ...extra);
+  status.hidden = !message;
+}
 
 // Pins: every change replaces the list, redraws, and writes the URL.
 const findPin = id => current.map.pins.find(pin => pin.id === id);
@@ -912,7 +951,8 @@ async function navigate(href = location.href) {
 }
 
 const share = createShare({ urlState, getSnapshot: snapshot, onQr: href => qr.open(href),
-  onSaveHashbin: SELF_CONTAINED || !publisher.enabled ? null : doc => publishMapToHashbin(doc),
+  onSaveHashbin: SELF_CONTAINED || !publisher.enabled ? null : (doc, options) => publishMapToHashbin(doc, options),
+  showRetention: !publisher.popupEnabled,
   onPost: SELF_CONTAINED ? null : href => void sharePost.open({ share: { kind: 'map', id: newMediaId(), title: current.src, link: new URL(href).hash }, context: {} }) });
 const qr = createQrDialog({ config, urlState,
   onLoad: outcome => outcome.kind === 'cid' ? navigate(new URL('#' + outcome.cid, location.href).href) : navigate(outcome.href) });
@@ -976,8 +1016,17 @@ menuButton('Export…', 'export-open', () => files.openExport());
 
 const offline = startOffline({ shell, setStatus, menuButton });
 const about = createAbout({ publishing: publisher.enabled });
-void data.loaded.then(() => {
-  about.setData(data.snapshot);
+void Promise.all([data.loaded, fetchSnapshotIndex(DATA_BASE_URL)]).then(([, snapshots]) => {
+  about.setData(data.snapshot, {
+    requestedId: dataParam.id,
+    snapshots,
+    onSelectSnapshot: id => { location.href = snapshotLink(location.href, id); },
+  });
+  if (dataParam.id && data.snapshot && (!snapshots || dataParam.id !== snapshots.current)) {
+    dataNotice = `Viewing historical data snapshot ${data.snapshot.id}.`;
+    dataNoticeAction = () => latestDataButton();
+    if (!dataProblem && status.hidden) setStatus('');
+  }
   // Corner labels and the nearest corner need the intersections data.
   overlays.redraw('grid'); readout.update();
 });

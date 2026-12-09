@@ -21,7 +21,7 @@ export const DATA_LAYERS = Object.freeze([
     properties: { kind: { required: true, values: ['corridor', 'steps'] }, level: { required: true, values: ['below', 'street', 'above'] },
       name: text, hours: text, wheelchair: yesNo, osm: { required: true, ...text } } },
   { key: 'access', file: 'access.geojson', geometry: 'Point', minFeatures: 20, title: 'Entrances and lifts',
-    properties: { kind: { required: true, values: ['entrance', 'elevator', 'station'] }, name: text, level: text, hours: text,
+    properties: { kind: { required: true, values: ['entrance', 'elevator', 'station'] }, name: text, building: text, level: text, hours: text,
       wheelchair: yesNo, elevator: { values: ['yes'] }, osm: { required: true, ...text } } },
   { key: 'cta', file: 'cta.geojson', geometry: 'Point', minFeatures: 100, title: 'CTA ‘L’ stations',
     properties: { name: { required: true, ...text }, lines: { type: 'list' }, wheelchair: yesNo, pedway: { type: 'boolean' }, osm: { required: true, ...text } } },

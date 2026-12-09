@@ -205,12 +205,21 @@ test('the examples page has no WCAG A/AA problems', async ({ page }) => {
 });
 
 test('the about dialog explains data, privacy and keyboard use', async ({ page }) => {
+  await page.route('**/data/index.json', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({
+      format: 'pedway-data-index', version: 1, current: '2026-12-09',
+      snapshots: [{ id: '2026-12-09' }, { id: '2026-11-24' }],
+    }),
+  }));
   await open(page);
+  await page.evaluate(() => pedway.data.loaded);
   await menu(page, 'about-open');
   const dialog = page.locator('#about-dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('OpenStreetMap');
   await expect(dialog).toContainText('Keyboard');
+  await expect(page.locator('#about-snapshot-select')).toBeVisible();
   for (const link of await dialog.locator('a').all()) await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   await audit(page, '#about-dialog');
   await page.keyboard.press('Escape');

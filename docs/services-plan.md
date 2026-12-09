@@ -375,10 +375,14 @@ Each step updates PLAN.md, media-and-chat.md and README as it lands.
 
 1. ~~Can map sharing use HashBin through DBA (0.6.0, uploads up to 1 MiB) instead
    of waiting for Pedway's HashBin client ID (PLAN §8.1)?~~ **Yes, built:**
-   Share offers **Save short link (HashBin)** via DBA up to 1 MiB, and posting a
-   long map (>4,096 B) to a channel saves it to HashBin first automatically.
-2. Custom domain or `curtcox.github.io` (PLAN §8.2): the shared-origin warning
-   on DBA consent is one more reason to decide.
-3. Default monthly caps: $1 each for SubEtha and cronly, as channels use now?
-4. Should **Shared with you** count toward the map's unread badges, or only the
-   channel list?
+   Share offers **Save short link (HashBin)** via DBA up to 1 MiB (with a 1-,
+   3- or 12-month retention picker), and posting a long map (>4,096 B) to a
+   channel saves it to HashBin first automatically.
+2. ~~Custom domain or `curtcox.github.io` (PLAN §8.2)?~~ **Decided:** stay on
+   `curtcox.github.io/pedway` for now.
+3. ~~Default monthly caps: $1 each for SubEtha and cronly, as channels use now?~~
+   **Decided:** keep current defaults ($1/month per service, $0.25/day and
+   $2/month overall).
+4. ~~Should **Shared with you** count toward the map's unread badges, or only the
+   channel list?~~ **Decided:** keep current behavior (counted in the toolbar
+   and channel list, not as a map badge).

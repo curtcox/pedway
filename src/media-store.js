@@ -40,15 +40,32 @@ export async function openMediaStore({ indexedDB = globalThis.indexedDB } = {}) 
       const record = await run('readonly', store => store.get(cid)).catch(() => null);
       return record ? new Blob([record.bytes], { type: record.type }) : null;
     },
-    /** { blob, published } for a file this browser holds, else null. */
+    /** { blob, published, publishedAt, retentionMonths, expiresAt } for a file this browser holds, else null. */
     async file(cid) {
       const record = await run('readonly', store => store.get(cid)).catch(() => null);
-      return record ? { blob: new Blob([record.bytes], { type: record.type }), published: Boolean(record.published) } : null;
+      if (!record) return null;
+      return {
+        blob: new Blob([record.bytes], { type: record.type }),
+        published: Boolean(record.published),
+        publishedAt: record.published || null,
+        retentionMonths: record.retentionMonths ?? null,
+        expiresAt: record.expiresAt ?? null,
+      };
     },
-    /** Notes that HashBin has the file. A file this browser does not hold is left alone. */
-    async markPublished(cid) {
+    /** Notes that HashBin has the file, updating retention and expiry on publish or renewal. */
+    async markPublished(cid, meta = null) {
       const record = await run('readonly', store => store.get(cid));
-      if (record && !record.published) await run('readwrite', store => store.put({ ...record, published: Date.now() }));
+      if (!record) return;
+      const retentionMonths = meta?.retentionMonths ?? record.retentionMonths ?? null;
+      const expiresAt = meta?.expiresAt ?? record.expiresAt ?? null;
+      if (!record.published || meta) {
+        await run('readwrite', store => store.put({
+          ...record,
+          published: Date.now(),
+          ...(retentionMonths != null ? { retentionMonths } : {}),
+          ...(expiresAt != null ? { expiresAt } : {}),
+        }));
+      }
     },
     async has(cid) { return (await run('readonly', store => store.count(cid)).catch(() => 0)) > 0; },
     async remove(cid) { await run('readwrite', store => store.delete(cid)); },

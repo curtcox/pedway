@@ -613,7 +613,10 @@ All four services are ours; these make the plan simpler or possible:
 
 ## Still open
 
-1. HashBin client ID (shared with PLAN §8.1), for files and maps over 1 MiB
-   (up to 5 MiB) via HashBin's own publish window.
-2. Whether to offer a per-upload retention picker (1, 3 or 12 months) and
-   renewal UI for media on HashBin (default retention is 3 months).
+1. HashBin client ID (shared with PLAN §8.1), left empty for now; when set,
+   files and maps over 1 MiB (up to 5 MiB) use HashBin's own publish window.
+2. ~~Whether to offer a per-upload retention picker (1, 3 or 12 months) and
+   renewal UI for media on HashBin.~~ **Built:** media popups, the media viewer
+   and Share offer a 1-, 3- or 12-month retention picker (default 3 months),
+   record expiry dates in `pedway-media`, warn when expiring within 14 days or
+   expired, and offer **Renew on HashBin**.

@@ -11,6 +11,7 @@ import { isCID, ALIAS_NAME } from './kit.js';
 
 export const CURRENT_FORMAT = 'pedway-data-current';
 export const SNAPSHOT_FORMAT = 'pedway-data-snapshot';
+export const SNAPSHOT_INDEX_FORMAT = 'pedway-data-index';
 export const SNAPSHOT_ID = /^\d{4}-\d{2}-\d{2}(-\d{1,3})?$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 // Optional layers (the self-hosted base map) may be missing from older snapshots.
@@ -25,6 +26,50 @@ export const snapshotPath = id => `snapshots/${id}.json`;
 export async function sha256Hex(bytes) {
   const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** Reads ?data=<id> from a query string. Rejects malformed ids without touching the network. */
+export function parseDataParam(search = '') {
+  const raw = new URLSearchParams(search).get('data');
+  if (raw === null || raw === '') return { id: null, error: null };
+  if (!SNAPSHOT_ID.test(raw)) return { id: null, error: `“${raw}” is not a valid data snapshot id (YYYY-MM-DD).` };
+  return { id: raw, error: null };
+}
+
+/** Builds a link to the same map viewing snapshot `id`, or the latest snapshot when `id` is null/empty. */
+export function snapshotLink(href, id = null) {
+  const url = new URL(href);
+  if (id) {
+    if (!SNAPSHOT_ID.test(id)) fail(`“${id}” is not a valid data snapshot id (YYYY-MM-DD).`);
+    url.searchParams.set('data', id);
+  } else {
+    url.searchParams.delete('data');
+  }
+  return url.href;
+}
+
+/** Validates data/index.json, the optional list of snapshots served for ?data=<id>. */
+export function validateSnapshotIndex(value) {
+  if (!plain(value) || value.format !== SNAPSHOT_INDEX_FORMAT || value.version !== 1) fail('data/index.json is not a Pedway snapshot index.');
+  if (typeof value.current !== 'string' || !SNAPSHOT_ID.test(value.current)) fail('data/index.json names no valid current snapshot.');
+  if (!Array.isArray(value.snapshots)) fail('data/index.json needs a snapshots list.');
+  const snapshots = value.snapshots.map(entry => {
+    if (!plain(entry) || typeof entry.id !== 'string' || !SNAPSHOT_ID.test(entry.id)) fail('data/index.json has an invalid snapshot entry.');
+    for (const key of ['built', 'osmBase']) {
+      if (entry[key] !== undefined && typeof entry[key] !== 'string') fail(`data/index.json ${entry.id}: ${key} must be text.`);
+    }
+    return { id: entry.id, ...(entry.built ? { built: entry.built } : {}), ...(entry.osmBase ? { osmBase: entry.osmBase } : {}) };
+  });
+  return { format: SNAPSHOT_INDEX_FORMAT, version: 1, current: value.current, snapshots };
+}
+
+/** Fetches data/index.json if the deployment serves historical snapshots; returns null when absent. */
+export async function fetchSnapshotIndex(baseUrl, { fetch = globalThis.fetch } = {}) {
+  try {
+    const response = await fetch(new URL('index.json', baseUrl), { cache: 'no-cache' });
+    if (!response.ok) return null;
+    return validateSnapshotIndex(await response.json());
+  } catch { return null; }
 }
 
 /** Checks data/current.json and returns the snapshot id it names. */

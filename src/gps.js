@@ -3,6 +3,7 @@
 // drop a pin there or jump to the nearest Pedway entrance.
 import { element } from './kit.js';
 import { inChicago } from './doc.js';
+import { accessDisplayName } from './access-enrichment.js';
 
 const metres = (a, b) => Math.hypot((a[0] - b[0]) * 111000, (a[1] - b[1]) * 82800);
 // Underground, phones often report a stale or street-level fix far from the truth.
@@ -48,7 +49,7 @@ export function createGps(L, map, { setStatus, onDropPin, accessPoints, geolocat
     const [lon, lat] = found.feature.geometry.coordinates;
     follow = false;
     map.setView([lat, lon], Math.max(map.getZoom(), 18), map.options.zoomAnimation ? {} : { animate: false });
-    const name = found.feature.properties.name ?? ({ elevator: 'Elevator', station: 'Station entrance' }[found.feature.properties.kind] ?? 'Entrance');
+    const name = accessDisplayName(found.feature.properties);
     setStatus(`${name}, about ${Math.round(found.distance)} m away. `, dropButton, stopButton);
   };
 

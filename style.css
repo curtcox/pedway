@@ -408,3 +408,22 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 @media (max-width: 767px) {
   .diagram-panel { position: absolute; z-index: 1100; left: 0; right: 0; bottom: 0; max-height: 75%; border-left: 0; border-top: 1px solid var(--fk-border, #ccc); border-radius: 12px 12px 0 0; box-shadow: 0 -4px 16px rgb(0 0 0 / .25); }
 }
+
+/* HashBin retention picker and renewal UI (src/media-view.js, src/share.js). */
+.media-retention-label, .share-retention-label, .about-history-label { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .85rem; margin-top: 4px; }
+.media-retention-label select, .share-retention-label select, .about-history-label select { font: inherit; min-height: 32px; }
+.media-retention-info { margin: 4px 0 0; font-size: .85rem; color: var(--fk-muted, #555); }
+.media-retention-info[hidden] { display: none; }
+.media-retention-warn { color: #9a3412; font-weight: 600; }
+.media-renew { margin-top: 6px; border: 1px solid var(--fk-border, #ccc); border-radius: 6px; padding: 4px 8px; }
+.media-renew > summary { cursor: pointer; font-size: .85rem; font-weight: 600; min-height: 28px; display: flex; align-items: center; }
+.media-renew-body { display: grid; gap: 6px; margin-top: 6px; }
+.media-renew-button { justify-self: start; min-height: 32px; }
+.media-renew-status:empty { display: none; }
+.media-renew-status { margin: 0; font-size: .85rem; color: var(--fk-muted, #555); }
+.share-retention-label[hidden] { display: none; }
+
+/* Historical data snapshot switcher in About (src/about.js). */
+.about-history { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
+.about-history[hidden] { display: none; }
+.about-history button { min-height: 32px; padding: 4px 10px; font: inherit; font-size: .85rem; cursor: pointer; }

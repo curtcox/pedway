@@ -4,6 +4,7 @@
 // by the viewer's setting and is checked against its CID, and other links open in a tab.
 import { element } from './kit.js';
 import { KIND_NAMES, mediaUrl, mediaHost, mediaDetails, linkCard, cardLabel } from './media.js';
+import { RETENTION_MONTHS, DEFAULT_RETENTION_MONTHS, formatRetention, describeExpiry } from './hashbin-media.js';
 import { AUTOLOAD, getAutoLoad, setAutoLoad } from './viewer-settings.js';
 
 // Fixed icons, one per kind. Only these constant strings become markup.
@@ -24,6 +25,60 @@ function mediaElement(item, url, relayout) {
   return media;
 }
 
+function retentionSelect(selected = DEFAULT_RETENTION_MONTHS) {
+  const select = element('select', null, { className: 'media-retention' });
+  for (const months of RETENTION_MONTHS) select.append(element('option', formatRetention(months), { value: String(months) }));
+  select.value = String(RETENTION_MONTHS.includes(selected) ? selected : DEFAULT_RETENTION_MONTHS);
+  const label = element('label', null, { className: 'media-retention-label' });
+  label.append(element('span', 'Keep on HashBin for'), select);
+  return { label, select };
+}
+
+function updateExpiryLine(el, info) {
+  const described = describeExpiry(info?.expiresAt, { retentionMonths: info?.retentionMonths });
+  el.textContent = described?.text ?? '';
+  el.hidden = !described;
+  el.classList.toggle('media-retention-warn', Boolean(described?.expiringSoon));
+  return described;
+}
+
+function renewControls(item, blob, { file, publisher, onPublish, onRenewed, relayout }) {
+  const details = element('details', null, { className: 'media-renew' });
+  const expiry = describeExpiry(file?.expiresAt, { retentionMonths: file?.retentionMonths });
+  if (expiry?.expiringSoon) details.open = true;
+  details.append(element('summary', 'Renew on HashBin'));
+  const inner = element('div', null, { className: 'media-renew-body' });
+  const picker = publisher.popupEnabled === false ? retentionSelect(file?.retentionMonths) : null;
+  const button = element('button', 'Renew on HashBin', { type: 'button', className: 'media-renew-button' });
+  const status = element('p', '', { className: 'media-renew-status', role: 'status' });
+  const hint = publisher.popupEnabled === false
+    ? 'Extends how long HashBin keeps this file and asks before paying from your HashBin balance.'
+    : 'Opens HashBin to extend how long it keeps this file, paid from your own HashBin balance.';
+  if (picker) inner.append(picker.label);
+  inner.append(button, element('p', hint, { className: 'media-hint' }), status);
+  details.append(inner);
+  details.addEventListener('toggle', relayout);
+  if (!publisher.ready) {
+    button.disabled = true;
+    publisher.prepare().then(() => { button.disabled = false; }, error => { status.textContent = error.message; });
+  }
+  button.onclick = () => {
+    button.disabled = true;
+    status.textContent = 'Waiting for HashBin…';
+    const options = picker ? { retentionMonths: Number(picker.select.value) } : undefined;
+    onPublish(item, blob, options).then(result => {
+      button.disabled = false;
+      if (result?.redirected) return;
+      onRenewed(result);
+      status.textContent = result?.retentionMonths
+        ? `Renewed on HashBin for ${formatRetention(result.retentionMonths)}.`
+        : 'Renewed on HashBin.';
+      relayout();
+    }, error => { status.textContent = error.message; button.disabled = false; });
+  };
+  return details;
+}
+
 // A file this browser holds (it was added here) is shown from its own copy. Until it is
 // published only this browser has it, and its author can publish it from here.
 function localPreview(item, slot, card, { localFile, publisher, onPublish }, { urls, relayout }, otherwise) {
@@ -35,16 +90,32 @@ function localPreview(item, slot, card, { localFile, publisher, onPublish }, { u
     const box = element('div', null, { className: 'media-local' });
     const note = element('p', file.published ? 'Published to HashBin. This browser keeps its own copy too.'
       : 'Kept only in this browser. People you share this map with cannot open it until it is published to HashBin.', { className: 'media-details' });
-    box.append(mediaElement(item, url, relayout), note);
+    const retentionInfo = element('p', '', { className: 'media-retention-info', hidden: '' });
+    if (file.published) updateExpiryLine(retentionInfo, file);
+    box.append(mediaElement(item, url, relayout), note, retentionInfo);
     slot.append(box);
     relayout();
     const open = card;
-    if (file.published || !open) return;
-    open.hidden = true;
     const canPublish = publisher?.canPublish ? publisher.canPublish(file.blob.size) : Boolean(publisher?.enabled);
-    if (canPublish) box.append(publishControls(item, file.blob, { publisher, onPublish, done: () => {
+    const attachRenew = info => {
+      if (!canPublish || !onPublish) return;
+      box.append(renewControls(item, file.blob, {
+        file: info, publisher, onPublish, relayout,
+        onRenewed: result => { updateExpiryLine(retentionInfo, result); },
+      }));
+    };
+    if (file.published) {
+      attachRenew(file);
+      relayout();
+      return;
+    }
+    if (!open) return;
+    open.hidden = true;
+    if (canPublish) box.append(publishControls(item, file.blob, { publisher, onPublish, done: result => {
       note.textContent = 'Published to HashBin. Anyone with this map can now open it.';
+      updateExpiryLine(retentionInfo, result);
       open.hidden = false;
+      attachRenew(result);
       relayout();
     } }));
     else if (publisher?.enabled) {
@@ -56,11 +127,13 @@ function localPreview(item, slot, card, { localFile, publisher, onPublish }, { u
 
 function publishControls(item, blob, { publisher, onPublish, done }) {
   const box = element('div', null, { className: 'media-publish' });
+  const picker = publisher.popupEnabled === false ? retentionSelect() : null;
   const button = element('button', 'Publish to HashBin', { type: 'button', className: 'media-publish-button' });
   const status = element('p', '', { className: 'media-publish-status', role: 'status' });
   const hint = publisher.popupEnabled === false
     ? 'Uploads through devicebasedauth.org (up to 1 MB) and asks before paying from your HashBin balance.'
     : 'HashBin shows the file, how long it keeps it and its price, and you approve it there. It is paid from your own HashBin balance.';
+  if (picker) box.append(picker.label);
   box.append(button, element('p', hint, { className: 'media-hint' }), status);
   // HashBin's window must open in the click itself, so its code is loaded beforehand.
   if (!publisher.ready) {
@@ -70,10 +143,11 @@ function publishControls(item, blob, { publisher, onPublish, done }) {
   button.onclick = () => {
     button.disabled = true;
     status.textContent = 'Waiting for HashBin…';
-    onPublish(item, blob).then(result => {
+    const options = picker ? { retentionMonths: Number(picker.select.value) } : undefined;
+    onPublish(item, blob, options).then(result => {
       if (result?.redirected) return;
       box.remove();
-      done();
+      done(result);
     }, error => { status.textContent = error.message; button.disabled = false; });
   };
   return box;

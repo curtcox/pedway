@@ -22,6 +22,7 @@ import { DATA_DIR, currentId, readManifest, readSnapshot, writeSnapshot, describ
 import { unpackRawArchive } from './pack-release.mjs';
 import { BASE_QUERIES, buildBase } from './base-map.mjs';
 import { buildSchematic } from '../src/schematic.js';
+import { enrichAccessFeatures } from '../src/access-enrichment.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const ATTRIBUTION = '© OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright)';
@@ -297,8 +298,8 @@ function builderCommit() {
 }
 
 const GROUPS = ['core', 'poi', 'base'];
-const ALL_GROUPS = [...GROUPS, 'graph'];
-const GROUP_QUERIES = { core: ['pedway', 'cta', 'metra'], poi: ['poi'], base: Object.keys(BASE_QUERIES), graph: [] };
+const ALL_GROUPS = [...GROUPS, 'access', 'graph'];
+const GROUP_QUERIES = { core: ['pedway', 'cta', 'metra'], poi: ['poi'], base: Object.keys(BASE_QUERIES), access: [], graph: [] };
 
 function parseGroups(spec) {
   const groups = spec ? spec.split(',').filter(Boolean) : GROUPS;
@@ -356,8 +357,13 @@ export function buildFromRaw(rawTexts, { groups = groupsInRaw(Object.keys(rawTex
     const baseRaw = Object.fromEntries(Object.keys(BASE_QUERIES).map(name => [name, parsed[name]]));
     Object.assign(built, buildBase(baseRaw, vertices.map(([lat, lon]) => [lon, lat])));
   }
+  const buildingsData = built.buildings ?? (keptTexts.buildings ? JSON.parse(keptTexts.buildings) : null);
+  if (buildingsData && (groups.includes('core') || groups.includes('base') || groups.includes('access'))) {
+    const accessData = built.access ?? (keptTexts.access ? JSON.parse(keptTexts.access) : null);
+    if (accessData) built.access = { ...accessData, features: enrichAccessFeatures(accessData.features, buildingsData.features) };
+  }
   const texts = { ...keptTexts, ...Object.fromEntries(Object.entries(built).map(([key, data]) => [key, geojsonText(data)])) };
-  if ((groups.includes('core') || groups.includes('base') || groups.includes('graph')) && texts.pedway && texts.access && texts.cta && texts.metra) {
+  if ((groups.includes('core') || groups.includes('base') || groups.includes('access') || groups.includes('graph')) && texts.pedway && texts.access && texts.cta && texts.metra) {
     texts.graph = buildGraphText(texts);
   }
   return { built, texts, groups, osmBase: oldestOsmBase(parsed) };

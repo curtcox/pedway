@@ -177,3 +177,52 @@ test('the About dialog names the data snapshot', async ({ page }) => {
   await page.locator('#fk-more-drawer #about-open').click();
   await expect(page.locator('#about-data')).toContainText(`data snapshot ${id}`);
 });
+
+test('?data=<id> loads a historical snapshot and About offers switching when index.json is served', async ({ page }) => {
+  await page.route('**/data/index.json', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({
+      format: 'pedway-data-index', version: 1, current: '2026-12-09',
+      snapshots: [
+        { id: '2026-12-09', osmBase: '2026-12-03T18:00:00Z' },
+        { id: '2026-11-24', osmBase: '2026-11-24T00:00:00Z' },
+      ],
+    }),
+  }));
+  await open(page, './?data=2026-11-24');
+  await loaded(page);
+  expect(await page.evaluate(() => pedway.data.snapshot.id)).toBe('2026-11-24');
+  await expect(page.locator('#app-status')).toContainText('Viewing historical data snapshot 2026-11-24');
+  await expect(page.locator('#data-use-latest')).toBeVisible();
+  await page.locator('.fk-more').click();
+  await page.locator('#fk-more-drawer #about-open').click();
+  await expect(page.locator('#about-data')).toContainText('historical data snapshot 2026-11-24');
+  await expect(page.locator('#about-snapshot-select')).toHaveValue('2026-11-24');
+  await expect(page.locator('#about-snapshot-latest')).toBeVisible();
+
+  // Invalid ?data= parameter shows a clear error and still loads the current snapshot.
+  await open(page, './?data=not-a-snapshot');
+  await loaded(page);
+  await expect(page.locator('#app-status')).toContainText('not a valid data snapshot id');
+  expect(await page.evaluate(() => pedway.data.snapshot.id)).not.toBe('not-a-snapshot');
+});
+
+test('enriched access points show their building name in popups and search', async ({ page }) => {
+  await open(page);
+  await loaded(page);
+  const found = await page.evaluate(() => {
+    let picked = null;
+    pedway.data.groups.get('access').eachLayer(geo => geo.eachLayer(shape => {
+      if (!picked && !shape.feature.properties.name && shape.feature.properties.building) {
+        picked = { kind: shape.feature.properties.kind, building: shape.feature.properties.building };
+        shape.openPopup();
+      }
+    }));
+    return picked;
+  });
+  test.skip(!found, 'this data snapshot has no building-enriched access points (an older one, in the compat job)');
+  await expect(page.locator('.leaflet-popup .data-popup h3').last()).toContainText(found.building);
+  await page.keyboard.press('Escape');
+  await page.locator('#search-input').fill(found.building);
+  await expect(page.locator('.search-option').first()).toContainText(found.building);
+});

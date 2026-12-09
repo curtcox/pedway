@@ -48,6 +48,39 @@ const message = error => MESSAGES[error?.message] ?? error?.message ?? 'HashBin 
 
 /** The largest file HashBin through devicebasedauth.org accepts (Fragment Kit 0.6.0). */
 export const DBA_UPLOAD_BYTES = 1024 * 1024;
+/** Retention choices offered for HashBin uploads and renewals, in months. */
+export const RETENTION_MONTHS = Object.freeze([1, 3, 12]);
+export const DEFAULT_RETENTION_MONTHS = 3;
+const EXPIRING_SOON_MS = 14 * 86400e3;
+
+/** Validates a retention duration in months, defaulting to DEFAULT_RETENTION_MONTHS. */
+export function normalizeRetention(months) {
+  const n = Number(months);
+  return Number.isSafeInteger(n) && n >= 1 && n <= 120 ? n : DEFAULT_RETENTION_MONTHS;
+}
+
+/** Human-readable retention label: "1 month", "3 months", "12 months". */
+export function formatRetention(months) {
+  const n = normalizeRetention(months);
+  return `${n} month${n === 1 ? '' : 's'}`;
+}
+
+/**
+ * Describes a HashBin expiry timestamp (ISO string) relative to `now`.
+ * Returns null when no valid timestamp is available.
+ */
+export function describeExpiry(expiresAt, { now = Date.now(), retentionMonths = null } = {}) {
+  const ms = typeof expiresAt === 'string' ? Date.parse(expiresAt) : NaN;
+  if (!Number.isFinite(ms)) {
+    if (!retentionMonths) return null;
+    return { text: `Kept on HashBin for ${formatRetention(retentionMonths)}.`, expired: false, expiringSoon: false };
+  }
+  const date = new Date(ms).toLocaleDateString('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: 'short', day: 'numeric' });
+  const remaining = ms - now;
+  if (remaining <= 0) return { text: `Expired on HashBin (${date}). Renew to keep it available.`, expired: true, expiringSoon: true };
+  if (remaining <= EXPIRING_SOON_MS) return { text: `Expires soon on HashBin (${date}).`, expired: false, expiringSoon: true };
+  return { text: `Kept on HashBin until ${date}.`, expired: false, expiringSoon: false };
+}
 
 /**
  * Publishes media files (and archives) to HashBin: through the kit's HashBinStore window
@@ -56,7 +89,7 @@ export const DBA_UPLOAD_BYTES = 1024 * 1024;
  */
 export function createMediaPublisher({ hashbin, store, enabled = false, services = null, confirm = null }) {
   let client = null, preparing = null;
-  const markPublished = async cid => { await (await store)?.markPublished(cid); };
+  const markPublished = async (cid, meta) => { await (await store)?.markPublished(cid, meta); };
   const hasPopup = () => Boolean(enabled);
   const hasDba = () => Boolean(services?.available && services?.hashbin);
   const dbaLimit = () => services?.hashbin?.limit ?? DBA_UPLOAD_BYTES;
@@ -84,18 +117,20 @@ export function createMediaPublisher({ hashbin, store, enabled = false, services
     /**
      * Not async: HashBin's popup window must open during the click when popupEnabled.
      * Falls back to DBA (up to 1 MiB) when no client ID is configured.
-     * Resolves { cid } once published, or { redirected } as the page leaves.
+     * Uploading a CID HashBin already holds extends (renews) its retention.
+     * Resolves { cid, retentionMonths?, expiresAt?, extended? } once published, or { redirected } as the page leaves.
      */
-    publish(item, blob, snapshot, { confirm: ask = confirm } = {}) {
+    publish(item, blob, snapshot, { confirm: ask = confirm, retentionMonths = DEFAULT_RETENTION_MONTHS } = {}) {
       const { cid, type, ext } = item.src;
+      const months = normalizeRetention(retentionMonths);
       if (blob.size !== cidLength(cid)) return Promise.reject(new Error('This browser’s copy is not the file this map names.'));
       if (hasPopup()) {
         if (!client) return Promise.reject(new Error('HashBin is still loading. Try again.'));
         return client.publish(blob, { contentType: type, fileName: `${item.id}.${ext}`, clientState: { kind: 'media', cid, snapshot } }).then(async result => {
           if (result.redirected) return { redirected: true };
           if (result.cid !== cid) throw new Error('Published CID does not match content.');
-          await markPublished(cid);
-          return { cid };
+          await markPublished(cid, result.expiresAt ? { expiresAt: result.expiresAt } : undefined);
+          return { cid, ...(result.expiresAt ? { expiresAt: result.expiresAt } : {}) };
         }).catch(error => { throw new Error(message(error)); });
       }
       if (!hasDba()) return Promise.reject(new Error('Publishing to HashBin is not set up for Pedway Tools yet.'));
@@ -103,24 +138,30 @@ export function createMediaPublisher({ hashbin, store, enabled = false, services
       return (async () => {
         try {
           await ensureDbaConnected();
-          const result = await services.publishBlob(blob, { contentType: type || 'application/octet-stream', confirm: ask });
+          const result = await services.publishBlob(blob, { contentType: type || 'application/octet-stream', retentionMonths: months, confirm: ask });
           if (result.cid !== cid) throw new Error('Published CID does not match content.');
-          await markPublished(cid);
-          return { cid };
+          const meta = { retentionMonths: months, ...(result.expiresAt ? { expiresAt: result.expiresAt } : {}) };
+          await markPublished(cid, meta);
+          return { cid, retentionMonths: months, ...(result.expiresAt ? { expiresAt: result.expiresAt } : {}), ...(result.extended ? { extended: true } : {}) };
         } catch (error) { throw new Error(message(error)); }
       })();
     },
+    /** Extends retention for a file this browser already holds by re-uploading its bytes to HashBin. */
+    renew(item, blob, snapshot, options = {}) {
+      return this.publish(item, blob, snapshot, options);
+    },
     /**
      * Publishes raw bytes or text (such as a map document or C7 archive) to HashBin via DBA
-     * (up to 1 MiB) or the popup SDK (when configured). Resolves { cid } or { redirected }.
+     * (up to 1 MiB) or the popup SDK (when configured). Resolves { cid, ... } or { redirected }.
      */
-    async publishRaw(data, { kind = 'archive', contentType = 'application/json', fileName = 'archive.json', snapshot = null, confirm: ask = confirm } = {}) {
+    async publishRaw(data, { kind = 'archive', contentType = 'application/json', fileName = 'archive.json', snapshot = null, confirm: ask = confirm, retentionMonths = DEFAULT_RETENTION_MONTHS } = {}) {
       const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data instanceof Blob ? new Uint8Array(await data.arrayBuffer()) : data;
+      const months = normalizeRetention(retentionMonths);
       if (hasDba() && bytes.length <= dbaLimit()) {
         try {
           await ensureDbaConnected();
-          const result = await services.publishBlob(bytes, { contentType, confirm: ask });
-          return { cid: result.cid };
+          const result = await services.publishBlob(bytes, { contentType, retentionMonths: months, confirm: ask });
+          return { cid: result.cid, retentionMonths: months, ...(result.expiresAt ? { expiresAt: result.expiresAt } : {}), ...(result.extended ? { extended: true } : {}) };
         } catch (error) { throw new Error(message(error)); }
       }
       if (hasPopup()) {
@@ -128,7 +169,7 @@ export function createMediaPublisher({ hashbin, store, enabled = false, services
         try {
           const result = await sdk.publish(new Blob([bytes], { type: contentType }), { contentType, fileName, clientState: { kind, snapshot } });
           if (result.redirected) return { redirected: true };
-          return { cid: result.cid };
+          return { cid: result.cid, ...(result.expiresAt ? { expiresAt: result.expiresAt } : {}) };
         } catch (error) { throw new Error(message(error)); }
       }
       if (hasDba()) throw new Error(`Files over ${formatSize(dbaLimit())} need HashBin’s own publish window, which is not set up for Pedway Tools yet.`);
