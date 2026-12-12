@@ -29,9 +29,11 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
   npm run data:audit lists missing name, opening_hours and wheelchair tags with direct node links.
 - [ ] Fragment Kit publishes a release with the 0.6.0 services ^kit-release who:fragment-kit #external
 - [ ] Re-vendor Fragment Kit from its published release ^kit-revendor after:kit-release
-- [ ] Make the WebKit media-popup and Events popup tests pass reliably in CI ^webkit-popup-flake
+- [x] Make the WebKit media-popup and Events popup tests pass reliably in CI ^webkit-popup-flake done:2026-12-12
   2026-12-12 run 48991349586 (a326ecd): a11y.spec.js:38 failed in Linux WebKit on both attempts, events.spec.js:87 flaked; the rerun passed. Same code, runner image, WebKit 2370 and shared workflow as the passing 2026-12-09 run.
   CI trace: .media-ask is attached with no hidden attribute but checkVisibility() is false, and the popup body below the byline is laid out but unpainted. Passes 12/12 on macOS WebKit, even with 8 workers, so reproducing needs Linux WebKit (the Playwright Docker image).
+  Cause: the kit's reduced-motion rule (transition-duration .01ms on *) turns on transitions for every property; Linux WebKit left visibility transitions running for seconds, hiding popups. style.css now sets transition-property none under reduced motion. Playwright 1.64.1 Linux image at CI's 4 CPUs/2 workers: the two tests failed 8/10 before, passed 10/10 after; macOS Chromium and WebKit suites pass, Linux Firefox 141 passed.
+  Fragment Kit v0.8.1 has the same rule; fix it upstream so other apps don't need the override.
 
 ## Done and decided
 

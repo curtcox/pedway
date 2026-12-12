@@ -427,3 +427,10 @@ body { display: flex; flex-direction: column; overflow: hidden; }
 .about-history { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; }
 .about-history[hidden] { display: none; }
 .about-history button { min-height: 32px; padding: 4px 10px; font: inherit; font-size: .85rem; cursor: pointer; }
+
+/* Fragment Kit's reduced-motion rule shortens every transition to .01ms. As
+   transition-property defaults to all, that starts a transition on every style change,
+   visibility included, and Linux WebKit can leave those running for seconds, keeping
+   popups hidden. Reduced motion means no transitions here. (Leaflet's zoom has its own
+   timer, and the map does not animate under reduced motion.) */
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition-property: none !important; } }
