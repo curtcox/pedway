@@ -29,6 +29,9 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
   npm run data:audit lists missing name, opening_hours and wheelchair tags with direct node links.
 - [ ] Fragment Kit publishes a release with the 0.6.0 services ^kit-release who:fragment-kit #external
 - [ ] Re-vendor Fragment Kit from its published release ^kit-revendor after:kit-release
+- [ ] Make the WebKit media-popup and Events popup tests pass reliably in CI ^webkit-popup-flake
+  2026-12-12 run 48991349586 (a326ecd): a11y.spec.js:38 failed in Linux WebKit on both attempts, events.spec.js:87 flaked; the rerun passed. Same code, runner image, WebKit 2370 and shared workflow as the passing 2026-12-09 run.
+  CI trace: .media-ask is attached with no hidden attribute but checkVisibility() is false, and the popup body below the byline is laid out but unpainted. Passes 12/12 on macOS WebKit, even with 8 workers, so reproducing needs Linux WebKit (the Playwright Docker image).
 
 ## Done and decided
 
