@@ -1,6 +1,6 @@
 // Enriches Pedway access points (entrances, elevators, station entrances) with
 // the containing or nearest named building from the downtown buildings layer
-// (PLAN.md §8.7). Pure functions shared by build-data.mjs, the browser and audits.
+// (TASKS.md ^entrance-enrichment). Pure functions shared by build-data.mjs, the browser and audits.
 
 /** Maximum distance (metres) from an access point to a named building wall. */
 export const ACCESS_BUILDING_MAX_M = 15;

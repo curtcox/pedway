@@ -349,4 +349,4 @@ Remaining steps:
    (`npm run stage -- --self-contained`) for now rather than publishing a second
    site.
 3. **Pedway schematic:** fixing the remaining Pedway gaps in OSM (listed by
-   `npm run data:audit`).
+   `npm run data:audit`), tracked as `^osm-gaps` in [TASKS.md](../TASKS.md).

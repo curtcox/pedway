@@ -1,0 +1,52 @@
+# Pedway: work
+
+The work list for this repository, in [Tasklines](https://github.com/curtcox/todo/blob/v0.1.0/docs/formats/tasklines.md):
+the only record of what is done, in progress and left. Design is in [PLAN.md](PLAN.md) and
+`docs/`. Agents: see "Work tracking" in [AGENTS.md](AGENTS.md).
+
+Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:curt`;
+`#external` marks work with outside effects.
+
+- @curt Owner can:decide,review,release,secrets,ops
+- @claude Coding agent can:js,tests,docs
+- @fragment-kit The kit this app is built on, from its own repository
+
+## Still open
+
+- [ ] Publish to HashBin with Pedway's own client ID ^hashbin-client
+  Until there is one, maps and media up to 1 MiB publish and renew through devicebasedauth.org (Fragment Kit 0.6.0, 1-, 3- or 12-month retention, 3-month default).
+  Larger files (1–5 MiB) stay in the browser that added them; HashBin's publish window is built and tested against a stand-in.
+  - [ ] Register Pedway as a HashBin app, callback https://curtcox.github.io/pedway/ ^hashbin-register needs:ops who:curt #external
+    Agents cannot register HashBin apps yet (hashbin.org task B25).
+  - [ ] Set hashbinClientId in src/config.js ^hashbin-client-id after:hashbin-register
+- [ ] Add the HASHBIN_TOKEN CI secret for the data mirror ^hashbin-token needs:secrets who:curt #external
+  The data mirror (docs/data-history.md, H4) waits for it.
+- [ ] Check drawing time and GPS behaviour on a real mid-range phone ^real-phone who:curt
+  Tested so far with Pixel 7 and iPhone 13 emulation, and a 4× CPU slowdown.
+- [ ] Fix the Pedway's remaining gaps in OpenStreetMap ^osm-gaps who:curt #external
+  npm run data:audit lists bridged gaps, disconnected pieces and OSM links.
+- [ ] Add entrance hours and names in OpenStreetMap ^osm-entrances who:curt #external
+  npm run data:audit lists missing name, opening_hours and wheelchair tags with direct node links.
+- [ ] Fragment Kit publishes a release with the 0.6.0 services ^kit-release who:fragment-kit #external
+- [ ] Re-vendor Fragment Kit from its published release ^kit-revendor after:kit-release
+
+## Done and decided
+
+- [x] Domain: stay on curtcox.github.io/pedway for now ^domain
+- [x] Base map refreshes stay manual, and the self-contained copy stays a local build option ^base-refresh
+  Data refresh workflow dispatch with base; npm run stage -- --self-contained.
+  See docs/map-layers.md#still-open.
+- [x] Data history H1–H4 and the ?data=<id> snapshot viewer ^data-history
+  scripts/stage.mjs --include-history serves older compatible snapshots and data/index.json, keeping offline-assets.js precached at one snapshot.
+  See docs/data-history.md.
+- [x] Pedway diagram view and routing ^diagram
+  src/schematic.js, src/routing.js, src/diagram-view.js; npm run data:audit (scripts/osm-audit.mjs).
+  See docs/map-layers.md#pedway-schematic.
+- [x] Enrich unnamed entrances with building names at build time ^entrance-enrichment
+  src/access-enrichment.js, 104/122 matched.
+- [x] Media, channels and scheduling ^media
+  Per-upload 1/3/12-month HashBin retention picker, expiry tracking and Renew on HashBin in media popups, the viewer and Share.
+  See docs/media-and-chat.md.
+- [x] Fragment Kit 0.6.0, SubEtha and cronly ^kit-services
+  Default caps of $1/month per service and $2/month overall; Shared with you counted in the toolbar and channel list.
+  See docs/services-plan.md.

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Audits a committed Pedway data snapshot for OpenStreetMap data-quality gaps:
-//   1. Disconnected Pedway components and unmapped corridor gaps (PLAN §8.4)
-//   2. Entrance and lift metadata quality: missing OSM names, hours, levels, wheelchair tags (PLAN §8.7)
+//   1. Disconnected Pedway components and unmapped corridor gaps (TASKS.md ^osm-gaps)
+//   2. Entrance and lift metadata quality: missing OSM names, hours, levels, wheelchair tags (TASKS.md ^osm-entrances)
 // Purely offline: reads only the committed snapshot under data/.
 //   node scripts/osm-audit.mjs [--snapshot <id>] [--json]
 import path from 'node:path';

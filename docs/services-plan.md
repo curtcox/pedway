@@ -181,7 +181,7 @@ services: {
 
 * `github.io` is a shared host, so the kit turns DBA off there unless the
   deployment opts in, and the consent says the origin is shared. A custom domain
-  (PLAN §8.2) would remove the warning; the plan works either way.
+  (`^domain` in TASKS.md) would remove the warning; the plan works either way.
 * Grants stay `@me/pedway_*` on SubEtha (unchanged) and `pedway--*` on cronly.
 * The self-contained build keeps `services` unset, so nothing loads.
 
@@ -239,7 +239,7 @@ outbox key is `pedway-<item id>` only for posts sent the old way. Public reading
 * **Post kinds.** A post's item gains two kinds, used on channels only:
   * `map`: `src` is the map's HashBin CID or its `#v1.` link on Pedway's own
     origin, with the map's title as `text`. A link longer than SubEtha's 4,096-byte
-    message needs HashBin (PLAN §8.1, or HashBin through DBA, which 0.6.0 adds and
+    message needs HashBin (`^hashbin-client` in TASKS.md, or HashBin through DBA, which 0.6.0 adds and
     which may not need the client ID; see open questions).
   * `pin`: the pin itself (`at`, `label`, `icon`, `color`, and its note, cut to
     the post's 1,000 characters with a link to the full map when longer).
@@ -374,11 +374,11 @@ Each step updates PLAN.md, media-and-chat.md and README as it lands.
 ## Open questions
 
 1. ~~Can map sharing use HashBin through DBA (0.6.0, uploads up to 1 MiB) instead
-   of waiting for Pedway's HashBin client ID (PLAN §8.1)?~~ **Yes, built:**
+   of waiting for Pedway's HashBin client ID (`^hashbin-client` in TASKS.md)?~~ **Yes, built:**
    Share offers **Save short link (HashBin)** via DBA up to 1 MiB (with a 1-,
    3- or 12-month retention picker), and posting a long map (>4,096 B) to a
    channel saves it to HashBin first automatically.
-2. ~~Custom domain or `curtcox.github.io` (PLAN §8.2)?~~ **Decided:** stay on
+2. ~~Custom domain or `curtcox.github.io` (`^domain` in TASKS.md)?~~ **Decided:** stay on
    `curtcox.github.io/pedway` for now.
 3. ~~Default monthly caps: $1 each for SubEtha and cronly, as channels use now?~~
    **Decided:** keep current defaults ($1/month per service, $0.25/day and

@@ -170,7 +170,7 @@ docs/                        design documents
   picker, 3-month default, quoted and confirmed before paying), producing a
   `#<cid>` link. Sharing a long map (>4,096 B) to a SubEtha channel saves it to
   HashBin automatically and posts the short link. HashBin's own publish window
-  (files and maps up to 5 MiB) waits until there is a client ID (§8).
+  (files and maps up to 5 MiB) waits until there is a client ID (`^hashbin-client` in TASKS.md).
 
 ### Pins and notes
 
@@ -408,41 +408,8 @@ used. Snapshots, schemas and refreshes are described in
 
 ## 8. Still open
 
-1. **HashBin publishing** needs a registered client ID (and the callback URL
-   `https://curtcox.github.io/pedway/`), set as `hashbinClientId` in
-   `src/config.js` (left empty for now). Until there is one, maps and media
-   files up to 1 MiB publish and renew through `devicebasedauth.org` (Fragment
-   Kit 0.6.0, with a 1-, 3- or 12-month retention picker, 3-month default),
-   while larger files (1–5 MiB) stay in the browser that added them (HashBin's
-   publish window is built and tested against a stand-in), and the data mirror
-   (data-history H4) waits for a `HASHBIN_TOKEN` CI secret.
-2. **Domain:** staying on `curtcox.github.io/pedway` for now.
-3. **Data history:** H1–H4 and the `?data=<id>` historical snapshot viewer are
-   built (`scripts/stage.mjs --include-history` serves older compatible
-   snapshots and `data/index.json` for `?data=<id>` and the About snapshot
-   switcher while keeping `offline-assets.js` precached at one snapshot). See
-   [docs/data-history.md](docs/data-history.md).
-4. **Pedway diagram view and routing:** built (`src/schematic.js`,
-   `src/routing.js`, `src/diagram-view.js`), with `npm run data:audit`
-   (`scripts/osm-audit.mjs`) reporting bridged gaps, disconnected pieces and
-   OSM links. Fixing the Pedway's remaining gaps in OSM remains open. See
-   [docs/map-layers.md](docs/map-layers.md#pedway-schematic).
-5. **Base map refresh cadence and self-contained build:** keeping base refreshes
-   manual (`Data refresh` workflow dispatch with `base`) and the self-contained
-   copy as a local build option (`npm run stage -- --self-contained`) for now.
-   See [docs/map-layers.md](docs/map-layers.md#still-open).
-6. **Real-phone check** of drawing time and GPS behaviour.
-7. **Entrance data quality:** unnamed access points are enriched at build time
-   with containing/nearest downtown building names (`src/access-enrichment.js`,
-   104/122 matched) and `npm run data:audit` lists missing OSM `name`,
-   `opening_hours` and `wheelchair` tags with direct node links. Adding hours
-   and names upstream in OpenStreetMap remains open.
-8. **Media, channels and scheduling:** built, including the per-upload 1/3/12-month
-   HashBin retention picker, expiry tracking and **Renew on HashBin** UI in
-   media popups/viewer and Share (`src/hashbin-media.js`, `src/media-store.js`,
-   `src/media-view.js`, `src/share.js`). See
-   [docs/media-and-chat.md](docs/media-and-chat.md).
-9. **Fragment Kit 0.6.0, SubEtha and cronly:** built (keeping default caps of
-   \$1/month per service and \$2/month overall, with **Shared with you** counted
-   in the toolbar and channel list). Re-vendoring from a published Fragment Kit
-   release waits on upstream. See [docs/services-plan.md](docs/services-plan.md).
+Open work, and what was decided or built from this list, is tracked in
+[TASKS.md](TASKS.md). Earlier references to "§8.n" name these tasks: §8.1
+`^hashbin-client` and `^hashbin-token`, §8.2 `^domain`, §8.3 `^data-history`, §8.4 `^diagram` and
+`^osm-gaps`, §8.5 `^base-refresh`, §8.6 `^real-phone`, §8.7 `^entrance-enrichment`
+and `^osm-entrances`, §8.8 `^media`, §8.9 `^kit-services` and `^kit-revendor`.

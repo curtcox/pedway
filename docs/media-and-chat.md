@@ -170,7 +170,7 @@ Publishing works through two paths (`src/hashbin-media.js`, `src/services.js`):
 files up to 1 MiB (and C7 post archives) upload through Fragment Kit 0.6.0's
 `hashbin` service via `devicebasedauth.org` (`hashbin:content:write`, 3-month
 default retention, quoted and confirmed before paying), requiring no HashBin
-client ID. Once `hashbinClientId` is set in `src/config.js` (PLAN §8.1),
+client ID. Once `hashbinClientId` is set in `src/config.js` (`^hashbin-client` in TASKS.md),
 HashBin's own publish window handles files up to 5 MiB (tested against a
 stand-in for HashBin's window). About lists `hashbin.org` whenever either path
 is enabled (hidden in self-contained builds).
@@ -613,7 +613,7 @@ All four services are ours; these make the plan simpler or possible:
 
 ## Still open
 
-1. HashBin client ID (shared with PLAN §8.1), left empty for now; when set,
+1. HashBin client ID (`^hashbin-client` in TASKS.md), left empty for now; when set,
    files and maps over 1 MiB (up to 5 MiB) use HashBin's own publish window.
 2. ~~Whether to offer a per-upload retention picker (1, 3 or 12 months) and
    renewal UI for media on HashBin.~~ **Built:** media popups, the media viewer

@@ -16,7 +16,8 @@ Live site: https://curtcox.github.io/pedway/
 
 ## Documentation
 
-* [PLAN.md](PLAN.md): design, features and what is still open.
+* [PLAN.md](PLAN.md): design and features.
+* [TASKS.md](TASKS.md): what is still open, and what was decided.
 * [docs/data-history.md](docs/data-history.md): data snapshots and building any
   app version with any data.
 * [docs/map-layers.md](docs/map-layers.md): map layers, the downtown base map,
