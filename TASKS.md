@@ -34,6 +34,40 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
   CI trace: .media-ask is attached with no hidden attribute but checkVisibility() is false, and the popup body below the byline is laid out but unpainted. Passes 12/12 on macOS WebKit, even with 8 workers, so reproducing needs Linux WebKit (the Playwright Docker image).
   Cause: the kit's reduced-motion rule (transition-duration .01ms on *) turns on transitions for every property; Linux WebKit left visibility transitions running for seconds, hiding popups. style.css now sets transition-property none under reduced motion. Playwright 1.64.1 Linux image at CI's 4 CPUs/2 workers: the two tests failed 8/10 before, passed 10/10 after; macOS Chromium and WebKit suites pass, Linux Firefox 141 passed.
   Fragment Kit v0.8.1 has the same rule; fix it upstream so other apps don't need the override.
+- [ ] Make each constant and behaviour live in one module (architecture review, 2026-12-20) ^arch-dry
+  Review found hand-copied regexes, duplicated procedures in src/app.js and per-call-site branching; the subtasks fix each. Behaviour must not change: npm test and npm run test:browser stay green.
+  - [ ] Export the identifier grammar from one module and import it everywhere ^id-grammar
+    Handle, message id (ULID), OSM id, geohash, channel and topic regexes are copied into doc.js, channels.js, subetha.js, moderation.js, viewer-settings.js and reminders.js; channels.js should own and export them.
+    The copies have drifted: doc.js POST_TOPIC allows t-[A-Za-z0-9-]{1,54}, viewer-settings.js ROOM_TOPIC/CHANNEL need lower case without edge hyphens. Decide the rule from SubEtha and slugify(), then test both.
+  - [ ] Derive LAYERS in doc.js from LAYER_DEFAULTS ^derive-layers
+    doc.js hand-writes LAYERS and tests/doc.test.js:106 asserts it equals LAYER_DEFAULTS; derive it as OVERLAYS already is and drop that test.
+  - [ ] Remove copied procedures from src/app.js ^app-dedupe
+    openRoom and openChannel repeat title, close-panels and move logic; the [lat, lon] map centre is written inline three times beside mapCentre().
+  - [ ] Look up data layer keys from DATA_LAYERS instead of repeating them ^layer-keys
+    'cta', 'metra', 'access', 'poi', 'intersections' are literals in app.js, layers.js:291 and scripts (build-data, osm-audit, pedway-schematic); mark roles (searchable, routing point) in DATA_LAYERS.
+  - [ ] Shared helpers for plurals, the Chicago time zone and limit messages ^shared-idioms
+    19 copies of the n === 1 ? '' : 's' ternary, 8 'America/Chicago' literals, and 'at most N' messages built at each call site from LIMITS.
+  - [ ] Replace SELF_CONTAINED ternaries with one capabilities object ^capabilities
+    app.js has 40 SELF_CONTAINED ? null : … branches; declare once what a self-contained copy lacks (services, channels, scheduler, address lookup) and consult it in one place.
+  - [ ] Move domain operations out of src/app.js so it only wires modules ^app-domain after:app-dedupe,capabilities
+    savePost, addSharedPin, saveFilteredPosts, remindItem, archiveMyPosts, spotName and channel opening belong in their modules with unit tests; app.js has 18 module-level lets and about 86 onX callbacks.
+  - [ ] Split src/channel-view.js into smaller modules ^channel-view-split after:id-grammar
+    945 lines and growing the way app.js did; separate rendering, composing, outbox and room handling.
+  - [ ] Write architecture rules into AGENTS.md ^arch-rules
+    Name the owning module for each kind of constant; derive, never copy; no business logic in app.js; a fix that would cross a module boundary becomes a tl add, not a patch.
+- [ ] Add tools to CI and release that flag duplication and module-boundary problems ^arch-tools
+  The 2026-12-20 review found problems no check catches. CI's test job uses the shared workflow (curtcox/Tools-for-pages-with-state-in-URL-fragments), so checks go in npm test or a new job in .github/workflows/ci.yml before stage.
+  - [ ] Survey tools that would have flagged the review's findings, and choose some ^arch-tools-survey
+    Candidates: jscpd (copy-paste), dependency-cruiser (import rules), ESLint max-lines/complexity/no-restricted-syntax, knip (unused exports). Must work buildless and offline from npm; prefer devDependencies pinned like the rest. Record which finding each would have caught.
+  - [ ] Fail the build when an owned grammar regex appears outside its module ^literal-guard after:id-grammar
+    A unit test in tests/ that scans src/ and scripts/ for the handle, ULID, OSM id, geohash and channel patterns; cheap, no new dependency.
+  - [ ] Add copy-paste detection with a threshold that only goes down ^dup-check after:arch-tools-survey
+    Start at today's level so CI passes, then lower it as arch-dry tasks land.
+  - [ ] Add module size and complexity limits ^size-limits after:arch-tools-survey
+    Ratchet from current sizes (app.js 1065, channel-view.js 945 lines) so neither can grow.
+  - [ ] Add import-boundary rules ^dep-rules after:arch-tools-survey
+    For example: nothing imports app.js, pure modules (doc, channels, data-layers, geo) import no DOM or Leaflet, scripts import only shared pure modules.
+  - [ ] Run the new checks in CI before deploy and list them in AGENTS.md ^arch-ci after:dup-check,size-limits,dep-rules,literal-guard
 
 ## Done and decided
 
