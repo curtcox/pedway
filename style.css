@@ -2,9 +2,11 @@ html, body { height: 100%; }
 body { display: flex; flex-direction: column; overflow: hidden; }
 #app { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
 #map { flex: 1 1 auto; min-height: 240px; }
+.action-bar { padding: 4px 12px; border-bottom: 1px solid var(--fk-border, #ccc); background: var(--fk-surface, #fff); }
 .noscript { padding: 16px; }
 #map { position: relative; }
-#app { position: relative; }
+/* Its own stacking context: the map's panes and controls stay below the kit's error notice. */
+#app { position: relative; isolation: isolate; }
 #app-status { position: absolute; z-index: 1000; top: 8px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 32px); margin: 0; padding: 8px 14px; border-radius: 8px; background: var(--fk-surface, #fff); color: var(--fk-text, #111); border: 1px solid var(--fk-border, #ccc); box-shadow: 0 2px 8px rgb(0 0 0 / .2); }
 #app-status[hidden] { display: none; }
 #map-title { min-width: 8em; max-width: 22em; flex: 1 1 10em; padding: 8px 10px; font: inherit; border: 1px solid var(--fk-border, #ccc); border-radius: 6px; background: transparent; color: inherit; }

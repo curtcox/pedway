@@ -1,5 +1,12 @@
 import { createConfig } from './kit.js';
 import { SERVICES_CONFIG } from './services.js';
+import { SELF_CONTAINED } from './deployment.js';
+
+/**
+ * Where "Report a problem" sends to: { topic, key, deployments } of a SubEtha topic that the owner of
+ * this copy made (docs/problem-reports.md). null: there is no such button.
+ */
+const PROBLEM_REPORTS = null;
 
 export const config = createConfig({
   slug: 'pedway',
@@ -14,4 +21,6 @@ export const config = createConfig({
   documentType: 'pedway-map',
   // SubEtha and cronly through devicebasedauth.org (docs/services-plan.md, D).
   services: SERVICES_CONFIG,
+  // Addresses requested stay out of every report: they name places people looked up.
+  feedback: { captureNetwork: false, ...(PROBLEM_REPORTS && !SELF_CONTAINED ? { problemReports: PROBLEM_REPORTS } : {}) },
 });

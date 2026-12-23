@@ -1,5 +1,5 @@
 // Export the map as a file, and open map or GeoJSON files (picker or drag and drop).
-import { createDialog, element, download } from './kit.js';
+import { createDialog, element, download, recordStep } from './kit.js';
 import { ACCEPT, MAX_FILE_BYTES, fileStem, toGeoJSON, readMapFile, geoJSONMap, mergePins, mergeMedia, mergeEvents, skippedNote } from './files.js';
 
 /** A small modal choice. Resolves the chosen value, or null when dismissed. */
@@ -26,7 +26,7 @@ function points(pins, media, events = 0) {
   return [pins && count(pins, 'pin'), media && count(media, 'media item'), events && count(events, 'event')].filter(Boolean).join(' and ') || 'nothing';
 }
 
-export function createFileActions({ urlState, getSnapshot, getPins, getMedia, getEvents = () => [], blankMap, openDoc, setPins, setMedia, setEvents = () => {}, setStatus, onLibraryFile, dropTarget }) {
+export function createFileActions({ urlState, getSnapshot, getPins, getMedia, getEvents = () => [], blankMap, openDoc, setPins, setMedia, setEvents = () => {}, setStatus, onError = error => setStatus(error.message), onLibraryFile, dropTarget }) {
   // Export ---------------------------------------------------------------
   const ui = createDialog('Export this map', { id: 'export-dialog' });
   const json = element('button', 'Map file (.json)', { type: 'button', id: 'export-json' });
@@ -40,11 +40,13 @@ export function createFileActions({ urlState, getSnapshot, getPins, getMedia, ge
     const doc = getSnapshot();
     download(new Blob([urlState.documents.serialize(doc)], { type: 'application/json' }), fileStem(doc.src) + '.json');
     status.textContent = 'Downloaded the map file.';
+    recordStep('exported', { as: 'json' });
   };
   geojson.onclick = () => {
     const doc = getSnapshot();
     download(new Blob([JSON.stringify(toGeoJSON(doc), null, 2)], { type: 'application/geo+json' }), fileStem(doc.src) + '.geojson');
     status.textContent = `Downloaded ${points(doc.map.pins.length, doc.map.media.length)} as GeoJSON.`;
+    recordStep('exported', { as: 'geojson' });
   };
 
   // Open -----------------------------------------------------------------
@@ -56,6 +58,7 @@ export function createFileActions({ urlState, getSnapshot, getPins, getMedia, ge
     try {
       if (file.size > MAX_FILE_BYTES) throw new Error('This file is too large to be a map.');
       const result = readMapFile(await file.text(), urlState.documents);
+      recordStep('opened a file', { kind: result.kind });
       if (result.kind === 'library') return onLibraryFile();
       if (result.kind === 'map') { openDoc(result.doc); return setStatus(`Opened ${file.name}.`); }
       const note = skippedNote(result.skipped);
@@ -80,7 +83,11 @@ export function createFileActions({ urlState, getSnapshot, getPins, getMedia, ge
         openDoc(geoJSONMap(result, blankMap().map));
         setStatus(`Opened ${file.name}. ${note}`.trim());
       }
-    } catch (error) { setStatus(`Could not open ${file.name}: ${error.message}`); }
+    } catch (error) {
+      // The file's name stays out of what can be reported.
+      if (error instanceof TypeError || error instanceof RangeError || error instanceof ReferenceError) onError(error, 'Opening a file');
+      else setStatus(`Could not open ${file.name}: ${error.message}`);
+    }
   }
 
   // Dropping a file anywhere on the map opens it.

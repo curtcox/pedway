@@ -14,8 +14,8 @@ function list(items) {
   return ul;
 }
 
-/** publishing: whether files can be published to HashBin (Pedway has a client ID). */
-export function createAbout({ publishing = false } = {}) {
+/** publishing: whether files can be published to HashBin (Pedway has a client ID). problemReports: whether this copy's owner takes reports. */
+export function createAbout({ publishing = false, problemReports = false } = {}) {
   const ui = createDialog('About Pedway Tools', { id: 'about-dialog' });
   const dataLine = element('p', 'Loading data…', { id: 'about-data' });
   const historyBox = element('div', null, { id: 'about-history', className: 'about-history', hidden: '' });
@@ -34,6 +34,7 @@ export function createAbout({ publishing = false } = {}) {
       'Maps live in their links and, if you save them, in this browser’s library. There is no account and no tracking.',
       'Your location is used only after you tap ◎, and stays on this device.',
       SELF_CONTAINED ? 'Nothing you type is sent anywhere.' : 'Addresses the app cannot work out itself are sent to OpenStreetMap’s Nominatim service, only when you press Go.',
+      ...(problemReports ? ['“Report a problem” sends a report to the people who run this site only when you press Send, after showing you all of it. It leaves out the map, your location and any route.'] : []),
       'Pictures in pin notes are shown as links, so opening a shared map loads nothing from other sites.',
       ...(SELF_CONTAINED ? [] : ['Channel posts you read and HashBin files you open are kept in this browser so they work offline: posts for 30 days, within 5 MB, and files within 50 MB. Posts you write wait here until they are sent.',
         'Unread counts are worked out on this device: what you have read is never sent anywhere.',

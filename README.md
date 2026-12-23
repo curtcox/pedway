@@ -26,7 +26,9 @@ Live site: https://curtcox.github.io/pedway/
   channels, moderation, post archives and scheduling (built; files and maps up
   to 1 MiB publish via devicebasedauth.org, while 1–5 MiB wait on Pedway's
   HashBin client ID).
-* [docs/services-plan.md](docs/services-plan.md): Fragment Kit 0.6.0, sharing
+* [docs/problem-reports.md](docs/problem-reports.md): what **Report a problem**
+  sends, and turning it on.
+* [docs/services-plan.md](docs/services-plan.md): Fragment Kit, sharing
   maps and pins over SubEtha, unread counts on the map, channels at pins,
   events, and reminders and scheduled posts on cronly (built).
 
@@ -85,9 +87,7 @@ node scripts/grid-survey.mjs "State Street"   # street crossings for calibrating
 ```
 
 Vendored dependencies are pinned in `vendor/`, each with its provenance: Fragment
-Kit v0.6.0 (vendored from its main branch at `a2e6178` until a release has what
-Pedway uses, without its
-optional browser AI engine), Leaflet 1.9.4, marked 18.1.2
+Kit v0.12.0 (without its optional browser AI engine), Leaflet 1.9.4, marked 18.1.2
 and DOMPurify 3.4.17. `protomaps-leaflet` is a dev dependency used only by
 `pmtiles-survey-draw.mjs`.
 

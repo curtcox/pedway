@@ -1,4 +1,4 @@
-import { createShell, createQrDialog, HashBinStore, element, download, openLibrary, createLibraryPanel } from './kit.js';
+import { createShell, createQrDialog, HashBinStore, element, download, openLibrary, createLibraryPanel, recordStep, showFailure } from './kit.js';
 import { config, type, urlState } from './state.js';
 import { CHICAGO_BOUNDS, MIN_ZOOM, MAX_ZOOM, TILE_URL, TILE_ATTRIBUTION, LOOP_CENTER, DEFAULT_ZOOM } from './map-defaults.js';
 import { examples } from './examples.js';
@@ -69,15 +69,21 @@ const fingerprint = doc => JSON.stringify(doc);
 let written = fingerprint(current);
 let libraryPanel = null;   // set once the library opens; null where IndexedDB is unavailable
 
-const shell = createShell({ config, actions: [
-  { label: 'Add pin', id: 'pin-add', onClick: () => placing ? stopPlacing() : startPlacing() },
-  { label: 'Add media', id: 'media-add', extra: true, onClick: () => { stopPlacing(); mediaEditor.open(); } },
-  { label: 'Add event', id: 'event-add', extra: true, onClick: () => { stopPlacing(); addEvent(); } },
-  { label: 'Share', id: 'share-open', onClick: () => share.open() },
-  { label: 'QR code', id: 'qr-open', extra: true, onClick: () => qr.open(urlState.build(snapshot()).href) },
-  { label: 'Loop', id: 'recenter', onClick: () => recenter() },
+// Reports need the open map to leave its words out of an error's message.
+const shell = createShell({ config, feedback: { getSnapshot: () => snapshot() }, actions: [
+  { label: 'Add pin', id: 'pin-add', primary: true, onClick: () => placing ? stopPlacing() : startPlacing() },
+  { label: 'Add media', id: 'media-add', primary: true, extra: true, onClick: () => { stopPlacing(); mediaEditor.open(); } },
+  { label: 'Add event', id: 'event-add', primary: true, extra: true, onClick: () => { stopPlacing(); addEvent(); } },
+  { label: 'Share', id: 'share-open', primary: true, onClick: () => share.open() },
+  { label: 'QR code', id: 'qr-open', primary: true, extra: true, onClick: () => qr.open(urlState.build(snapshot()).href) },
+  { label: 'Loop', id: 'recenter', primary: true, onClick: () => recenter() },
 ] });
 shell.toolbar.prepend(title);
+// The kit's bar stays one slim line; the map's title and buttons have the row below it.
+const actionBar = element('div', null, { className: 'fk-compact action-bar' });
+shell.toolbar.hidden = false;
+actionBar.append(shell.toolbar);
+shell.header.after(actionBar);
 // Buttons that live only in the More menu.
 function menuButton(label, id, onClick) {
   const button = element('button', label, { type: 'button', id });
@@ -305,9 +311,9 @@ const viewable = () => filterMedia([...visibleMapMedia(), ...(posts?.items() ?? 
 const isPost = id => Boolean(posts?.post(id));
 const moderationView = createModerationView({ selfContained: SELF_CONTAINED, onChange: () => { posts?.refilter(); channels?.refresh(); showMedia(); showUnread(); showSharedPins(); } });
 // Place channels on SubEtha (C): reading needs nothing; posting goes through devicebasedauth.org's frame.
-// The status bar says when posts wait to be sent (C4).
+// The row of actions says when posts wait to be sent (C4): the kit keeps its status under More.
 const outboxStatus = element('span', '', { id: 'outbox-status', hidden: '' });
-shell.status.append(outboxStatus);
+actionBar.append(outboxStatus);
 function showOutbox({ waiting, failed }) {
   outboxStatus.hidden = !waiting && !failed;
   const send = element('button', waiting ? 'Send now' : 'Show', { type: 'button', id: 'outbox-send' });
@@ -751,10 +757,16 @@ function setStatus(message, ...extra) {
   status.replaceChildren(message, ...extra);
   status.hidden = !message;
 }
+/** Shows an error, with "Report this problem" when it may be a defect. The app's own messages, plain Errors, say what to do. */
+function failed(error, doing) {
+  showFailure(status, error, { doing, instructions: true });
+  status.hidden = false;
+}
 
 // Pins: every change replaces the list, redraws, and writes the URL.
 const findPin = id => current.map.pins.find(pin => pin.id === id);
 function setPins(list) {
+  recordStep('changed the pins', { pins: list.length });
   current = type.normalize({ ...current, src: title.value, map: { ...current.map, pins: list } });
   pins.render(current.map.pins);
   if (postsReady) watchUnread();
@@ -907,6 +919,7 @@ async function navigate(href = location.href) {
     else doc = blankMap();
     if (revision !== loadRevision) return;
     apply(doc); setStatus('');
+    recordStep('opened a map', { from: intent.kind, pins: current.map.pins.length, media: current.map.media.length });
     // Links and CIDs are logged in the library's Recent list; examples and blank maps are not.
     const record = intent.kind === 'source' || intent.kind === 'cid';
     void libraryPanel?.opened(current, record ? { kind: intent.kind === 'cid' ? 'cid' : 'link', source: intent.cid } : { record: false });
@@ -942,7 +955,7 @@ async function navigate(href = location.href) {
     }
   } catch (error) {
     // Keep the current map; never silently fall back to a default.
-    if (revision === loadRevision) setStatus(error.message);
+    if (revision === loadRevision) failed(error, 'Opening a map');
   } finally {
     // How many addresses this page has finished opening: tests wait for it after a hash-only navigation.
     // (Every open counts: applying a map moves it, which bumps loadRevision.)
@@ -1002,7 +1015,7 @@ try {
   shell.draftStatus.textContent = 'Library unavailable: ' + error.message;
 }
 
-const files = createFileActions({ urlState, getSnapshot: snapshot, getPins: () => current.map.pins, getMedia: () => current.map.media, blankMap, setPins, setMedia, setStatus,
+const files = createFileActions({ urlState, getSnapshot: snapshot, getPins: () => current.map.pins, getMedia: () => current.map.media, blankMap, setPins, setMedia, setStatus, onError: failed,
   getEvents: () => current.map.events ?? [], setEvents: list => setEvents(list),
   // A file is a new map: unbind it from any library entry unless it matches a saved one.
   openDoc: doc => { openDoc(doc); void libraryPanel?.opened(current, { record: false }); },
@@ -1015,7 +1028,7 @@ menuButton('Open file…', 'file-open', () => files.pick());
 menuButton('Export…', 'export-open', () => files.openExport());
 
 const offline = startOffline({ shell, setStatus, menuButton });
-const about = createAbout({ publishing: publisher.enabled });
+const about = createAbout({ publishing: publisher.enabled, problemReports: Boolean(config.feedback?.problemReports) });
 void Promise.all([data.loaded, fetchSnapshotIndex(DATA_BASE_URL)]).then(([, snapshots]) => {
   about.setData(data.snapshot, {
     requestedId: dataParam.id,

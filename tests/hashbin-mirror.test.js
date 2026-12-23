@@ -11,7 +11,7 @@ import { validateManifest } from '../src/data-snapshot.js';
 import { DATA_DIR, currentId, readSnapshot, writeSnapshot } from '../scripts/snapshots.mjs';
 import { checkData } from '../scripts/check-data.mjs';
 import { stage } from '../scripts/stage.mjs';
-import { walk } from '../vendor/fragment-kit-v0.6.0/tools/lib.mjs';
+import { walk } from '../vendor/fragment-kit-v0.12.0/tools/lib.mjs';
 import {
   splitParts, computeParts, fetchFileFromHashbin, fetchSnapshotFromHashbin,
   mirrorSnapshot, renewMirror, DEFAULT_ALIAS,

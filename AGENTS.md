@@ -3,7 +3,7 @@
 Guide for coding agents. `CLAUDE.md` points here.
 
 Pedway is a buildless static site of maps and tools for the Chicago Pedway, on Fragment Kit
-(`vendor/fragment-kit-v0.6.0`), deployed to GitHub Pages from `main`. What it does is in
+(`vendor/fragment-kit-v0.12.0`), deployed to GitHub Pages from `main`. What it does is in
 [README.md](README.md); design and features in [PLAN.md](PLAN.md) and `docs/`.
 
 ## Commands

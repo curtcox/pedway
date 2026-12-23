@@ -288,7 +288,6 @@ test.describe('offline', () => {
     await expect(page.locator('#channel-who')).toHaveText('Posting as @me');
   }
   const pending = page => page.locator('#channel-posts .channel-pending');
-  // The status bar is in the More menu on phones; its button works the same either way.
   const sendNow = page => page.locator('#outbox-send').evaluate(button => button.click());
 
   test('a post written without a connection waits in the outbox and goes when SubEtha is back', async ({ page, context }) => {

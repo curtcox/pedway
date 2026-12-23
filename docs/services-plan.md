@@ -7,11 +7,8 @@ extends [media-and-chat.md](media-and-chat.md) (channels C, scheduling S) and is
 part of [PLAN.md](../PLAN.md).
 
 Status: built, except what needs other repositories (see "Changes in other
-repositories"). Fragment Kit is vendored from its main branch (`a2e6178`,
-which adds cronly one-time runs and SubEtha `topics:setup`) in
-`vendor/fragment-kit-v0.6.0/` until a release has those; `vendor-sync --check
---published` waits for it. Re-vendor from the release that has them (0.7.0
-unless 0.6.0 is cut from `a2e6178`) and rename the directory with it.
+repositories"). The app was built on Fragment Kit's main branch at `a2e6178`
+(0.6.0); it now uses the v0.12.0 release, in `vendor/fragment-kit-v0.12.0/`.
 
 ## As built
 
