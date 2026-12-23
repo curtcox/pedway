@@ -12,8 +12,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { generateOffline } from '../vendor/fragment-kit-v0.12.0/tools/offline-assets.mjs';
-import { walk } from '../vendor/fragment-kit-v0.12.0/tools/lib.mjs';
+import { generateOffline } from '../vendor/fragment-kit-v0.12.1/tools/offline-assets.mjs';
+import { walk } from '../vendor/fragment-kit-v0.12.1/tools/lib.mjs';
 import { DATA_LAYERS, DATA_SCHEMA } from '../src/data-layers.js';
 import { SNAPSHOT_INDEX_FORMAT, snapshotPath } from '../src/data-snapshot.js';
 import { DATA_DIR, currentId, listSnapshots, materialize } from './snapshots.mjs';
@@ -26,16 +26,16 @@ const root = path.resolve(fileURLToPath(new URL('..', import.meta.url)));
 export const SHIP = [
   'index.html', 'examples.html', 'style.css', 'examples.css', 'icon.svg', 'service-worker.js', 'src',
   'vendor/leaflet-1.9.4', 'vendor/marked-18.1.2', 'vendor/dompurify-3.4.17',
-  'vendor/fragment-kit-v0.12.0/src',
-  'vendor/fragment-kit-v0.12.0/vendor',
-  'vendor/fragment-kit-v0.12.0/LICENSE',
+  'vendor/fragment-kit-v0.12.1/src',
+  'vendor/fragment-kit-v0.12.1/vendor',
+  'vendor/fragment-kit-v0.12.1/LICENSE',
 ];
 // Inside the shipped folders, but never loaded by the site.
 export const SKIP = [
-  'vendor/fragment-kit-v0.12.0/src/ai',                    // the kit's optional AI features are not used
-  'vendor/fragment-kit-v0.12.0/vendor/jsqr/jsQR.js',        // the kit loads jsQR-fk.js
-  'vendor/fragment-kit-v0.12.0/vendor/hashbin-sdk-v0.4.0.mjs', // the kit loads v0.7.0
-  'vendor/fragment-kit-v0.12.0/vendor/hashbin-sdk-v0.6.0.mjs',
+  'vendor/fragment-kit-v0.12.1/src/ai',                    // the kit's optional AI features are not used
+  'vendor/fragment-kit-v0.12.1/vendor/jsqr/jsQR.js',        // the kit loads jsQR-fk.js
+  'vendor/fragment-kit-v0.12.1/vendor/hashbin-sdk-v0.4.0.mjs', // the kit loads v0.7.0
+  'vendor/fragment-kit-v0.12.1/vendor/hashbin-sdk-v0.6.0.mjs',
   'vendor/leaflet-1.9.4/leaflet.js.map',
 ];
 // Shipped for their licences, but not needed to run offline.

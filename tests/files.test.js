@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { type, pinAt, LIMITS } from '../src/doc.js';
 import { toGeoJSON, fromGeoJSON, geoJSONMap, mergePins, readMapFile, fileStem, skippedNote } from '../src/files.js';
 import { config } from '../src/config.js';
-import { createUrlState, openLibrary, memoryBackend } from '../vendor/fragment-kit-v0.12.0/src/index.js';
+import { createUrlState, openLibrary, memoryBackend } from '../vendor/fragment-kit-v0.12.1/src/index.js';
 
 const urlState = createUrlState({ config, type });
 const sample = type.normalize({ src: 'Lunch route', map: {

@@ -8,7 +8,7 @@ part of [PLAN.md](../PLAN.md).
 
 Status: built, except what needs other repositories (see "Changes in other
 repositories"). The app was built on Fragment Kit's main branch at `a2e6178`
-(0.6.0); it now uses the v0.12.0 release, in `vendor/fragment-kit-v0.12.0/`.
+(0.6.0); it now uses the v0.12.1 release, in `vendor/fragment-kit-v0.12.1/`.
 
 ## As built
 

@@ -24,7 +24,7 @@ own documents:
 | Concern | Decision |
 | --- | --- |
 | Runtime | Native ES modules with no build step. Dependencies are pinned and vendored under `vendor/`. |
-| URL state | Fragment Kit **v0.12.0**, vendored in `vendor/fragment-kit-v0.12.0/` without its optional browser AI engine (`npm run check` verifies the copy). |
+| URL state | Fragment Kit **v0.12.1**, vendored in `vendor/fragment-kit-v0.12.1/` without its optional browser AI engine (`npm run check` verifies the copy). |
 | Map engine | **Leaflet 1.9.4.** The downtown base map is drawn from GeoJSON on canvas; OpenStreetMap raster tiles cover the rest of the city. MapLibre GL is not used. |
 | Data | **Curated GeoJSON from OpenStreetMap**, built by a script (Overpass), stored in the repo as content-addressed snapshots and refreshed through a reviewed monthly pull request. The browser never calls Overpass. |
 | Geocoding | Chicago address-grid model and OSM corners first; OpenStreetMap Nominatim only when the user explicitly presses Go. |

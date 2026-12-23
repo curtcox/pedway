@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { blankTiles, open, build, snapshot, popup, menu, openAddMedia } from './helpers.js';
-import { computeCID } from '../../vendor/fragment-kit-v0.12.0/src/core/cid.js';
+import { computeCID } from '../../vendor/fragment-kit-v0.12.1/src/core/cid.js';
 
 const ULID = n => `01JD5Z8W3V6X0M3K9Q2T4R7C${String(n).padStart(2, '0')}`.replace(/[ILOU]/g, 'A');
 const VIEWER_KEY = 'pedway.viewer.v1';

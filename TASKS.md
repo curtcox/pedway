@@ -99,3 +99,4 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
   Take it from the pinned Fragment Kit release, set this app's topic in its configuration (none in a fork until its owner sets one), and record this app's own steps and errors. Leave out locations and routes. Test that reporting works signed out, that planted secrets are removed, and that nothing is sent without agreement. Disclose it where the app says what it sends.
   Claimed with --force: ^diag-ready is external and stays open here, but Fragment Kit v0.12.0 is released
   Fragment Kit v0.12.0; its problem report contracts pass in Chromium, desktop and phone. Off until the owner runs subetha reports init @you/pedway-reports and sets PROBLEM_REPORTS (feedback.problemReports) in src/config.js: docs/problem-reports.md
+  Now on Fragment Kit v0.12.1: an error is reported without its message when the document can't be read, and the report panel loads its QR code only when used

@@ -38,5 +38,5 @@ const PROBLEM_REPORTS = {
 ```
 
 At any other address there is no **Report a problem** button. The
-[Fragment Kit guide](https://github.com/curtcox/Tools-for-pages-with-state-in-URL-fragments/blob/v0.12.0/docs/bug-reports.md)
+[Fragment Kit guide](https://github.com/curtcox/Tools-for-pages-with-state-in-URL-fragments/blob/v0.12.1/docs/bug-reports.md)
 lists the other settings.
