@@ -409,7 +409,7 @@ used. Snapshots, schemas and refreshes are described in
 ## 8. Still open
 
 Open work, and what was decided or built from this list, is tracked in
-[TASKS.md](TASKS.md). Earlier references to "§8.n" name these tasks: §8.1
+[TASKS.md](TASKS.md) and [TASKS-done.md](TASKS-done.md). Earlier references to "§8.n" name these tasks: §8.1
 `^hashbin-client` and `^hashbin-token`, §8.2 `^domain`, §8.3 `^data-history`, §8.4 `^diagram` and
 `^osm-gaps`, §8.5 `^base-refresh`, §8.6 `^real-phone`, §8.7 `^entrance-enrichment`
 and `^osm-entrances`, §8.8 `^media`, §8.9 `^kit-services` and `^kit-revendor`.

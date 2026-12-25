@@ -21,8 +21,9 @@ Every push to `main` deploys the site.
 ## Work tracking
 
 Work is tracked in [TASKS.md](TASKS.md), a
-[Tasklines](https://github.com/curtcox/todo/blob/v0.1.0/docs/formats/tasklines.md) list:
-the only record of what is done, in progress and left. Run the command line as
+[Tasklines](https://github.com/curtcox/todo/blob/155fd140095286e1449c6c540c756ec7cb3953a2c71e76383761b6376a044c03/docs/formats/tasklines.md) list:
+the only record of what is done, in progress and left. Finished tasks are moved to
+[TASKS-done.md](TASKS-done.md) with `tl archive`, never by hand. Run the command line as
 `npx tasklines` (below as `tl`). Use it instead of editing the list by hand when it can make
 the change: its edits are read back and refused if anything else would change.
 
