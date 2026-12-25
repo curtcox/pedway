@@ -32,7 +32,7 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
 - [ ] Re-vendor Fragment Kit from its published release ^kit-revendor after:kit-release
 - [ ] Make each constant and behaviour live in one module (architecture review, 2026-12-20) ^arch-dry
   Review found hand-copied regexes, duplicated procedures in src/app.js and per-call-site branching; the subtasks fix each. Behaviour must not change: npm test and npm run test:browser stay green.
-  - [ ] Export the identifier grammar from one module and import it everywhere ^id-grammar
+  - [/] Export the identifier grammar from one module and import it everywhere ^id-grammar who:claude
     Handle, message id (ULID), OSM id, geohash, channel and topic regexes are copied into doc.js, channels.js, subetha.js, moderation.js, viewer-settings.js and reminders.js; channels.js should own and export them.
     The copies have drifted: doc.js POST_TOPIC allows t-[A-Za-z0-9-]{1,54}, viewer-settings.js ROOM_TOPIC/CHANNEL need lower case without edge hyphens. Decide the rule from SubEtha and slugify(), then test both.
   - [ ] Derive LAYERS in doc.js from LAYER_DEFAULTS ^derive-layers
