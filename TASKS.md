@@ -53,21 +53,26 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
     savePost, addSharedPin, saveFilteredPosts, remindItem, archiveMyPosts, spotName and channel opening belong in their modules with unit tests; app.js has 18 module-level lets and about 86 onX callbacks.
   - [ ] Split src/channel-view.js into smaller modules ^channel-view-split after:id-grammar
     945 lines and growing the way app.js did; separate rendering, composing, outbox and room handling.
-  - [/] Write architecture rules into AGENTS.md ^arch-rules who:claude
+  - [x] Write architecture rules into AGENTS.md ^arch-rules who:claude done:2026-12-24
     Name the owning module for each kind of constant; derive, never copy; no business logic in app.js; a fix that would cross a module boundary becomes a tl add, not a patch.
+    AGENTS.md, Architecture: a table of owning modules, and the rules
 - [ ] Add tools to CI and release that flag duplication and module-boundary problems ^arch-tools
   The 2026-12-20 review found problems no check catches. CI's test job uses the shared workflow (curtcox/Tools-for-pages-with-state-in-URL-fragments), so checks go in npm test or a new job in .github/workflows/ci.yml before stage.
-  - [/] Survey tools that would have flagged the review's findings, and choose some ^arch-tools-survey who:claude
+  - [x] Survey tools that would have flagged the review's findings, and choose some ^arch-tools-survey who:claude done:2026-12-24
     Candidates: jscpd (copy-paste), dependency-cruiser (import rules), ESLint max-lines/complexity/no-restricted-syntax, knip (unused exports). Must work buildless and offline from npm; prefer devDependencies pinned like the rest. Record which finding each would have caught.
+    docs/code-checks.md: chose ESLint, dependency-cruiser and jscpd at 25 tokens; not knip. Run on 4a4ca13 and on today's code
   - [x] Fail the build when an owned grammar regex appears outside its module ^literal-guard after:id-grammar who:claude done:2026-12-24
     A unit test in tests/ that scans src/ and scripts/ for the handle, ULID, OSM id, geohash and channel patterns; cheap, no new dependency.
     tests/identifiers.test.js; it found two more copies, in media-input.js and check-data.mjs
   - [ ] Add copy-paste detection with a threshold that only goes down ^dup-check after:arch-tools-survey
     Start at today's level so CI passes, then lower it as arch-dry tasks land.
+    Use jscpd --min-tokens 25 --min-lines 3 on src: the default size misses openRoom/openChannel
   - [ ] Add module size and complexity limits ^size-limits after:arch-tools-survey
     Ratchet from current sizes (app.js 1065, channel-view.js 945 lines) so neither can grow.
+    Turn on no-undef in the same ESLint config: node --check and the unit tests miss a dropped import in app.js. ESLint 10 needs Node 22.13
   - [ ] Add import-boundary rules ^dep-rules after:arch-tools-survey
     For example: nothing imports app.js, pure modules (doc, channels, data-layers, geo) import no DOM or Leaflet, scripts import only shared pure modules.
+    No cycles today. doc.js needs map-defaults, kit and geo/geohash; channels.js needs media and kit: count those as pure too
   - [ ] Run the new checks in CI before deploy and list them in AGENTS.md ^arch-ci after:dup-check,size-limits,dep-rules,literal-guard
 
 ## Diagnostics

@@ -18,6 +18,29 @@ Pedway is a buildless static site of maps and tools for the Chicago Pedway, on F
 
 Every push to `main` deploys the site.
 
+## Architecture
+
+Each constant and behaviour lives in one module. Import it, or derive from it; never copy it.
+
+| Kind | Owner |
+|------|-------|
+| Formats of handles, ids, geohashes, channels and topics | `src/identifiers.js` (a test fails on copies) |
+| The map document: its fields, `LIMITS`, `limitMessage()` | `src/doc.js` |
+| Layers a map can turn on, and the order they are written | `src/map-layers.js` |
+| Data layers and what each is for | `src/data-layers.js` |
+| Names of kinds of place | `src/place-names.js` |
+| Plurals and prices; Chicago time | `src/text.js`; `src/chicago-time.js` |
+| Zoom, bounds, map tiles | `src/map-defaults.js` |
+| What a self-contained copy lacks | `src/deployment.js`: use `ifCan()`, not a branch at each use |
+| Outside services, where they are allowed, and price limits | `src/services.js` |
+| Settings kept in this browser | `src/viewer-settings.js` |
+
+- `src/app.js` connects modules. A rule, a calculation or a format goes in a module with a unit
+  test, and `app.js` calls it.
+- The order of a map's JSON fields is part of every saved link and its CID. Don't change it.
+- If a fix would copy something across modules or work around another module, don't patch it:
+  `tl add` a task for the proper change.
+
 ## Work tracking
 
 Work is tracked in [TASKS.md](TASKS.md), a
