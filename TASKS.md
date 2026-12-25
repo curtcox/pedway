@@ -51,7 +51,7 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
     app.js has 40 SELF_CONTAINED ? null : … branches; declare once what a self-contained copy lacks (services, channels, scheduler, address lookup) and consult it in one place.
   - [ ] Move domain operations out of src/app.js so it only wires modules ^app-domain after:app-dedupe,capabilities
     savePost, addSharedPin, saveFilteredPosts, remindItem, archiveMyPosts, spotName and channel opening belong in their modules with unit tests; app.js has 18 module-level lets and about 86 onX callbacks.
-  - [ ] Split src/channel-view.js into smaller modules ^channel-view-split after:id-grammar
+  - [/] Split src/channel-view.js into smaller modules ^channel-view-split after:id-grammar who:claude
     945 lines and growing the way app.js did; separate rendering, composing, outbox and room handling.
   - [x] Write architecture rules into AGENTS.md ^arch-rules who:claude done:2026-12-24
     Name the owning module for each kind of constant; derive, never copy; no business logic in app.js; a fix that would cross a module boundary becomes a tl add, not a patch.
