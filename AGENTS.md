@@ -12,6 +12,7 @@ Pedway is a buildless static site of maps and tools for the Chicago Pedway, on F
 |---------|-----------|
 | `npm test` | Unit tests (`tests/*.test.js`) |
 | `npm run check` | Fragment Kit checks and the vendored kit's integrity |
+| `npm run lint` | Names that don't exist, copied code, module sizes and imports ([docs/code-checks.md](docs/code-checks.md)) |
 | `npm run test:browser` | Playwright browser tests |
 | `npm run data:check` | The data snapshots and their store files |
 | `npm run stage` | The site as deployed, in `_site/` (an allowlist: `SHIP` in `scripts/stage.mjs`) |

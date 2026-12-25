@@ -1,0 +1,8 @@
+{
+  "path": ["src"],
+  "minTokens": 25,
+  "minLines": 3,
+  "threshold": 3,
+  "reporters": ["console"],
+  "gitignore": true
+}

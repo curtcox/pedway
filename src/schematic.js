@@ -323,9 +323,8 @@ export function buildSchematic({
       const nextList = adjMap.get(u)
         .filter(({ to }) => !pos.has(to))
         .sort((p, q) => (byId.get(q.to).stops.length - byId.get(p.to).stops.length) || (p.edge.length - q.edge.length));
-      for (const { to, edge } of nextList) {
+      for (const { to } of nextList) {
         if (pos.has(to)) continue;
-        const pu = pos.get(u);
         const candidatesMap = new Map();
         const addCand = (gx, gy) => {
           const k = `${gx},${gy}`;
@@ -349,7 +348,7 @@ export function buildSchematic({
           if (s < bestScore) { bestScore = s; best = cand; }
         }
         placeNode(to, best);
-        for (const { to: other, edge: incident } of placedNeighbors) placedEdges.push(incident);
+        for (const { edge: incident } of placedNeighbors) placedEdges.push(incident);
         if (!queued.has(to)) { queued.add(to); queue.push(to); }
       }
     }

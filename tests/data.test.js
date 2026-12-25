@@ -3,12 +3,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { checkData } from '../scripts/check-data.mjs';
 import { DATA_LAYERS } from '../src/data-layers.js';
 import { DATA_DIR, currentId, readSnapshot, writeSnapshot, listSnapshots, setCurrent } from '../scripts/snapshots.mjs';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
 const current = await readSnapshot(DATA_DIR, await currentId());
 const read = async file => JSON.parse(current.texts[DATA_LAYERS.find(layer => layer.file === file).key]);
 // Ids the tests write use 2099, so the monthly data refresh can never take them first.

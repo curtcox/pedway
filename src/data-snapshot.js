@@ -104,7 +104,7 @@ export function validateManifest(manifest, id = manifest?.id) {
   if (manifest.migratedFrom !== undefined && (!Number.isInteger(manifest.migratedFrom) || manifest.migratedFrom >= manifest.schema)) fail(`Snapshot ${id}: migratedFrom must be an older schema.`);
   if (manifest.hashbin !== undefined) {
     if (!plain(manifest.hashbin)) fail(`Snapshot ${id}: hashbin must be an object.`);
-    const { alias, manifestCid, retentionMonths, mirroredAt, expiresAt } = manifest.hashbin;
+    const { alias, manifestCid, retentionMonths } = manifest.hashbin;
     if (alias !== undefined && (typeof alias !== 'string' || !ALIAS_NAME.test(alias) || alias.includes('..') || isCID(alias))) fail(`Snapshot ${id}: bad hashbin alias.`);
     if (manifestCid !== undefined && !isCID(manifestCid)) fail(`Snapshot ${id}: bad hashbin manifestCid.`);
     if (retentionMonths !== undefined && (!Number.isInteger(retentionMonths) || retentionMonths < 1 || retentionMonths > 120)) fail(`Snapshot ${id}: bad hashbin retentionMonths.`);

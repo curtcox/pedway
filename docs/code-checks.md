@@ -18,6 +18,19 @@ which would have found them. All run offline once installed, on plain ES modules
 
 The copied regexes are caught by the literal guard in `tests/identifiers.test.js`.
 
+## In use
+
+`npm run lint` runs all three, and CI runs it before the site is deployed.
+
+| File | Holds |
+|------|-------|
+| `eslint.config.mjs` | The rules, and the size and complexity each large module is held at |
+| `.dependency-cruiser.cjs` | Which module may import which |
+| `.jscpd.json` | The share of copied lines allowed in `src/`: 3%, and 2.96% on 2026-12-24 |
+
+The numbers only go down. When a module shrinks or a copy goes, lower the number with it. If a
+change needs a higher one, split the module or share the code instead.
+
 ## Chosen
 
 - **ESLint** catches the most. Use only rules that find mistakes or hold a decision: `no-undef`,

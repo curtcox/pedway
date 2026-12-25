@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { DATA_DIR, currentId, readSnapshot } from '../scripts/snapshots.mjs';
 import { DATA_LAYERS } from '../src/data-layers.js';
 import { checkLayerText } from '../scripts/check-data.mjs';
-import { findPedwayRoute, routeLatLngs, formatDistance, nodeTitle } from '../src/routing.js';
+import { findPedwayRoute, routeLatLngs, formatDistance } from '../src/routing.js';
 
 const current = await readSnapshot(DATA_DIR, await currentId());
 const graph = JSON.parse(current.texts.graph);

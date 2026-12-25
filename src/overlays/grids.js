@@ -118,7 +118,7 @@ export function usngGrid(bounds, size, { inset: edges } = {}) {
   for (const e of eastings) {
     // Where this easting line crosses the top edge of the view.
     const n = toUtm(at.lat, bounds.west, zone).northing;
-    const [lat, lon] = point(e, n);
+    const [, lon] = point(e, n);
     const text = [labels.length ? '' : square, gridText(e)].filter(Boolean).join(' ');
     if (text && labels.length < MAX_LABELS) labels.push({ lat: at.lat, lon, text, edge: 'top' });
   }

@@ -61,7 +61,7 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
     Name the owning module for each kind of constant; derive, never copy; no business logic in app.js; a fix that would cross a module boundary becomes a tl add, not a patch.
     AGENTS.md, Architecture: a table of owning modules, and the rules
   All subtasks done. Browser tests: Chromium and WebKit here, Firefox in CI
-- [ ] Add tools to CI and release that flag duplication and module-boundary problems ^arch-tools
+- [x] Add tools to CI and release that flag duplication and module-boundary problems ^arch-tools done:2026-12-24
   The 2026-12-20 review found problems no check catches. CI's test job uses the shared workflow (curtcox/Tools-for-pages-with-state-in-URL-fragments), so checks go in npm test or a new job in .github/workflows/ci.yml before stage.
   - [x] Survey tools that would have flagged the review's findings, and choose some ^arch-tools-survey who:claude done:2026-12-24
     Candidates: jscpd (copy-paste), dependency-cruiser (import rules), ESLint max-lines/complexity/no-restricted-syntax, knip (unused exports). Must work buildless and offline from npm; prefer devDependencies pinned like the rest. Record which finding each would have caught.
@@ -69,16 +69,21 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
   - [x] Fail the build when an owned grammar regex appears outside its module ^literal-guard after:id-grammar who:claude done:2026-12-24
     A unit test in tests/ that scans src/ and scripts/ for the handle, ULID, OSM id, geohash and channel patterns; cheap, no new dependency.
     tests/identifiers.test.js; it found two more copies, in media-input.js and check-data.mjs
-  - [/] Add copy-paste detection with a threshold that only goes down ^dup-check after:arch-tools-survey who:claude
+  - [x] Add copy-paste detection with a threshold that only goes down ^dup-check after:arch-tools-survey who:claude done:2026-12-24
     Start at today's level so CI passes, then lower it as arch-dry tasks land.
     Use jscpd --min-tokens 25 --min-lines 3 on src: the default size misses openRoom/openChannel
-  - [/] Add module size and complexity limits ^size-limits after:arch-tools-survey who:claude
+    .jscpd.json: at most 3% copied lines in src/, 2.96% today
+  - [x] Add module size and complexity limits ^size-limits after:arch-tools-survey who:claude done:2026-12-24
     Ratchet from current sizes (app.js 1065, channel-view.js 945 lines) so neither can grow.
     Turn on no-undef in the same ESLint config: node --check and the unit tests miss a dropped import in app.js. ESLint 10 needs Node 22.13
-  - [/] Add import-boundary rules ^dep-rules after:arch-tools-survey who:claude
+    eslint.config.mjs: 400 lines and complexity 20, larger modules held at today's numbers; also no-undef, unused names and the copied idioms
+  - [x] Add import-boundary rules ^dep-rules after:arch-tools-survey who:claude done:2026-12-24
     For example: nothing imports app.js, pure modules (doc, channels, data-layers, geo) import no DOM or Leaflet, scripts import only shared pure modules.
     No cycles today. doc.js needs map-defaults, kit and geo/geohash; channels.js needs media and kit: count those as pure too
-  - [ ] Run the new checks in CI before deploy and list them in AGENTS.md ^arch-ci after:dup-check,size-limits,dep-rules,literal-guard
+    .dependency-cruiser.cjs: no cycles, nothing imports app.js, pure modules import only pure ones, src/ imports only src/ and vendor/
+  - [x] Run the new checks in CI before deploy and list them in AGENTS.md ^arch-ci after:dup-check,size-limits,dep-rules,literal-guard done:2026-12-24
+    The lint job in ci.yml runs npm run lint, and stage waits for it; AGENTS.md lists it
+  npm run lint, about 4 seconds
 - [ ] Posting in a topic channel fails: “too rough for an area channel” ^topic-post
   The composer gives topic posts a 5-character geohash on purpose, but encodePost in src/channels.js always calls channelOf() for the tags, which needs 7. Tag them with the topic's channel instead, and test posting in #lost-and-found in a browser; no test does. Found 2026-12-24, older than the refactoring.
 - [ ] Move opening links and files out of navigate() in src/app.js into a tested module ^app-navigate
