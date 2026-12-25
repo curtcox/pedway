@@ -81,9 +81,10 @@ const jsonBody = envelope => (envelope.content_type === undefined || envelope.co
  * The SubEtha message for an item: its JSON as the body, plus a plain title and tags so
  * ordinary ntfy clients show something readable. re is the id of the message it answers.
  * The publisher's handle is left out: readers take it from the topic, where it cannot be
- * forged. placeName names the item's place for the title, when known.
+ * forged. channel is the one it is posted in, else the item's own; a topic takes an item whose
+ * location is too rough for an area. placeName names the item's place for the title, when known.
  */
-export function encodePost(item, { re = null, placeName = null } = {}) {
+export function encodePost(item, { channel = null, re = null, placeName = null } = {}) {
   const { from, ...rest } = normalizeMediaItem(item);
   if (rest.by) {
     const { handle, ...by } = rest.by;
@@ -97,7 +98,7 @@ export function encodePost(item, { re = null, placeName = null } = {}) {
     title: `${who}: ${KIND_NAMES[rest.kind]}${where}`.slice(0, 256),
     message,
     content_type: 'application/json',
-    tags: [rest.kind, channelOf(rest), rest.at.slice(0, 7)],
+    tags: [rest.kind, channel ?? channelOf(rest), rest.at.slice(0, 7)],
   };
 }
 

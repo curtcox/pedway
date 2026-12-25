@@ -56,6 +56,13 @@ test('a post is the item as JSON, without the handle, with a readable title and 
   assert.throws(() => encodePost(long), new RegExp(`at most ${MAX_MESSAGE_BYTES}`));
 });
 
+test('a post is tagged with the channel it is posted in, so a topic takes one with only a rough location', () => {
+  const rough = { ...photo, place: undefined, at: 'dp3wq' };
+  assert.deepEqual(encodePost(rough, { channel: 't-lost-and-found' }).tags, ['photo', 't-lost-and-found', 'dp3wq']);
+  assert.deepEqual(encodePost(photo, { channel: 't-lost-and-found' }).tags, ['photo', 't-lost-and-found', 'dp3wq08']);
+  assert.throws(() => encodePost(rough), /too rough/, 'with no channel, the location has to give one');
+});
+
 test('a post read back takes its publisher’s handle from the topic and records where it came from', () => {
   const post = decodePost(envelope());
   assert.equal(post.handle, 'alice');

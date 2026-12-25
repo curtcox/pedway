@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { blankTiles, open, build, snapshot, written, popup, openPin } from './helpers.js';
+import { blankTiles, open, build, snapshot, written, popup, openPin, menu } from './helpers.js';
 
 // Stand-ins for SubEtha and devicebasedauth.org's frame. SubEtha answers each topic as a
 // real relay would: posts for a topic someone posted to, 404 for one nobody has, 403 for one
@@ -243,6 +243,37 @@ test('the first post opens the channel to readers itself, through topics:setup',
   const manifest = JSON.parse(await page.frameLocator('#fk-dba-frame iframe.fk-dba-frame').locator('body').getAttribute('data-manifest'));
   expect(JSON.stringify(manifest.grants.find(grant => grant.aud === 'subetha.us'))).toContain('topics:setup');
   expect(Object.keys(log.policies).every(name => !name.endsWith('/pedway_reminders'))).toBe(true);
+});
+
+test('a topic channel takes posts and replies, which carry only a rough location', async ({ page, context }) => {
+  await fakeFrame(context);
+  const topic = '@me/pedway_t-lost-and-found';
+  const { place, ...found } = item('a1', 'Found a glove', { at: 'dp3wq' });
+  const log = await fakeSubEtha(context, { topics: { '@alice/pedway_t-lost-and-found': { posts: [postEnvelope(ULID(1), 'alice', 't-lost-and-found', found)] } } });
+  await approvedBefore(page);
+  await setViewer(page, { handle: 'me', publisher: 'Pat', follows: ['alice'] });
+  await open(page);
+  await menu(page, 'channels-open');
+  await page.locator('#channels-go-name').fill('#lost-and-found');
+  await page.locator('#channels-go-name').press('Enter');
+  await expect(page.locator('#channel-dialog h2')).toHaveText('#lost-and-found');
+  await expect.poll(() => shown(page)).toEqual([ULID(1)]);
+  await page.locator('#channel-text').fill('Lost a grey scarf');
+  await page.locator('#channel-send').click();
+  await expect(page.locator('#channel-setup')).toContainText(`Opened ${topic} to everyone`);
+  await expect(page.locator('#channel-posts')).toContainText('Lost a grey scarf');
+
+  await page.locator(`[data-post="${ULID(1)}"] .channel-reply`).click();
+  await page.locator('#channel-text').fill('That is mine');
+  await page.locator('#channel-send').click();
+  await expect.poll(() => channelPosts(log).length).toBe(2);
+  await expect.poll(() => shown(page)).toEqual([ULID(1), postedId(log, 0), postedId(log, 1)]);
+  const [first, reply] = channelPosts(log).map(({ body }) => ({ ...body, message: JSON.parse(body.message) }));
+  expect(first).toMatchObject({ topic, title: 'Pat: Note at #lost-and-found', message: { kind: 'text', text: 'Lost a grey scarf' } });
+  expect(first.message.at).toMatch(/^[0-9a-z]{5}$/);
+  expect(first.message).not.toHaveProperty('place');
+  expect(first.tags).toEqual(['text', 't-lost-and-found', first.message.at]);
+  expect(reply).toMatchObject({ topic, message: { text: 'That is mine', re: ULID(1) } });
 });
 
 test('a place popup opens its channel, and a map can suggest people to follow', async ({ page, context }) => {

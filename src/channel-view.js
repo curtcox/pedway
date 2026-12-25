@@ -398,7 +398,7 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
   }
   async function queueMediaPost(channel, { from: _, ...item }) {
     const handle = getHandle(), topic = topicName(handle, channel), body = signed({ ...item, id: newMediaId() });
-    await outbox.queue({ id: body.id, topic, handle, item: body, body: { topic, ...encodePost(body, { placeName: place?.title ?? null }) }, place: placeOf(place) });
+    await outbox.queue({ id: body.id, topic, handle, item: body, body: { topic, ...encodePost(body, { channel, placeName: place?.title ?? null }) }, place: placeOf(place) });
     render();
   }
   composer.later.onclick = async () => {
@@ -462,7 +462,7 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
     async postMedia(item) {
       if (!frame) { say('Posting is not available in this copy of Pedway Tools.'); return false; }
       try {
-        encodePost(item, { placeName: place?.title ?? null });
+        encodePost(item, { channel: place?.channel, placeName: place?.title ?? null });
         const local = item.src?.cid ? await files?.localFile?.(item.src.cid).catch(() => null) : null;
         if (local && !local.published) {
           say('Publishing media file to HashBin…');

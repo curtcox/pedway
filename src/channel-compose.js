@@ -130,7 +130,7 @@ export function createComposer({ place, say, files, complete = null, canPostLate
         media = { kind: linkKind.value, src: { url } };
       } else if (attachment) media = attachment.media;
       const item = { ...base, ...media };
-      try { return { item, message: encodePost(item, { re: replyTo?.id ?? null, placeName: where.title }) }; }
+      try { return { item, message: encodePost(item, { channel: where.channel, re: replyTo?.id ?? null, placeName: where.title }) }; }
       catch (error) { say(error.message); return null; }
     },
     /** Uploads an attached file to HashBin before posting or scheduling (C3, S2); false when the browser leaves for HashBin. */
