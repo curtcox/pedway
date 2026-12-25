@@ -30,7 +30,7 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
   npm run data:audit lists missing name, opening_hours and wheelchair tags with direct node links.
 - [ ] Fragment Kit publishes a release with the 0.6.0 services ^kit-release who:fragment-kit #external
 - [ ] Re-vendor Fragment Kit from its published release ^kit-revendor after:kit-release
-- [ ] Make each constant and behaviour live in one module (architecture review, 2026-12-20) ^arch-dry
+- [x] Make each constant and behaviour live in one module (architecture review, 2026-12-20) ^arch-dry done:2026-12-24
   Review found hand-copied regexes, duplicated procedures in src/app.js and per-call-site branching; the subtasks fix each. Behaviour must not change: npm test and npm run test:browser stay green.
   - [x] Export the identifier grammar from one module and import it everywhere ^id-grammar who:claude done:2026-12-24
     Handle, message id (ULID), OSM id, geohash, channel and topic regexes are copied into doc.js, channels.js, subetha.js, moderation.js, viewer-settings.js and reminders.js; channels.js should own and export them.
@@ -51,14 +51,16 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
   - [x] Replace SELF_CONTAINED ternaries with one capabilities object ^capabilities who:claude done:2026-12-24
     app.js has 40 SELF_CONTAINED ? null : … branches; declare once what a self-contained copy lacks (services, channels, scheduler, address lookup) and consult it in one place.
     CAPABILITIES and ifCan() in src/deployment.js; only about.js still words its text by SELF_CONTAINED
-  - [/] Move domain operations out of src/app.js so it only wires modules ^app-domain after:app-dedupe,capabilities who:claude
+  - [x] Move domain operations out of src/app.js so it only wires modules ^app-domain after:app-dedupe,capabilities who:claude done:2026-12-24
     savePost, addSharedPin, saveFilteredPosts, remindItem, archiveMyPosts, spotName and channel opening belong in their modules with unit tests; app.js has 18 module-level lets and about 86 onX callbacks.
+    map-items.js, channel-opener.js and schedule.js, with reminderFor/reminderText in reminders.js and postArchive in archive.js; unit tests for all but schedule.js, which the browser tests cover; app.js 1073 → 945 lines. navigate() is left: ^app-navigate
   - [x] Split src/channel-view.js into smaller modules ^channel-view-split after:id-grammar who:claude done:2026-12-24
     945 lines and growing the way app.js did; separate rendering, composing, outbox and room handling.
     outbox.js, channel-post-views.js, channel-compose.js, word-suggestions.js, channel-people.js, channel-room.js; channel-view.js 948 → 504 lines. A post this browser could not store now waits in memory instead of being lost
   - [x] Write architecture rules into AGENTS.md ^arch-rules who:claude done:2026-12-24
     Name the owning module for each kind of constant; derive, never copy; no business logic in app.js; a fix that would cross a module boundary becomes a tl add, not a patch.
     AGENTS.md, Architecture: a table of owning modules, and the rules
+  All subtasks done. Browser tests: Chromium and WebKit here, Firefox in CI
 - [ ] Add tools to CI and release that flag duplication and module-boundary problems ^arch-tools
   The 2026-12-20 review found problems no check catches. CI's test job uses the shared workflow (curtcox/Tools-for-pages-with-state-in-URL-fragments), so checks go in npm test or a new job in .github/workflows/ci.yml before stage.
   - [x] Survey tools that would have flagged the review's findings, and choose some ^arch-tools-survey who:claude done:2026-12-24
@@ -79,6 +81,8 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
   - [ ] Run the new checks in CI before deploy and list them in AGENTS.md ^arch-ci after:dup-check,size-limits,dep-rules,literal-guard
 - [ ] Posting in a topic channel fails: “too rough for an area channel” ^topic-post
   The composer gives topic posts a 5-character geohash on purpose, but encodePost in src/channels.js always calls channelOf() for the tags, which needs 7. Tag them with the topic's channel instead, and test posting in #lost-and-found in a browser; no test does. Found 2026-12-24, older than the refactoring.
+- [ ] Move opening links and files out of navigate() in src/app.js into a tested module ^app-navigate
+  navigate() has complexity 45, the highest in app.js: it handles share links, HashBin CIDs, #data and map links, history entries and errors. Lower app.js's numbers in eslint.config.mjs with it.
 
 ## Diagnostics
 

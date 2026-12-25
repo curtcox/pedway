@@ -1,6 +1,7 @@
 // Unread posts on the map (docs/services-plan.md, U): a small count at each channel's place,
 // which opens the channel. The counts come from src/unread.js; where a channel is comes
 // from locate(channel), the same lookup channel posts use.
+import { element } from './kit.js';
 import { badgeText, unreadLabel } from './unread.js';
 
 /**
@@ -46,5 +47,19 @@ export function createUnreadLayer(L, map, group, { locate, nameOf = async () => 
     },
     /** The count drawn for a channel, or 0 (for tests). */
     count(channel) { return markers.get(channel)?.unreadCount ?? 0; },
+  };
+}
+
+/** The number of unread posts on the Channels button and the app's icon. */
+export function createUnreadCount() {
+  let shown = -1;
+  return {
+    show(total, button) {
+      button?.replaceChildren('Channels', ...(total ? [element('span', String(total), { className: 'menu-count', 'aria-hidden': 'true' })] : []));
+      if (total) button?.setAttribute('aria-label', `Channels, ${total} unread`); else button?.removeAttribute('aria-label');
+      if (total === shown) return;
+      shown = total;
+      if (total) void navigator.setAppBadge?.(total)?.catch(() => {}); else void navigator.clearAppBadge?.()?.catch(() => {});
+    },
   };
 }

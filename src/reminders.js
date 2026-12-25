@@ -3,7 +3,8 @@
 // SubEtha message to https://subetha.us/ with the job's own devicebasedauth.org proof
 // ({{dba.subetha.us}}), so no SubEtha token is ever made; the job says when. cronly jobs
 // take no input, so a job cannot fill in one shared action. Pure functions, shared by tests.
-import { TIME_ZONE, toChicagoWall } from './chicago-time.js';
+import { TIME_ZONE, toChicagoWall, chicagoText } from './chicago-time.js';
+import { KIND_NAMES } from './media.js';
 import { PLACED_GEOHASH, TOPIC, TOPIC_PREFIX } from './identifiers.js';
 
 /** How long before the time a reminder fires. */
@@ -70,6 +71,18 @@ export function reminderContent({ text, due, at = null, link = null, place = nul
   const when = toChicagoWall(due).replace('T', ' ');
   const body = { pedway: 'reminder', v: 1, text: what, due: new Date(due).toISOString(), ...(at ? { at } : {}), ...(link ? { link } : {}), ...(place ? { place: String(place).slice(0, 80) } : {}) };
   return { title: `Reminder: ${what}`.slice(0, 200), message: JSON.stringify(body), tags: ['reminder'], priority: 4, readable: `${what}${place ? ` at ${place}` : ''}, ${when}` };
+}
+
+/** What a reminder about a media item or post says: its note's first line, at its spot, at its time when that is still ahead. */
+export function reminderFor(item, now = Date.now()) {
+  const line = (item.text ?? '').split('\n').find(value => value.trim());
+  const due = Date.parse(item.time);
+  return { text: line?.replace(/[#*_`>[\]]/g, '').trim().slice(0, 120) || KIND_NAMES[item.kind], at: item.at, ...(due > now + 3600e3 ? { due } : {}) };
+}
+
+/** A reminder that arrived, in words: 'Reminder: Lunch at Block 37, Sat 12:00 PM.' */
+export function reminderText({ text, place, due }) {
+  return `Reminder: ${text}${place ? ` at ${place}` : ''}, ${chicagoText(due, { weekday: 'short', hour: 'numeric', minute: '2-digit' })}.`;
 }
 
 /** A reminder message back as { id, text, due (ms), at, link, place }, or null; stale when long past due. */

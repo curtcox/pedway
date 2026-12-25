@@ -100,6 +100,7 @@ src/
   base-map.js                the self-hosted downtown base map (canvas) and its labels
   overlays/                  coordinate overlays: grids.js (pure), overlays.js, readout.js, corners.js
   geo/                       latlon, geohash, usng, chicago-grid, formats (dispatcher), geocode (Nominatim)
+  map-items.js               adding to a map's pins, media and events (pure)
   pins.js, pin-editor.js     pin markers and the edit dialog
   media.js, media-layer.js   media items in words (times, sizes, links) and their markers
   media-filter.js, media-panel.js   which items a filter matches, and the Media panel
@@ -111,13 +112,13 @@ src/
   channel-people.js, channel-room.js  who is followed and muted, and opening topics and hosted rooms
   outbox.js                         posts waiting to be sent, and sending them in order
   profiles.js, person-view.js       followed people's profiles and person dialogs
-  channel-places.js, mentions.js    locating channels, #/@ mentions and suggestions
+  channel-places.js, channel-opener.js, mentions.js  locating and opening channels, #/@ mentions and suggestions
   channel-store.js                  the outbox, kept posts and opened files (IndexedDB)
   post-layer.js                     channel posts on the map
   unread.js, unread-layer.js        per-channel unread counts and map badges
   shares.js, share-post.js, shared-pins.js  sharing maps, pins and events over SubEtha
   events.js, events-layer.js, event-editor.js  events in maps, markers, .ics export and dialog
-  reminders.js, scheduler.js, schedule-dialogs.js  reminders and scheduled posts on cronly
+  schedule.js, reminders.js, scheduler.js, schedule-dialogs.js  reminders and scheduled posts on cronly
   media-editor.js            the Add media dialog
   media-input.js             EXIF, video location check, kinds of files and links, nearby places
   media-capture.js           photo re-saving and sound/video recording

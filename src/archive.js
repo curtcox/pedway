@@ -4,6 +4,7 @@
 import { decodePost } from './channels.js';
 import { LIMITS, mediaLocation, defaultMap, normalizeMediaItem } from './doc.js';
 import { LOOP_CENTER, DEFAULT_ZOOM } from './map-defaults.js';
+import { counted } from './text.js';
 
 /**
  * Collects one handle's posts from SubEtha envelopes, oldest first, deduplicated by item id,
@@ -40,4 +41,12 @@ export function buildArchiveDoc({ envelopes = [], handle, name = '' } = {}) {
   }
   const map = { ...defaultMap(), view: { c: center, z: DEFAULT_ZOOM }, media: items };
   return { doc: { src: title, map }, count: items.length, dropped };
+}
+
+/** One handle's posts as a map to save: { doc, fileName, saved: '3 posts', left } where left says what did not fit. Throws when there are none. */
+export function postArchive({ envelopes, handle, name }) {
+  const { doc, count, dropped } = buildArchiveDoc({ envelopes, handle, name });
+  if (!count) throw new Error(`No posts by @${handle} are kept on this device yet.`);
+  return { doc, fileName: `pedway-archive-${handle}.json`, saved: counted(count, 'post'),
+    left: dropped ? ` (${dropped} older posts left out under the ${LIMITS.media}-item limit.)` : '' };
 }
