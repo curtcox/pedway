@@ -35,11 +35,11 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
   - [/] Export the identifier grammar from one module and import it everywhere ^id-grammar who:claude
     Handle, message id (ULID), OSM id, geohash, channel and topic regexes are copied into doc.js, channels.js, subetha.js, moderation.js, viewer-settings.js and reminders.js; channels.js should own and export them.
     The copies have drifted: doc.js POST_TOPIC allows t-[A-Za-z0-9-]{1,54}, viewer-settings.js ROOM_TOPIC/CHANNEL need lower case without edge hyphens. Decide the rule from SubEtha and slugify(), then test both.
-  - [ ] Derive LAYERS in doc.js from LAYER_DEFAULTS ^derive-layers
+  - [/] Derive LAYERS in doc.js from LAYER_DEFAULTS ^derive-layers who:claude
     doc.js hand-writes LAYERS and tests/doc.test.js:106 asserts it equals LAYER_DEFAULTS; derive it as OVERLAYS already is and drop that test.
   - [ ] Remove copied procedures from src/app.js ^app-dedupe
     openRoom and openChannel repeat title, close-panels and move logic; the [lat, lon] map centre is written inline three times beside mapCentre().
-  - [ ] Look up data layer keys from DATA_LAYERS instead of repeating them ^layer-keys
+  - [/] Look up data layer keys from DATA_LAYERS instead of repeating them ^layer-keys who:claude
     'cta', 'metra', 'access', 'poi', 'intersections' are literals in app.js, layers.js:291 and scripts (build-data, osm-audit, pedway-schematic); mark roles (searchable, routing point) in DATA_LAYERS.
   - [ ] Shared helpers for plurals, the Chicago time zone and limit messages ^shared-idioms
     19 copies of the n === 1 ? '' : 's' ternary, 8 'America/Chicago' literals, and 'at most N' messages built at each call site from LIMITS.
