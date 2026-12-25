@@ -488,7 +488,7 @@ the map, unread counts and map media without changing shared links), and
 
 ### C6. Hosted rooms (built with console-step fallback)
 
-Built (`src/channels.js`, `src/channel-view.js`, `src/channel-list.js`): **Host
+Built (`src/channels.js`, `src/channel-room.js`, `src/channel-list.js`): **Host
 a shared room here** in any channel builds the SubEtha topic policy JSON with
 `allowed_publishers` (with **Copy** and a link to the SubEtha console until
 SubEtha and Fragment Kit expose `allowed_publishers` to app devices) and a

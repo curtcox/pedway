@@ -107,6 +107,9 @@ src/
   channels.js, subetha.js           channel topic names and posts, and reading them from SubEtha
   services.js                       Fragment Kit services (SubEtha and cronly through devicebasedauth.org)
   channel-view.js, channel-list.js  a place's channel, followed channels, and profiles
+  channel-post-views.js, channel-compose.js, word-suggestions.js  a channel's posts, and writing one
+  channel-people.js, channel-room.js  who is followed and muted, and opening topics and hosted rooms
+  outbox.js                         posts waiting to be sent, and sending them in order
   profiles.js, person-view.js       followed people's profiles and person dialogs
   channel-places.js, mentions.js    locating channels, #/@ mentions and suggestions
   channel-store.js                  the outbox, kept posts and opened files (IndexedDB)

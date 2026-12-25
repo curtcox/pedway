@@ -51,10 +51,11 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
   - [x] Replace SELF_CONTAINED ternaries with one capabilities object ^capabilities who:claude done:2026-12-24
     app.js has 40 SELF_CONTAINED ? null : … branches; declare once what a self-contained copy lacks (services, channels, scheduler, address lookup) and consult it in one place.
     CAPABILITIES and ifCan() in src/deployment.js; only about.js still words its text by SELF_CONTAINED
-  - [ ] Move domain operations out of src/app.js so it only wires modules ^app-domain after:app-dedupe,capabilities
+  - [/] Move domain operations out of src/app.js so it only wires modules ^app-domain after:app-dedupe,capabilities who:claude
     savePost, addSharedPin, saveFilteredPosts, remindItem, archiveMyPosts, spotName and channel opening belong in their modules with unit tests; app.js has 18 module-level lets and about 86 onX callbacks.
-  - [/] Split src/channel-view.js into smaller modules ^channel-view-split after:id-grammar who:claude
+  - [x] Split src/channel-view.js into smaller modules ^channel-view-split after:id-grammar who:claude done:2026-12-24
     945 lines and growing the way app.js did; separate rendering, composing, outbox and room handling.
+    outbox.js, channel-post-views.js, channel-compose.js, word-suggestions.js, channel-people.js, channel-room.js; channel-view.js 948 → 504 lines. A post this browser could not store now waits in memory instead of being lost
   - [x] Write architecture rules into AGENTS.md ^arch-rules who:claude done:2026-12-24
     Name the owning module for each kind of constant; derive, never copy; no business logic in app.js; a fix that would cross a module boundary becomes a tl add, not a patch.
     AGENTS.md, Architecture: a table of owning modules, and the rules
@@ -66,13 +67,13 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
   - [x] Fail the build when an owned grammar regex appears outside its module ^literal-guard after:id-grammar who:claude done:2026-12-24
     A unit test in tests/ that scans src/ and scripts/ for the handle, ULID, OSM id, geohash and channel patterns; cheap, no new dependency.
     tests/identifiers.test.js; it found two more copies, in media-input.js and check-data.mjs
-  - [ ] Add copy-paste detection with a threshold that only goes down ^dup-check after:arch-tools-survey
+  - [/] Add copy-paste detection with a threshold that only goes down ^dup-check after:arch-tools-survey who:claude
     Start at today's level so CI passes, then lower it as arch-dry tasks land.
     Use jscpd --min-tokens 25 --min-lines 3 on src: the default size misses openRoom/openChannel
-  - [ ] Add module size and complexity limits ^size-limits after:arch-tools-survey
+  - [/] Add module size and complexity limits ^size-limits after:arch-tools-survey who:claude
     Ratchet from current sizes (app.js 1065, channel-view.js 945 lines) so neither can grow.
     Turn on no-undef in the same ESLint config: node --check and the unit tests miss a dropped import in app.js. ESLint 10 needs Node 22.13
-  - [ ] Add import-boundary rules ^dep-rules after:arch-tools-survey
+  - [/] Add import-boundary rules ^dep-rules after:arch-tools-survey who:claude
     For example: nothing imports app.js, pure modules (doc, channels, data-layers, geo) import no DOM or Leaflet, scripts import only shared pure modules.
     No cycles today. doc.js needs map-defaults, kit and geo/geohash; channels.js needs media and kit: count those as pure too
   - [ ] Run the new checks in CI before deploy and list them in AGENTS.md ^arch-ci after:dup-check,size-limits,dep-rules,literal-guard

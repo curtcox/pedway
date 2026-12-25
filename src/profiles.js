@@ -2,7 +2,7 @@
 // name, the channels it posts to and those it follows; its latest message counts. The map
 // reads the profiles of the people the viewer follows (once per page each) to find their
 // channels in view, and a person's page reads theirs when opened. This viewer's own is
-// sent through the channel outbox (src/channel-view.js).
+// sent through the channel outbox (src/outbox.js).
 import { topicName, decodeProfile, encodeProfile } from './channels.js';
 import { PROFILE } from './identifiers.js';
 import { pollTopic } from './subetha.js';
