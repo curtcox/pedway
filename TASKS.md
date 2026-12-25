@@ -53,11 +53,11 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
     savePost, addSharedPin, saveFilteredPosts, remindItem, archiveMyPosts, spotName and channel opening belong in their modules with unit tests; app.js has 18 module-level lets and about 86 onX callbacks.
   - [ ] Split src/channel-view.js into smaller modules ^channel-view-split after:id-grammar
     945 lines and growing the way app.js did; separate rendering, composing, outbox and room handling.
-  - [ ] Write architecture rules into AGENTS.md ^arch-rules
+  - [/] Write architecture rules into AGENTS.md ^arch-rules who:claude
     Name the owning module for each kind of constant; derive, never copy; no business logic in app.js; a fix that would cross a module boundary becomes a tl add, not a patch.
 - [ ] Add tools to CI and release that flag duplication and module-boundary problems ^arch-tools
   The 2026-12-20 review found problems no check catches. CI's test job uses the shared workflow (curtcox/Tools-for-pages-with-state-in-URL-fragments), so checks go in npm test or a new job in .github/workflows/ci.yml before stage.
-  - [ ] Survey tools that would have flagged the review's findings, and choose some ^arch-tools-survey
+  - [/] Survey tools that would have flagged the review's findings, and choose some ^arch-tools-survey who:claude
     Candidates: jscpd (copy-paste), dependency-cruiser (import rules), ESLint max-lines/complexity/no-restricted-syntax, knip (unused exports). Must work buildless and offline from npm; prefer devDependencies pinned like the rest. Record which finding each would have caught.
   - [x] Fail the build when an owned grammar regex appears outside its module ^literal-guard after:id-grammar who:claude done:2026-12-24
     A unit test in tests/ that scans src/ and scripts/ for the handle, ULID, OSM id, geohash and channel patterns; cheap, no new dependency.
