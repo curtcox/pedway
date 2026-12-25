@@ -5,19 +5,12 @@
 import { normalizeMediaItem } from './doc.js';
 import { KIND_NAMES, publisherName } from './media.js';
 import { isCID } from './kit.js';
+import { HANDLE, MESSAGE_ID, OSM_ID, AREA_GEOHASH, SPOT_GEOHASH, TOPIC, TOPIC_PREFIX, CHANNEL, SLUG_MAX, SHARED, PROFILE, REMINDERS,
+  HANDLE_IN_TEXT, WORD_IN_TEXT, PLACE_REF } from './identifiers.js';
 
-export const NAMESPACE = 'pedway';
 export const SUBETHA_ORIGIN = 'https://subetha.us';
 /** SubEtha keeps a message's body to this many bytes. */
 export const MAX_MESSAGE_BYTES = 4096;
-// SubEtha's handles and topic names (its spec/schema/message.schema.json).
-export const HANDLE = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/;
-const TOPIC = /^@([a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?)\/([A-Za-z0-9_-]{1,64})$/;
-const MESSAGE_ID = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
-const OSM_ID = /^[nwr][1-9][0-9]{0,12}$/, GEOHASH7 = /^[0-9bcdefghjkmnpqrstuvwxyz]{7}$/, GEOHASH9 = /^[0-9bcdefghjkmnpqrstuvwxyz]{9}$/;
-const PREFIX = `${NAMESPACE}_`;
-// The longest slug that still fits SubEtha's 64-character topic names.
-const SLUG_MAX = 64 - PREFIX.length - 2;
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 /**
@@ -38,16 +31,16 @@ export function slugify(text) {
 
 /** Channels within a publisher's namespace: a place, an area with no place, or a topic. */
 export const placeChannel = osmId => { if (!OSM_ID.test(osmId)) throw new Error('A place channel needs an OpenStreetMap id.'); return `p-${osmId}`; };
-export const areaChannel = geohash => { if (!GEOHASH7.test(geohash)) throw new Error('An area channel needs a 7-character geohash.'); return `g-${geohash}`; };
+export const areaChannel = geohash => { if (!AREA_GEOHASH.test(geohash)) throw new Error('An area channel needs a 7-character geohash.'); return `g-${geohash}`; };
 /** A spot: a point with no place in the data, about 5 m across (docs/services-plan.md, C8). */
-export const spotChannel = geohash => { if (!GEOHASH9.test(geohash)) throw new Error('A spot channel needs a 9-character geohash.'); return `s-${geohash}`; };
+export const spotChannel = geohash => { if (!SPOT_GEOHASH.test(geohash)) throw new Error('A spot channel needs a 9-character geohash.'); return `s-${geohash}`; };
 export const topicChannel = name => { const slug = slugify(name); if (!slug) throw new Error('A topic channel needs a name.'); return `t-${slug}`; };
-export const PROFILE = 'profile', REMINDERS = 'reminders', SHARED = 'shared';
+const KINDS = Object.freeze({ p: 'place', g: 'area', s: 'spot', t: 'topic' });
 
 /** '@alice/pedway_p-w114824291'. */
 export function topicName(handle, channel) {
   if (!HANDLE.test(handle)) throw new Error('A SubEtha handle is 1 to 39 lower-case letters, digits and hyphens.');
-  const topic = `@${handle}/${PREFIX}${channel}`;
+  const topic = `@${handle}/${TOPIC_PREFIX}${channel}`;
   if (!TOPIC.test(topic)) throw new Error(`Not a SubEtha topic name: ${topic}`);
   return topic;
 }
@@ -58,8 +51,8 @@ export function topicName(handle, channel) {
  */
 export function parseTopic(topic) {
   const match = TOPIC.exec(String(topic));
-  if (!match || !match[2].startsWith(PREFIX)) return null;
-  const handle = match[1], channel = match[2].slice(PREFIX.length);
+  if (!match || !match[2].startsWith(TOPIC_PREFIX)) return null;
+  const handle = match[1], channel = match[2].slice(TOPIC_PREFIX.length);
   if (channel === PROFILE || channel === REMINDERS || channel === SHARED) return { handle, channel, kind: channel, key: null };
   const parsed = parseChannel(channel);
   return parsed ? { handle, channel, ...parsed } : null;
@@ -67,12 +60,8 @@ export function parseTopic(topic) {
 
 /** 'p-w114824291' → { kind: 'place', key: 'w114824291' }; 'area', 'spot' and 'topic' likewise. Null otherwise. */
 export function parseChannel(channel) {
-  const [, kind, key] = /^([pgst])-(.+)$/.exec(String(channel)) ?? [];
-  if (kind === 'p' && OSM_ID.test(key)) return { kind: 'place', key };
-  if (kind === 'g' && GEOHASH7.test(key)) return { kind: 'area', key };
-  if (kind === 's' && GEOHASH9.test(key)) return { kind: 'spot', key };
-  if (kind === 't' && key.length <= SLUG_MAX && key === slugify(key)) return { kind: 'topic', key };
-  return null;
+  const text = String(channel);
+  return CHANNEL.test(text) && text !== SHARED ? { kind: KINDS[text[0]], key: text.slice(2) } : null;
 }
 
 /** The channel an item belongs in: its place, else the ~150 m area around it. */
@@ -146,10 +135,8 @@ export const postAuthor = post => publisherName(post.item.by);
 // Mentions and links (C2). A person is @alice. A channel is #lost-and-found (a topic), or a
 // readable word and the place's id, #macys~w114824291, or #area~g-dp3wmbx for an area: the
 // word keeps text readable and the id keeps it pointing at exactly one place.
-const PLACE_REF = '(?:g-[0-9b-hjkmnp-z]{7}|s-[0-9b-hjkmnp-z]{9}|[nwr][1-9][0-9]{0,12})';
-const WORD = `[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:~${PLACE_REF})?`;
-const HANDLE_TEXT = '[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?';
-const MENTION = new RegExp(`(^|[^A-Za-z0-9_@#&/.~-])(?:@(${HANDLE_TEXT})|#(${WORD}))(?![A-Za-z0-9_~@-])`, 'g');
+const WORD = `${WORD_IN_TEXT}(?:~${PLACE_REF})?`;
+const MENTION = new RegExp(`(^|[^A-Za-z0-9_@#&/.~-])(?:@(${HANDLE_IN_TEXT})|#(${WORD}))(?![A-Za-z0-9_~@-])`, 'g');
 export const MAX_SHARED = Object.freeze({ people: 50, channels: 100 });
 
 /** How a channel is written after '#': lost-and-found, macys~w114824291, area~g-dp3wmbx or bench~s-dp3wq08p0. */
@@ -163,7 +150,7 @@ export function channelWord(channel, name = null) {
 
 /** 'macys~w114824291' → { channel: 'p-w114824291', word: 'macys' }; null when it names no channel. */
 export function parseChannelWord(text) {
-  const match = new RegExp(`^(${'[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?'})(?:~(${PLACE_REF}))?$`).exec(String(text));
+  const match = new RegExp(`^(${WORD_IN_TEXT})(?:~(${PLACE_REF}))?$`).exec(String(text));
   if (!match) return null;
   const word = slugify(match[1]);
   if (match[2]) return { channel: /^[gs]-/.test(match[2]) ? match[2] : `p-${match[2]}`, word };

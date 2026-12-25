@@ -4,14 +4,13 @@
 // opens like any link. Shares go to a channel, or to @<handle>/pedway_shared, which the
 // people who follow that handle read as "Shared with you". Pure functions, shared by tests.
 import { normalizePin, normalizeEvent, LIMITS } from './doc.js';
-import { parseTopic, MAX_MESSAGE_BYTES, SHARED } from './channels.js';
+import { parseTopic, MAX_MESSAGE_BYTES } from './channels.js';
+import { ITEM_ID, PROFILE, REMINDERS } from './identifiers.js';
 
-export { SHARED };
 /** A pin's note travels cut to this; the map's link, when there is one, has the rest. */
 export const SHARE_NOTE = 1000;
 /** What the poster adds when sharing. */
 export const SHARE_COMMENT = 280;
-const ID = /^[A-Za-z0-9_-]{1,32}$/;
 const bytes = text => new TextEncoder().encode(text).length;
 const clean = (value, max) => typeof value === 'string' ? [...value.replace(/\r\n?/g, '\n')].slice(0, max).join('').trim() : '';
 const oneLine = (value, max) => clean(value, max * 2).replace(/\s+/g, ' ').slice(0, max);
@@ -30,7 +29,7 @@ export function normalizeShare(share) {
   if (!share || typeof share !== 'object') throw new Error('A share is an object.');
   const { kind, id } = share;
   if (kind !== 'map' && kind !== 'pin' && kind !== 'event') throw new Error('A share is of a map, a pin or an event.');
-  if (typeof id !== 'string' || !ID.test(id)) throw new Error('A share needs an id.');
+  if (typeof id !== 'string' || !ITEM_ID.test(id)) throw new Error('A share needs an id.');
   const out = { kind, id };
   const title = oneLine(share.title, LIMITS.title), comment = clean(share.comment, SHARE_COMMENT), by = oneLine(share.by?.name, LIMITS.name);
   if (title) out.title = title;
@@ -78,7 +77,7 @@ export function encodeShare(share) {
 export function decodeShare(envelope) {
   if (!envelope || typeof envelope !== 'object' || (envelope.event && envelope.event !== 'message')) return null;
   const topic = parseTopic(envelope.topic);
-  if (!topic || topic.kind === 'profile' || topic.kind === 'reminders') return null;
+  if (!topic || topic.kind === PROFILE || topic.kind === REMINDERS) return null;
   if (envelope.content_type !== undefined && envelope.content_type !== 'application/json') return null;
   if (typeof envelope.message !== 'string' || !envelope.message.startsWith('{')) return null;
   let body;

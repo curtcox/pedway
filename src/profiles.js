@@ -3,7 +3,8 @@
 // reads the profiles of the people the viewer follows (once per page each) to find their
 // channels in view, and a person's page reads theirs when opened. This viewer's own is
 // sent through the channel outbox (src/channel-view.js).
-import { topicName, PROFILE, decodeProfile, encodeProfile } from './channels.js';
+import { topicName, decodeProfile, encodeProfile } from './channels.js';
+import { PROFILE } from './identifiers.js';
 import { pollTopic } from './subetha.js';
 
 /** SubEtha keeps a message 30 days, so a profile unchanged for 20 is sent again. */

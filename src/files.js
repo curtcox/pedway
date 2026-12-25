@@ -1,7 +1,8 @@
 // Map files: the app's own JSON document, and GeoJSON for other mapping tools.
 // Pure functions, so they run under node:test as well as in the browser.
-import { encodeGeohash, decodeGeohash, GEOHASH_PATTERN } from './geo/geohash.js';
-import { ICONS, LIMITS, DEFAULT_PIN, PIN_CHANNEL, normalizeEvent, inChicago, normalizePin, normalizeMediaItem, pinLocation, mediaLocation, type } from './doc.js';
+import { encodeGeohash, decodeGeohash } from './geo/geohash.js';
+import { LOCATED_CHANNEL, PLACED_GEOHASH, MAP_ID, ITEM_ID } from './identifiers.js';
+import { ICONS, LIMITS, DEFAULT_PIN, normalizeEvent, inChicago, normalizePin, normalizeMediaItem, pinLocation, mediaLocation, type } from './doc.js';
 import { KIND_NAMES, mediaUrl } from './media.js';
 
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
@@ -78,7 +79,7 @@ export function fromGeoJSON(value) {
     // Keep the exact geohash when it still matches the coordinates; otherwise encode them.
     // (Exports write a cell's centre, so a coarse geohash, rounded on purpose, survives too.)
     let at = encodeGeohash(lat, lon, 9);
-    if (typeof props.geohash === 'string' && GEOHASH_PATTERN.test(props.geohash) && props.geohash.length >= 5) {
+    if (typeof props.geohash === 'string' && PLACED_GEOHASH.test(props.geohash)) {
       const cell = decodeGeohash(props.geohash);
       if (Math.abs(cell.lat - lat) < 0.0001 && Math.abs(cell.lon - lon) < 0.0001) at = props.geohash;
     }
@@ -86,7 +87,7 @@ export function fromGeoJSON(value) {
       if (events.length >= LIMITS.events) { skipped.tooMany++; continue; }
       const id = String(feature.id ?? '');
       try {
-        const event = normalizeEvent({ ...props.pedwayEvent, at, id: /^[A-Za-z0-9_-]{1,16}$/.test(id) && !eventIds.has(id) ? id : `e${events.length + 1}x` });
+        const event = normalizeEvent({ ...props.pedwayEvent, at, id: MAP_ID.test(id) && !eventIds.has(id) ? id : `e${events.length + 1}x` });
         eventIds.add(event.id); events.push(event);
       } catch { skipped.badEvent++; }
       continue;
@@ -96,7 +97,7 @@ export function fromGeoJSON(value) {
       const id = String(feature.id ?? '');
       try {
         const item = normalizeMediaItem({ ...props.pedwayMedia, at,
-          id: ID.test(id) && id.length <= LIMITS.mediaId && !mediaIds.has(id) ? id : freshId(mediaIds) });
+          id: ITEM_ID.test(id) && !mediaIds.has(id) ? id : freshId(mediaIds) });
         mediaIds.add(item.id); media.push(item);
       } catch { skipped.badMedia++; }
       continue;
@@ -104,12 +105,12 @@ export function fromGeoJSON(value) {
     if (pins.length >= LIMITS.pins) { skipped.tooMany++; continue; }
     const id = String(feature.id ?? '');
     const pin = normalizePin({
-      id: /^[A-Za-z0-9_-]{1,16}$/.test(id) && !ids.has(id) ? id : 'tmp' + pins.length, at,
+      id: MAP_ID.test(id) && !ids.has(id) ? id : 'tmp' + pins.length, at,
       label: [...firstText(props.name, props.title, props.label)].slice(0, LIMITS.label).join('').trim(),
       md: [...firstText(props.description, props.md, props.notes, props.note)].slice(0, LIMITS.md).join(''),
       icon: ICONS.includes(props.icon) ? props.icon : DEFAULT_PIN.icon,
       color: colour(props['marker-color'] ?? props.color),
-      ...(typeof props.pedwayChannel === 'string' && PIN_CHANNEL.test(props.pedwayChannel) ? { ch: props.pedwayChannel } : {}),
+      ...(typeof props.pedwayChannel === 'string' && LOCATED_CHANNEL.test(props.pedwayChannel) ? { ch: props.pedwayChannel } : {}),
     });
     ids.add(pin.id); pins.push(pin);
   }
@@ -117,7 +118,6 @@ export function fromGeoJSON(value) {
   const title = firstText(meta?.title, value.name, value.title).slice(0, LIMITS.title);
   return { title, meta, pins: renumber(pins), media, events, skipped };
 }
-const ID = /^[A-Za-z0-9_-]+$/;
 function freshId(taken) {
   let n = taken.size + 1;
   while (taken.has('m' + n)) n++;

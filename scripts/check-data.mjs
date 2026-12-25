@@ -7,12 +7,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHICAGO_BOUNDS } from '../src/map-defaults.js';
 import { DATA_LAYERS, POI_CATEGORIES } from '../src/data-layers.js';
+import { OSM_ID } from '../src/identifiers.js';
 import { readCurrent, acceptsSchema, sha256Hex } from '../src/data-snapshot.js';
 import { DATA_DIR, listSnapshots, readManifest } from './snapshots.mjs';
 
 const [[S, W], [N, E]] = CHICAGO_BOUNDS;
 const MAX_BYTES = 300 * 1024;
-const ID = /^[nwr]\d+$/;
 
 function inBounds([lon, lat]) { return Number.isFinite(lat) && Number.isFinite(lon) && lat >= S && lat <= N && lon >= W && lon <= E; }
 const isPoint = p => Array.isArray(p) && p.length === 2 && typeof p[0] === 'number';
@@ -72,7 +72,7 @@ export function checkLayerText(layer, text, name = layer.file) {
   for (const [i, feature] of data.features.entries()) {
     const where = `${name} feature ${feature?.id ?? i}`;
     if (feature?.type !== 'Feature') { errors.push(`${where}: not a Feature`); continue; }
-    if (!(layer.id ?? ID).test(feature.id ?? '')) errors.push(`${where}: id must look like ${layer.id ? layer.id.source : 'n123, w123 or r123'}`);
+    if (!(layer.id ?? OSM_ID).test(feature.id ?? '')) errors.push(`${where}: id must look like ${layer.id ? layer.id.source : 'n123, w123 or r123'}`);
     if (ids.has(feature.id)) errors.push(`${where}: duplicate id`);
     ids.add(feature.id);
     const { geometry, properties } = feature;

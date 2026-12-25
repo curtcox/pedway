@@ -1,6 +1,7 @@
 // One place to parse and format locations in every supported style.
 import { parseLatLon, formatDecimal, formatDms } from './latlon.js';
-import { encodeGeohash, decodeGeohash, GEOHASH_PATTERN } from './geohash.js';
+import { encodeGeohash, decodeGeohash } from './geohash.js';
+import { GEOHASH } from '../identifiers.js';
 import { parseUsng, formatUsng, parseUtm, formatUtm } from './usng.js';
 import { parseGridLocation, describeGrid } from './chicago-grid.js';
 import { CHICAGO_BOUNDS } from '../map-defaults.js';
@@ -37,7 +38,7 @@ export function formatLocation(lat, lon, format = DEFAULT_FORMAT) {
 function geohash(text) {
   const prefixed = /^geohash:\s*(\S+)$/i.exec(text);
   const value = (prefixed ? prefixed[1] : text).toLowerCase();
-  if (!GEOHASH_PATTERN.test(value) || (!prefixed && value.length < 5)) return null;
+  if (!GEOHASH.test(value) || (!prefixed && value.length < 5)) return null;
   const { lat, lon } = decodeGeohash(value);
   return { lat, lon, explicit: Boolean(prefixed) };
 }

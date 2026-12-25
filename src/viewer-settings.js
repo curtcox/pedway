@@ -3,6 +3,7 @@
 import { FORMAT_IDS, DEFAULT_FORMAT } from './geo/formats.js';
 import { MEDIA_KINDS } from './doc.js';
 import { isCID } from './kit.js';
+import { HANDLE, MESSAGE_ID, ITEM_ID, ROOM_TOPIC, CHANNEL, SPOT_CHANNEL } from './identifiers.js';
 
 const KEY = 'pedway.viewer.v1';
 function read() {
@@ -42,7 +43,6 @@ export function setAutoLoad(value) { if (AUTOLOAD.includes(value)) write({ autol
 
 // Channels (docs/media-and-chat.md, C2 and C5): whom this viewer follows and mutes, posts
 // they hid, and the SubEtha handle they post as. None of it travels in links.
-const HANDLE = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/, MESSAGE_ID = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
 const list = (value, pattern, max) => Array.isArray(value) ? [...new Set(value.filter(entry => typeof entry === 'string' && pattern.test(entry)))].slice(-max) : [];
 export const getFollows = () => list(read().follows, HANDLE, 500);
 export const setFollows = handles => write({ follows: list(handles, HANDLE, 500) });
@@ -52,7 +52,6 @@ export const setMutes = handles => write({ mutes: list(handles, HANDLE, 500) });
 export const getHidden = () => list(read().hidden, MESSAGE_ID, 1000);
 export const setHidden = ids => write({ hidden: list(ids, MESSAGE_ID, 1000) });
 // Hidden map media items, hidden media kinds, and the viewer-side "only people I follow" toggle (C5, M5).
-const ITEM_ID = /^[A-Za-z0-9_-]{1,32}$/;
 export const getHiddenItems = () => list(read().hiddenItems, ITEM_ID, 1000);
 export const setHiddenItems = ids => write({ hiddenItems: list(ids, ITEM_ID, 1000) });
 const KIND_SET = new Set(MEDIA_KINDS);
@@ -64,7 +63,6 @@ export const setHiddenKinds = kinds => write({ hiddenKinds: [...new Set((kinds ?
 export const getOnlyFollowing = () => read().onlyFollowing === true;
 export const setOnlyFollowing = on => write({ onlyFollowing: Boolean(on) });
 // Hosted rooms this viewer joined (C6): full SubEtha topics such as '@alice/pedway_t-regulars'.
-const ROOM_TOPIC = /^@[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/pedway_(?:p-[nwr][1-9][0-9]{0,12}|g-[0-9b-hjkmnp-z]{7}|s-[0-9b-hjkmnp-z]{9}|t-[a-z0-9](?:[a-z0-9-]{0,53}[a-z0-9])?)$/;
 export const getRooms = () => list(read().rooms, ROOM_TOPIC, 50);
 export const setRooms = rooms => write({ rooms: list(rooms, ROOM_TOPIC, 50) });
 // Latest archive CID for this viewer's profile (C7).
@@ -74,7 +72,6 @@ export function getHandle() { const { handle } = read(); return typeof handle ==
 export function setHandle(handle) { write({ handle: HANDLE.test(handle ?? '') ? handle : null }); }
 
 // Channels this viewer follows and posts to (C2), oldest first. Both go into their profile.
-const CHANNEL = /^(?:shared|p-[nwr][1-9][0-9]{0,12}|g-[0-9b-hjkmnp-z]{7}|s-[0-9b-hjkmnp-z]{9}|t-[a-z0-9](?:[a-z0-9-]{0,53}[a-z0-9])?)$/;
 export const getChannels = () => list(read().channels, CHANNEL, 100);
 export const setChannels = channels => write({ channels: list(channels, CHANNEL, 100) });
 export const getPosted = () => list(read().posted, CHANNEL, 100);
@@ -90,15 +87,15 @@ export function getProfileSent() {
 export const setProfileSent = sent => write({ profileSent: sent ? { message: String(sent.message), at: Number(sent.at) } : null });
 
 // Names this viewer gave spot channels (C8): spots have none in the data. Sent in the profile.
-const SPOT = /^s-[0-9b-hjkmnp-z]{9}$/, NAMES_LIMIT = 100;
+const NAMES_LIMIT = 100;
 export function getSpotNames() {
   const { spotNames } = read();
   if (!spotNames || typeof spotNames !== 'object') return {};
-  return Object.fromEntries(Object.entries(spotNames).filter(([channel, name]) => SPOT.test(channel) && typeof name === 'string' && name.trim()).map(([c, n]) => [c, n.trim().slice(0, 80)]));
+  return Object.fromEntries(Object.entries(spotNames).filter(([channel, name]) => SPOT_CHANNEL.test(channel) && typeof name === 'string' && name.trim()).map(([c, n]) => [c, n.trim().slice(0, 80)]));
 }
 export function setSpotName(channel, name) {
   const clean = String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
-  if (!SPOT.test(channel) || !clean) return false;
+  if (!SPOT_CHANNEL.test(channel) || !clean) return false;
   const current = getSpotNames();
   if (current[channel] === clean) return false;
   delete current[channel];

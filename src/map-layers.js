@@ -58,8 +58,15 @@ export const MAP_LAYERS = Object.freeze([
   { key: 'unread', group: 'map', title: 'Unread channel posts', source: { kind: 'channels' }, default: true, channels: true },
 ].map(Object.freeze));
 
+// The order a map document writes its layers in. It is part of the text of every link and
+// saved map, whose CID the library knows it by, so it never changes, however MAP_LAYERS is
+// arranged. A new layer needs no entry: it is written after these.
+const WRITTEN_ORDER = ['pedway', 'access', 'cta', 'metra', 'restroom', 'food', 'store', 'museum', 'park', 'media', 'events', 'posts', 'unread',
+  'green', 'water', 'streets', 'rail', 'buildings', 'labels'];
+const written = key => (WRITTEN_ORDER.indexOf(key) + 1) || WRITTEN_ORDER.length + 1;
 /** The layer keys a map document holds, with each one's default. */
-export const LAYER_DEFAULTS = Object.freeze(Object.fromEntries(MAP_LAYERS.map(layer => [layer.key, layer.default])));
+export const LAYER_DEFAULTS = Object.freeze(Object.fromEntries(MAP_LAYERS.map(layer => [layer.key, layer.default])
+  .sort(([a], [b]) => written(a) - written(b))));
 
 // Where the base map comes from: the self-hosted downtown map with OpenStreetMap's
 // tiles around it, either one alone, or none (only the data shapes).

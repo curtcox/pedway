@@ -1,6 +1,7 @@
 // Geohash encode/decode (https://en.wikipedia.org/wiki/Geohash).
+import { GEOHASH } from '../identifiers.js';
+
 const BASE32 = '0123456789bcdefghjkmnpqrstuvwxyz';
-export const GEOHASH_PATTERN = /^[0123456789bcdefghjkmnpqrstuvwxyz]{1,12}$/;
 
 export function encodeGeohash(lat, lon, precision = 9) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) throw new Error('Coordinates are out of range.');
@@ -19,7 +20,7 @@ export function encodeGeohash(lat, lon, precision = 9) {
 
 /** Returns the cell's centre and its half-size in degrees. */
 export function decodeGeohash(hash) {
-  if (typeof hash !== 'string' || !GEOHASH_PATTERN.test(hash)) throw new Error('Invalid geohash.');
+  if (typeof hash !== 'string' || !GEOHASH.test(hash)) throw new Error('Invalid geohash.');
   const latRange = [-90, 90], lonRange = [-180, 180];
   let even = true;
   for (const char of hash) {

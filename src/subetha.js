@@ -2,8 +2,8 @@
 // need no account and no credential, so these are plain fetches from the page; posting
 // goes through Fragment Kit's services and the devicebasedauth.org frame (src/services.js).
 import { SUBETHA_ORIGIN } from './channels.js';
+import { MESSAGE_ID } from './identifiers.js';
 
-const MESSAGE_ID = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
 const request = { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' };
 
 /** Splits NDJSON text into envelopes, skipping lines that are not JSON objects. */

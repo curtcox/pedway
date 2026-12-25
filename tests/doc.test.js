@@ -101,9 +101,12 @@ test('example ids are unique and every example is valid', () => {
   assert.ok(normalized.some(doc => doc.map.pins.some(pin => pin.ch?.startsWith('s-'))), 'missing spot channel example');
 });
 
-test('the document’s layers are exactly the map’s layers, with the same defaults', async () => {
-  const { LAYER_DEFAULTS } = await import('../src/map-layers.js');
-  assert.deepEqual(LAYERS, LAYER_DEFAULTS);
+test('a map is written with its fields in the same order as ever, so saved maps keep their CIDs', () => {
+  // deepEqual ignores the order of keys; the text does not. Extend this only at the end of a record.
+  assert.equal(JSON.stringify(type.normalize({ src: '', map: {} })), '{"src":"","map":{"view":{"c":[41.8837,-87.6278],"z":16},"level":"both","base":"both",'
+    + '"layers":{"pedway":true,"access":true,"cta":true,"metra":true,"restroom":true,"food":false,"store":false,"museum":false,"park":false,'
+    + '"media":true,"events":true,"posts":true,"unread":true,"green":true,"water":true,"streets":true,"rail":true,"buildings":true,"labels":true},'
+    + '"overlays":{"latlon":false,"geohash":false,"usng":false,"grid":false},"pins":[],"media":[],"gps":false}}');
 });
 
 test('an unknown field says the map may come from a newer version', () => {

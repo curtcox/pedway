@@ -1,14 +1,12 @@
 // The shareable map document: everything a link carries.
-import { encodeGeohash, decodeGeohash, GEOHASH_PATTERN } from './geo/geohash.js';
+import { encodeGeohash, decodeGeohash } from './geo/geohash.js';
+import { MAP_ID, MAP_ID_MAX, ITEM_ID, ITEM_ID_MAX, OSM_ID, PLACED_GEOHASH, LOCATED_CHANNEL, POST_TOPIC, MESSAGE_ID, HANDLE } from './identifiers.js';
 import { LOOP_CENTER, DEFAULT_ZOOM, MIN_ZOOM, MAX_ZOOM, CHICAGO_BOUNDS } from './map-defaults.js';
-import { OVERLAY_DEFAULTS } from './map-layers.js';
+import { LAYER_DEFAULTS, OVERLAY_DEFAULTS } from './map-layers.js';
 import { isCID } from './kit.js';
 
-export const LAYERS = Object.freeze({
-  pedway: true, access: true, cta: true, metra: true, restroom: true,
-  food: false, store: false, museum: false, park: false, media: true, events: true, posts: true, unread: true,
-  green: true, water: true, streets: true, rail: true, buildings: true, labels: true,
-});
+// The data and document layers, each with its default (MAP_LAYERS in map-layers.js).
+export const LAYERS = LAYER_DEFAULTS;
 // Where the base map comes from (BASE_MODES in map-layers.js).
 export const BASES = Object.freeze(['both', 'local', 'osm', 'none']);
 // Coordinate overlays: latitude/longitude, geohash, USNG, and the address grid with corners.
@@ -16,21 +14,17 @@ export const OVERLAYS = OVERLAY_DEFAULTS;
 export const LEVELS = Object.freeze(['both', 'pedway', 'street']);
 export const ICONS = Object.freeze(['pin', 'star', 'door', 'train', 'food', 'restroom', 'info', 'flag']);
 export const DEFAULT_PIN = Object.freeze({ label: '', icon: 'pin', color: '#c0392b', md: '' });
-export const LIMITS = Object.freeze({ title: 120, pins: 200, label: 80, md: 10000, id: 16,
-  media: 200, mediaId: 32, mediaText: 1000, name: 80, url: 2000, filterBy: 50, follow: 50, events: 100, eventMd: 2000 });
+export const LIMITS = Object.freeze({ title: 120, pins: 200, label: 80, md: 10000, id: MAP_ID_MAX,
+  media: 200, mediaId: ITEM_ID_MAX, mediaText: 1000, name: 80, url: 2000, filterBy: 50, follow: 50, events: 100, eventMd: 2000 });
 // Media items: photos, sounds, videos, text and links tied to a time and a place (docs/media-and-chat.md).
 export const MEDIA_KINDS = Object.freeze(['photo', 'audio', 'video', 'text', 'link']);
 export const MEDIA_LEVELS = Object.freeze(['pedway', 'street']);
 // The MIME family each kind's file must belong to, when the item says its type.
 const KIND_TYPES = Object.freeze({ photo: 'image/', audio: 'audio/', video: 'video/' });
-const ID = /^[A-Za-z0-9_-]+$/, COLOR = /^#[0-9a-f]{6}$/;
-const MIME = /^[a-z]+\/[a-z0-9.+-]{1,60}$/, EXT = /^[a-z0-9]{1,8}$/, HANDLE = /^[A-Za-z0-9_-]{1,64}$/;
-// An OpenStreetMap node, way or relation id, as the data snapshot writes them (w114824291 is Macy's).
-const OSM_ID = /^[nwr][1-9][0-9]{0,12}$/;
-// A SubEtha channel topic in Pedway's namespace (src/channels.js), and a message id (a ULID).
-const POST_TOPIC = /^@[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/pedway_(?:[pgst]-[A-Za-z0-9-]{1,54}|shared)$/;
-const MESSAGE_ID = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
-const SUBETHA_HANDLE = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/;
+const COLOR = /^#[0-9a-f]{6}$/;
+const MIME = /^[a-z]+\/[a-z0-9.+-]{1,60}$/, EXT = /^[a-z0-9]{1,8}$/;
+// A publisher's handle as a map's author typed it: looser than a SubEtha handle, and never trusted as one.
+const BY_HANDLE = /^[A-Za-z0-9_-]{1,64}$/;
 // A date and time with its offset from UTC, to the minute or the second.
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})$/;
 
@@ -78,19 +72,18 @@ function normalizeSwitches(value = {}, defaults, what) {
   return result;
 }
 
-export const PIN_CHANNEL = /^(?:p-[nwr][1-9][0-9]{0,12}|g-[0-9b-hjkmnp-z]{7}|s-[0-9b-hjkmnp-z]{9})$/;
 export function normalizePin(pin) {
   if (!plain(pin)) fail('Each pin must be an object.');
   only(pin, ['id', 'at', 'label', 'icon', 'color', 'md', 'ch'], 'pin');
-  if (typeof pin.id !== 'string' || !ID.test(pin.id) || pin.id.length > LIMITS.id) fail('Pin id must be 1 to 16 letters, digits, - or _.');
-  if (typeof pin.at !== 'string' || !GEOHASH_PATTERN.test(pin.at) || pin.at.length < 5) fail(`Pin ${pin.id} needs a geohash location of at least 5 characters.`);
+  if (typeof pin.id !== 'string' || !MAP_ID.test(pin.id)) fail(`Pin id must be 1 to ${LIMITS.id} letters, digits, - or _.`);
+  if (typeof pin.at !== 'string' || !PLACED_GEOHASH.test(pin.at)) fail(`Pin ${pin.id} needs a geohash location of at least 5 characters.`);
   const { lat, lon } = decodeGeohash(pin.at);
   if (!inChicago(lat, lon)) fail(`Pin ${pin.id} is outside the Chicago area.`);
   const icon = pin.icon ?? DEFAULT_PIN.icon, color = (pin.color ?? DEFAULT_PIN.color).toLowerCase();
   if (!ICONS.includes(icon)) fail(`Pin ${pin.id} has an unknown icon.`);
   if (!COLOR.test(color)) fail(`Pin ${pin.id} colour must look like #rrggbb.`);
   // A pin's channel (docs/services-plan.md, C8): a place, area or spot, so whoever opens the map finds it.
-  if (pin.ch !== undefined && (typeof pin.ch !== 'string' || !PIN_CHANNEL.test(pin.ch))) fail(`Pin ${pin.id} channel must be a place, area or spot channel.`);
+  if (pin.ch !== undefined && (typeof pin.ch !== 'string' || !LOCATED_CHANNEL.test(pin.ch))) fail(`Pin ${pin.id} channel must be a place, area or spot channel.`);
   return { id: pin.id, at: pin.at, label: text(pin.label, LIMITS.label, 'Pin label'), icon, color, md: text(pin.md, LIMITS.md, 'Pin note'),
     ...(pin.ch ? { ch: pin.ch } : {}) };
 }
@@ -128,10 +121,10 @@ function normalizeSource(src, kind, id) {
 export function normalizeMediaItem(item) {
   if (!plain(item)) fail('Each media item must be an object.');
   only(item, ['id', 'kind', 'src', 'w', 'h', 'dur', 'at', 'level', 'place', 'time', 'by', 'text', 'from'], 'media');
-  if (typeof item.id !== 'string' || !ID.test(item.id) || item.id.length > LIMITS.mediaId) fail(`Media id must be 1 to ${LIMITS.mediaId} letters, digits, - or _.`);
+  if (typeof item.id !== 'string' || !ITEM_ID.test(item.id)) fail(`Media id must be 1 to ${LIMITS.mediaId} letters, digits, - or _.`);
   const id = item.id;
   if (!MEDIA_KINDS.includes(item.kind)) fail(`Media ${id} kind must be ${MEDIA_KINDS.join(', ')}.`);
-  if (typeof item.at !== 'string' || !GEOHASH_PATTERN.test(item.at) || item.at.length < 5) fail(`Media ${id} needs a geohash location of at least 5 characters.`);
+  if (typeof item.at !== 'string' || !PLACED_GEOHASH.test(item.at)) fail(`Media ${id} needs a geohash location of at least 5 characters.`);
   const { lat, lon } = decodeGeohash(item.at);
   if (!inChicago(lat, lon)) fail(`Media ${id} is outside the Chicago area.`);
   if (typeof item.time !== 'string' || !TIME.test(item.time) || !Number.isFinite(Date.parse(item.time))) fail(`Media ${id} time must look like 2026-11-28T17:05:00-06:00.`);
@@ -160,7 +153,7 @@ export function normalizeMediaItem(item) {
     const by = {};
     if (item.by.name !== undefined) by.name = text(item.by.name, LIMITS.name, 'Publisher name');
     if (item.by.handle !== undefined) {
-      if (typeof item.by.handle !== 'string' || !HANDLE.test(item.by.handle)) fail(`Media ${id} handle must be 1 to 64 letters, digits, - or _.`);
+      if (typeof item.by.handle !== 'string' || !BY_HANDLE.test(item.by.handle)) fail(`Media ${id} handle must be 1 to 64 letters, digits, - or _.`);
       by.handle = item.by.handle;
     }
     if (by.name || by.handle) result.by = by;
@@ -223,7 +216,7 @@ export function normalizeFilter(filter = {}) {
   }
   if ((filter.near !== undefined || filter.r !== undefined) !== (result.where === 'near')) fail('A filter has near and r exactly when where is near.');
   if (result.where === 'near') {
-    if (typeof filter.near !== 'string' || !GEOHASH_PATTERN.test(filter.near) || filter.near.length < 5) fail('Filter near needs a geohash of at least 5 characters.');
+    if (typeof filter.near !== 'string' || !PLACED_GEOHASH.test(filter.near)) fail('Filter near needs a geohash of at least 5 characters.');
     const { lat, lon } = decodeGeohash(filter.near);
     if (!inChicago(lat, lon)) fail('Filter near is outside the Chicago area.');
     if (!Number.isInteger(filter.r) || filter.r < FILTER_RADII.min || filter.r > FILTER_RADII.max) fail(`Filter r must be a whole number of metres from ${FILTER_RADII.min} to ${FILTER_RADII.max}.`);
@@ -246,7 +239,7 @@ export function normalizeFilter(filter = {}) {
 export function normalizeEvent(event) {
   if (!plain(event)) fail('Each event must be an object.');
   only(event, ['id', 'title', 'start', 'end', 'at', 'place', 'md', 'ch'], 'event');
-  if (typeof event.id !== 'string' || !ID.test(event.id) || event.id.length > LIMITS.id) fail('Event id must be 1 to 16 letters, digits, - or _.');
+  if (typeof event.id !== 'string' || !MAP_ID.test(event.id)) fail(`Event id must be 1 to ${LIMITS.id} letters, digits, - or _.`);
   const id = event.id;
   const title = text(event.title, LIMITS.title, `Event ${id} title`).trim();
   if (!title) fail(`Event ${id} needs a title.`);
@@ -260,7 +253,7 @@ export function normalizeEvent(event) {
     result.end = when('end');
     if (Date.parse(result.end) < Date.parse(result.start)) fail(`Event ${id} ends before it starts.`);
   }
-  if (typeof event.at !== 'string' || !GEOHASH_PATTERN.test(event.at) || event.at.length < 5) fail(`Event ${id} needs a geohash location of at least 5 characters.`);
+  if (typeof event.at !== 'string' || !PLACED_GEOHASH.test(event.at)) fail(`Event ${id} needs a geohash location of at least 5 characters.`);
   const { lat, lon } = decodeGeohash(event.at);
   if (!inChicago(lat, lon)) fail(`Event ${id} is outside the Chicago area.`);
   result.at = event.at;
@@ -270,7 +263,7 @@ export function normalizeEvent(event) {
   }
   result.md = text(event.md, LIMITS.eventMd, `Event ${id} note`);
   if (event.ch !== undefined) {
-    if (typeof event.ch !== 'string' || !PIN_CHANNEL.test(event.ch)) fail(`Event ${id} channel must be a place, area or spot channel.`);
+    if (typeof event.ch !== 'string' || !LOCATED_CHANNEL.test(event.ch)) fail(`Event ${id} channel must be a place, area or spot channel.`);
     result.ch = event.ch;
   }
   return result;
@@ -301,7 +294,7 @@ export function normalizeMap(map = {}) {
   const filter = normalizeFilter(map.filter);
   // A community list (docs/media-and-chat.md, C2): SubEtha handles the map suggests following.
   const follow = map.follow ?? [];
-  if (!Array.isArray(follow) || follow.length > LIMITS.follow || !follow.every(handle => typeof handle === 'string' && SUBETHA_HANDLE.test(handle))) fail(`follow must be a list of at most ${LIMITS.follow} SubEtha handles such as alice.`);
+  if (!Array.isArray(follow) || follow.length > LIMITS.follow || !follow.every(handle => typeof handle === 'string' && HANDLE.test(handle))) fail(`follow must be a list of at most ${LIMITS.follow} SubEtha handles such as alice.`);
   return { view: normalizeView(map.view), level, base, layers: normalizeSwitches(map.layers, LAYERS, 'layer'),
     overlays: normalizeSwitches(map.overlays, OVERLAYS, 'overlay'), pins: normalized, media: items, ...(events.length ? { events } : {}),
     ...(Object.keys(filter).length ? { filter } : {}), ...(follow.length ? { follow: [...new Set(follow)] } : {}), gps: map.gps ?? false };

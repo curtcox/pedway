@@ -3,7 +3,7 @@
 import { element } from './kit.js';
 import { mediaLocation } from './doc.js';
 import { KIND_NAMES, mediaUrl, mediaTitle, publisherName, formatTime } from './media.js';
-import { HANDLE } from './channels.js';
+import { HANDLE } from './identifiers.js';
 import { renderRich } from './mentions.js';
 import { locationView } from './location-view.js';
 import { externalLinks } from './external.js';

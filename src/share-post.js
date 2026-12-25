@@ -2,7 +2,8 @@
 // choices: the people who follow you, the channel of the pin or the map's area, the
 // channels you follow, or any #name. Posting itself happens in the channel's dialog.
 import { createDialog, element } from './kit.js';
-import { parseChannelWord, channelLabel, SHARED } from './channels.js';
+import { parseChannelWord, channelLabel } from './channels.js';
+import { SHARED } from './identifiers.js';
 import { SHARE_COMMENT, shareName, shareLinkTooLong } from './shares.js';
 import { mediaTitle } from './media.js';
 

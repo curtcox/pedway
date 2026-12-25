@@ -2,7 +2,8 @@
 // channel's name and centre come from the map's data, an area's from its geohash, and a
 // topic has neither. Also what # and @ complete to while a post is written.
 import { decodeGeohash } from './geo/geohash.js';
-import { parseChannel, channelWord, channelLabel, slugify, HANDLE } from './channels.js';
+import { parseChannel, channelWord, channelLabel, slugify } from './channels.js';
+import { HANDLE } from './identifiers.js';
 import { nearbyPlaces } from './media-input.js';
 
 /** A feature's centre as [lat, lon]: a point's own, or the middle of a shape's outer ring. */

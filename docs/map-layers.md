@@ -30,7 +30,7 @@ snapshot store described in [data-history.md](data-history.md).
 ## The layer model
 
 `src/map-layers.js` is the registry, shared by the browser and the unit tests
-(which hold the document's `LAYERS` equal to the registry's `LAYER_DEFAULTS`):
+(the document's `LAYERS` are the registry's `LAYER_DEFAULTS`):
 
 * `LAYER_GROUPS`, the Layers panel's sections: *Base map*, *Pedway and transit*,
   *Places*, *On this map*, *Coordinates*.

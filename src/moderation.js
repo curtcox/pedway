@@ -2,10 +2,8 @@
 // muted handles, hidden channel posts, hidden map items, and hidden media kinds.
 // Lists are shared manually as files and never applied automatically.
 import { MEDIA_KINDS } from './doc.js';
+import { HANDLE, MESSAGE_ID, ITEM_ID } from './identifiers.js';
 
-const HANDLE = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/;
-const MESSAGE_ID = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
-const ITEM_ID = /^[A-Za-z0-9_-]{1,32}$/;
 const KIND_SET = new Set(MEDIA_KINDS);
 
 export const MODERATION_LIMITS = Object.freeze({ mutes: 500, hidden: 1000, hiddenItems: 1000 });

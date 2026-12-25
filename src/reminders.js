@@ -4,10 +4,9 @@
 // ({{dba.subetha.us}}), so no SubEtha token is ever made; the job says when. cronly jobs
 // take no input, so a job cannot fill in one shared action. Pure functions, shared by tests.
 import { toChicagoWall } from './media.js';
+import { PLACED_GEOHASH, TOPIC, TOPIC_PREFIX } from './identifiers.js';
 
 export const TIMEZONE = 'America/Chicago';
-/** Reminders go to the viewer's own private topic, @<handle>/pedway_reminders. */
-export const REMINDERS = 'reminders';
 /** How long before the time a reminder fires. */
 export const LEADS = Object.freeze([
   { key: '0', ms: 0, label: 'At the time' },
@@ -82,7 +81,7 @@ export function decodeReminder(message, { now = Date.now() } = {}) {
   if (!body || body.pedway !== 'reminder' || body.v !== 1 || typeof body.text !== 'string') return null;
   const due = Date.parse(body.due);
   if (!Number.isFinite(due)) return null;
-  return { id: message.id, text: body.text.slice(0, 120), due, at: typeof body.at === 'string' && /^[0-9b-hjkmnp-z]{5,12}$/.test(body.at) ? body.at : null,
+  return { id: message.id, text: body.text.slice(0, 120), due, at: typeof body.at === 'string' && PLACED_GEOHASH.test(body.at) ? body.at : null,
     link: typeof body.link === 'string' && body.link.startsWith('#') ? body.link : null, place: typeof body.place === 'string' ? body.place.slice(0, 80) : null,
     stale: now - due > STALE_MS };
 }
@@ -92,7 +91,8 @@ export function decodeReminder(message, { now = Date.now() } = {}) {
  * content { title, message, tags, priority } as SubEtha takes it.
  */
 export function publishAction(topic, { title, message, tags, priority }) {
-  if (!/^@[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?\/pedway_[A-Za-z0-9_-]{1,57}$/.test(topic)) throw new Error('A scheduled message goes to one of your Pedway topics.');
+  const name = TOPIC.exec(topic)?.[2] ?? '';
+  if (!name.startsWith(TOPIC_PREFIX) || name === TOPIC_PREFIX) throw new Error('A scheduled message goes to one of your Pedway topics.');
   const body = JSON.stringify({ topic, ...(title ? { title } : {}), message, ...(tags?.length ? { tags } : {}), ...(priority ? { priority } : {}) });
   if (body.length > 32768) throw new Error('This message is too long to schedule.');
   return { type: 'http', method: 'POST', url: 'https://subetha.us/', headers: { Authorization: '{{dba.subetha.us}}', 'Content-Type': 'application/json' },

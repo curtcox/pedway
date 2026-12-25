@@ -5,7 +5,8 @@
 // through the outbox (C4).
 import { createDialog, element, computeCID } from './kit.js';
 import { encodeGeohash } from './geo/geohash.js';
-import { SUBETHA_ORIGIN, HANDLE, ulidAt, topicName, encodePost, decodePost, parseTopic, parseChannel, hostedPolicy, roomFragment, PROFILE, SHARED } from './channels.js';
+import { SUBETHA_ORIGIN, ulidAt, topicName, encodePost, decodePost, parseTopic, parseChannel, hostedPolicy, roomFragment } from './channels.js';
+import { HANDLE, SHARED, PROFILE } from './identifiers.js';
 import { encodeShare, decodeShare, shareName } from './shares.js';
 import { eventTimeText } from './events.js';
 import { pollTopic, streamTopics } from './subetha.js';

@@ -32,11 +32,13 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
 - [ ] Re-vendor Fragment Kit from its published release ^kit-revendor after:kit-release
 - [ ] Make each constant and behaviour live in one module (architecture review, 2026-12-20) ^arch-dry
   Review found hand-copied regexes, duplicated procedures in src/app.js and per-call-site branching; the subtasks fix each. Behaviour must not change: npm test and npm run test:browser stay green.
-  - [/] Export the identifier grammar from one module and import it everywhere ^id-grammar who:claude
+  - [x] Export the identifier grammar from one module and import it everywhere ^id-grammar who:claude done:2026-12-24
     Handle, message id (ULID), OSM id, geohash, channel and topic regexes are copied into doc.js, channels.js, subetha.js, moderation.js, viewer-settings.js and reminders.js; channels.js should own and export them.
     The copies have drifted: doc.js POST_TOPIC allows t-[A-Za-z0-9-]{1,54}, viewer-settings.js ROOM_TOPIC/CHANNEL need lower case without edge hyphens. Decide the rule from SubEtha and slugify(), then test both.
-  - [/] Derive LAYERS in doc.js from LAYER_DEFAULTS ^derive-layers who:claude
+    src/identifiers.js owns it (doc.js and channels.js import each other's side, so channels.js could not). Topic rule: what slugify() makes, up to 55 characters, so SubEtha's 64-character names fit. doc.js stopped at 54, which dropped posts in channels with the longest names
+  - [x] Derive LAYERS in doc.js from LAYER_DEFAULTS ^derive-layers who:claude done:2026-12-24
     doc.js hand-writes LAYERS and tests/doc.test.js:106 asserts it equals LAYER_DEFAULTS; derive it as OVERLAYS already is and drop that test.
+    Values derive from MAP_LAYERS; the written order stays fixed, since it is part of every saved map's CID (tested)
   - [ ] Remove copied procedures from src/app.js ^app-dedupe
     openRoom and openChannel repeat title, close-panels and move logic; the [lat, lon] map centre is written inline three times beside mapCentre().
   - [/] Look up data layer keys from DATA_LAYERS instead of repeating them ^layer-keys who:claude
@@ -55,8 +57,9 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
   The 2026-12-20 review found problems no check catches. CI's test job uses the shared workflow (curtcox/Tools-for-pages-with-state-in-URL-fragments), so checks go in npm test or a new job in .github/workflows/ci.yml before stage.
   - [ ] Survey tools that would have flagged the review's findings, and choose some ^arch-tools-survey
     Candidates: jscpd (copy-paste), dependency-cruiser (import rules), ESLint max-lines/complexity/no-restricted-syntax, knip (unused exports). Must work buildless and offline from npm; prefer devDependencies pinned like the rest. Record which finding each would have caught.
-  - [ ] Fail the build when an owned grammar regex appears outside its module ^literal-guard after:id-grammar
+  - [x] Fail the build when an owned grammar regex appears outside its module ^literal-guard after:id-grammar who:claude done:2026-12-24
     A unit test in tests/ that scans src/ and scripts/ for the handle, ULID, OSM id, geohash and channel patterns; cheap, no new dependency.
+    tests/identifiers.test.js; it found two more copies, in media-input.js and check-data.mjs
   - [ ] Add copy-paste detection with a threshold that only goes down ^dup-check after:arch-tools-survey
     Start at today's level so CI passes, then lower it as arch-dry tasks land.
   - [ ] Add module size and complexity limits ^size-limits after:arch-tools-survey

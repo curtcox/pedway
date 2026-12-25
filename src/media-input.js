@@ -2,6 +2,7 @@
 // to a map: the camera's time and position (EXIF), whether a video records where it
 // was made, what kind a link points at, and which places are near a point.
 // Pure functions over bytes and data, so they run under node:test too.
+import { OSM_ID } from './identifiers.js';
 
 /** HashBin's browser upload limit (docs/media-and-chat.md, M3). Files above it go in as links. */
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -180,7 +181,7 @@ export function nearbyPlaces(features, lat, lon, { within = 150, limit = 12 } = 
   const best = new Map();
   for (const feature of features) {
     const name = feature?.properties?.name, id = feature?.id;
-    if (!name || typeof id !== 'string' || !/^[nwr][1-9][0-9]*$/.test(id)) continue;
+    if (!name || typeof id !== 'string' || !OSM_ID.test(id)) continue;
     const distance = Math.round(distanceTo(feature, lat, lon));
     if (distance <= within && !(best.get(id)?.distance <= distance)) best.set(id, { id, name, distance });
   }

@@ -3,7 +3,8 @@
 // never holds a token. Reading other people's public channels does not come here: it needs
 // no account and goes straight to SubEtha (src/subetha.js).
 import { createServices, ServiceError, DBA_FRAME } from './kit.js';
-import { parseTopic, PROFILE } from './channels.js';
+import { parseTopic } from './channels.js';
+import { PROFILE } from './identifiers.js';
 
 /** Where services may run: the site itself, and the local servers the tests and `npm run serve` use. */
 export const DEPLOYMENTS = Object.freeze({
