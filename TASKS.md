@@ -39,7 +39,7 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
   - [x] Derive LAYERS in doc.js from LAYER_DEFAULTS ^derive-layers who:claude done:2026-12-24
     doc.js hand-writes LAYERS and tests/doc.test.js:106 asserts it equals LAYER_DEFAULTS; derive it as OVERLAYS already is and drop that test.
     Values derive from MAP_LAYERS; the written order stays fixed, since it is part of every saved map's CID (tested)
-  - [ ] Remove copied procedures from src/app.js ^app-dedupe
+  - [/] Remove copied procedures from src/app.js ^app-dedupe who:claude
     openRoom and openChannel repeat title, close-panels and move logic; the [lat, lon] map centre is written inline three times beside mapCentre().
   - [x] Look up data layer keys from DATA_LAYERS instead of repeating them ^layer-keys who:claude done:2026-12-24
     'cta', 'metra', 'access', 'poi', 'intersections' are literals in app.js, layers.js:291 and scripts (build-data, osm-audit, pedway-schematic); mark roles (searchable, routing point) in DATA_LAYERS.
@@ -47,7 +47,7 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
   - [x] Shared helpers for plurals, the Chicago time zone and limit messages ^shared-idioms who:claude done:2026-12-24
     19 copies of the n === 1 ? '' : 's' ternary, 8 'America/Chicago' literals, and 'at most N' messages built at each call site from LIMITS.
     src/text.js, src/chicago-time.js and limitMessage() in doc.js
-  - [ ] Replace SELF_CONTAINED ternaries with one capabilities object ^capabilities
+  - [/] Replace SELF_CONTAINED ternaries with one capabilities object ^capabilities who:claude
     app.js has 40 SELF_CONTAINED ? null : … branches; declare once what a self-contained copy lacks (services, channels, scheduler, address lookup) and consult it in one place.
   - [ ] Move domain operations out of src/app.js so it only wires modules ^app-domain after:app-dedupe,capabilities
     savePost, addSharedPin, saveFilteredPosts, remindItem, archiveMyPosts, spotName and channel opening belong in their modules with unit tests; app.js has 18 module-level lets and about 86 onX callbacks.
