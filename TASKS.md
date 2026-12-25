@@ -84,7 +84,7 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
   - [x] Run the new checks in CI before deploy and list them in AGENTS.md ^arch-ci after:dup-check,size-limits,dep-rules,literal-guard done:2026-12-24
     The lint job in ci.yml runs npm run lint, and stage waits for it; AGENTS.md lists it
   npm run lint, about 4 seconds
-- [ ] Posting in a topic channel fails: “too rough for an area channel” ^topic-post
+- [/] Posting in a topic channel fails: “too rough for an area channel” ^topic-post who:claude
   The composer gives topic posts a 5-character geohash on purpose, but encodePost in src/channels.js always calls channelOf() for the tags, which needs 7. Tag them with the topic's channel instead, and test posting in #lost-and-found in a browser; no test does. Found 2026-12-24, older than the refactoring.
 - [ ] Move opening links and files out of navigate() in src/app.js into a tested module ^app-navigate
   navigate() has complexity 45, the highest in app.js: it handles share links, HashBin CIDs, #data and map links, history entries and errors. Lower app.js's numbers in eslint.config.mjs with it.
