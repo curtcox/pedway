@@ -39,16 +39,18 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
   - [x] Derive LAYERS in doc.js from LAYER_DEFAULTS ^derive-layers who:claude done:2026-12-24
     doc.js hand-writes LAYERS and tests/doc.test.js:106 asserts it equals LAYER_DEFAULTS; derive it as OVERLAYS already is and drop that test.
     Values derive from MAP_LAYERS; the written order stays fixed, since it is part of every saved map's CID (tested)
-  - [/] Remove copied procedures from src/app.js ^app-dedupe who:claude
+  - [x] Remove copied procedures from src/app.js ^app-dedupe who:claude done:2026-12-24
     openRoom and openChannel repeat title, close-panels and move logic; the [lat, lon] map centre is written inline three times beside mapCentre().
+    app.js: openChannelAt, goTo, edit, hasRoom, nextId, shareItem and mapCentre each once; channelTitle in channel-places.js, tested
   - [x] Look up data layer keys from DATA_LAYERS instead of repeating them ^layer-keys who:claude done:2026-12-24
     'cta', 'metra', 'access', 'poi', 'intersections' are literals in app.js, layers.js:291 and scripts (build-data, osm-audit, pedway-schematic); mark roles (searchable, routing point) in DATA_LAYERS.
     DATA_LAYERS marks search, schematic, entrances, corners and categories; the audit and schematic scripts write the same output as before
   - [x] Shared helpers for plurals, the Chicago time zone and limit messages ^shared-idioms who:claude done:2026-12-24
     19 copies of the n === 1 ? '' : 's' ternary, 8 'America/Chicago' literals, and 'at most N' messages built at each call site from LIMITS.
     src/text.js, src/chicago-time.js and limitMessage() in doc.js
-  - [/] Replace SELF_CONTAINED ternaries with one capabilities object ^capabilities who:claude
+  - [x] Replace SELF_CONTAINED ternaries with one capabilities object ^capabilities who:claude done:2026-12-24
     app.js has 40 SELF_CONTAINED ? null : … branches; declare once what a self-contained copy lacks (services, channels, scheduler, address lookup) and consult it in one place.
+    CAPABILITIES and ifCan() in src/deployment.js; only about.js still words its text by SELF_CONTAINED
   - [ ] Move domain operations out of src/app.js so it only wires modules ^app-domain after:app-dedupe,capabilities
     savePost, addSharedPin, saveFilteredPosts, remindItem, archiveMyPosts, spotName and channel opening belong in their modules with unit tests; app.js has 18 module-level lets and about 86 onX callbacks.
   - [/] Split src/channel-view.js into smaller modules ^channel-view-split after:id-grammar who:claude
@@ -74,6 +76,8 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
     For example: nothing imports app.js, pure modules (doc, channels, data-layers, geo) import no DOM or Leaflet, scripts import only shared pure modules.
     No cycles today. doc.js needs map-defaults, kit and geo/geohash; channels.js needs media and kit: count those as pure too
   - [ ] Run the new checks in CI before deploy and list them in AGENTS.md ^arch-ci after:dup-check,size-limits,dep-rules,literal-guard
+- [ ] Posting in a topic channel fails: “too rough for an area channel” ^topic-post
+  The composer gives topic posts a 5-character geohash on purpose, but encodePost in src/channels.js always calls channelOf() for the tags, which needs 7. Tag them with the topic's channel instead, and test posting in #lost-and-found in a browser; no test does. Found 2026-12-24, older than the refactoring.
 
 ## Diagnostics
 

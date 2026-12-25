@@ -3,6 +3,25 @@
 // server: no map tiles, no address lookup, no HashBin (docs/map-layers.md, "Self-contained build").
 export const SELF_CONTAINED = false;
 
+/** What a copy of the site can do. Everything a self-contained copy lacks is here, and nowhere else. */
+export const capabilitiesOf = selfContained => Object.freeze({
+  tiles: !selfContained,           // OpenStreetMap's map tiles
+  addressLookup: !selfContained,   // addresses the app cannot work out itself
+  hashbin: !selfContained,         // opening, showing and publishing HashBin files
+  services: !selfContained,        // SubEtha, cronly and HashBin accounts, through devicebasedauth.org
+  channels: !selfContained,        // channels, sharing, unread posts and reminders
+  problemReports: !selfContained,  // "Report a problem", where the site's owner set it up
+});
+export const CAPABILITIES = capabilitiesOf(SELF_CONTAINED);
+/**
+ * make()'s result where this copy has the capability, else null. Handlers a copy lacks are
+ * left out the same way: ...ifCan('channels', () => ({ onChannel })).
+ */
+export function ifCan(capability, make, capabilities = CAPABILITIES) {
+  if (!(capability in capabilities)) throw new Error(`Unknown capability: ${capability}`);
+  return capabilities[capability] ? make() : null;
+}
+
 // Every server the full site may contact, and when. Shown in About.
 export const EXTERNAL_HOSTS = Object.freeze([
   { host: 'tile.openstreetmap.org', use: 'Map tiles outside downtown, or everywhere with the OpenStreetMap base map.' },

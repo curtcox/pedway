@@ -4,10 +4,10 @@ import { DATA_LAYERS, POI_CATEGORIES, SEARCH_LAYERS, SCHEMATIC_LAYERS, ENTRANCE_
 import { POI_KINDS } from './place-names.js';
 import { MAP_LAYERS, LAYER_GROUPS, PANES, POI_MIN_ZOOM, OVERLAYS, BASE_MODES } from './map-layers.js';
 import { createBaseMap } from './base-map.js';
-import { SELF_CONTAINED } from './deployment.js';
+import { CAPABILITIES } from './deployment.js';
 // A self-contained copy never fetches tiles: both and osm become the downtown map alone.
-const effectiveBase = base => SELF_CONTAINED && (base === 'both' || base === 'osm') ? 'local' : base;
-const BASE_CHOICES = BASE_MODES.filter(mode => !SELF_CONTAINED || mode.key === 'local' || mode.key === 'none');
+const effectiveBase = base => !CAPABILITIES.tiles && (base === 'both' || base === 'osm') ? 'local' : base;
+const BASE_CHOICES = BASE_MODES.filter(mode => CAPABILITIES.tiles || mode.key === 'local' || mode.key === 'none');
 import { LEVELS } from './doc.js';
 import { externalLinks } from './external.js';
 import { fetchSnapshot } from './data-snapshot.js';
@@ -198,7 +198,7 @@ export function createDataLayers(L, map, { tiles, overlays, readout, onChange, o
       const baseNote = element('p', 'This data snapshot has no downtown map; OpenStreetMap tiles are used instead.', { className: 'layers-note', id: 'base-note', hidden: '' });
       const placesNote = element('p', 'Zoom in to see places.', { className: 'layers-note', id: 'layers-zoom-note' });
       for (const group of LAYER_GROUPS) {
-        const members = MAP_LAYERS.filter(layer => layer.group === group.key && !(layer.channels && SELF_CONTAINED));
+        const members = MAP_LAYERS.filter(layer => layer.group === group.key && (CAPABILITIES.channels || !layer.channels));
         if (!members.length && group.key !== 'coords') continue;
         sheet.append(element('h3', group.title, { id: `layers-${group.key}` }));
         if (group.key === 'places') sheet.append(placesNote);

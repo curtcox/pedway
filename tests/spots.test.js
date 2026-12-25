@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spotChannel, parseChannel, parseTopic, channelWord, parseChannelWord, channelLabel, shareFragment, parseShareFragment, encodeProfile, decodeProfile } from '../src/channels.js';
 import { normalizePin, pinAt } from '../src/doc.js';
 import { toGeoJSON, fromGeoJSON } from '../src/files.js';
-import { locateChannel } from '../src/channel-places.js';
+import { locateChannel, channelTitle } from '../src/channel-places.js';
 import { type } from '../src/doc.js';
 
 const SPOT = 's-dp3wq08p0';
@@ -47,4 +47,11 @@ test('a pin’s channel survives GeoJSON', () => {
   assert.equal(back.pins[0].ch, SPOT);
   const stray = toGeoJSON(doc); stray.features[0].properties.pedwayChannel = 'nonsense';
   assert.equal('ch' in fromGeoJSON(stray).pins[0], false);
+});
+
+test('a channel is headed by its name where it has one, else by what it is', () => {
+  assert.equal(channelTitle(SPOT, 'Piano'), 'Piano');
+  assert.equal(channelTitle(SPOT), 'Spot dp3wq08p0');
+  assert.equal(channelTitle('g-dp3wq08'), 'Area dp3wq08');
+  assert.equal(channelTitle('t-lost-and-found', 'ignored'), '#lost-and-found');
 });

@@ -31,6 +31,13 @@ export async function locateChannel(channel, feature) {
   return centre ? { name: found.properties?.name ?? null, lat: centre[0], lon: centre[1] } : null;
 }
 
+/** The heading of a channel's dialog: its place's or spot's name where it has one, else what kind it is; a topic is '#lost-and-found'. */
+export function channelTitle(channel, name = null) {
+  const parsed = parseChannel(channel), label = channelLabel(channel);
+  if (parsed?.kind === 'topic') return label;
+  return name ?? label.replace(/^#/, '');
+}
+
 /**
  * What a '#' word being typed completes to: followed channels whose label matches, then
  * named places nearest [lat, lon] first, then the topic itself. names: channel → name.

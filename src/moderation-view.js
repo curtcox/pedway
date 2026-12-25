@@ -12,9 +12,9 @@ const KIND_PLURALS = { photo: 'Photos', audio: 'Sound', video: 'Video', text: 'N
 
 /**
  * onChange() refreshes the map, Media panel, channels and unread counts whenever any
- * moderation setting changes. selfContained: true hides channel-only controls (mutes, hidden posts).
+ * moderation setting changes. channels: false hides channel-only controls (mutes, hidden posts).
  */
-export function createModerationView({ onChange = () => {}, selfContained = false } = {}) {
+export function createModerationView({ onChange = () => {}, channels = true } = {}) {
   const ui = createDialog('Moderation', { id: 'moderation-dialog' });
   ui.body.classList.add('moderation-body');
   const status = element('p', '', { id: 'moderation-status', className: 'channel-state', role: 'status' });
@@ -47,7 +47,7 @@ export function createModerationView({ onChange = () => {}, selfContained = fals
   const muteList = element('ul', null, { className: 'channel-handles', id: 'moderation-mutes' });
   const muteNone = element('p', 'No muted handles.', { className: 'media-hint', id: 'moderation-mutes-none' });
   muteSection.append(muteHeading, muteList, muteNone);
-  muteSection.hidden = selfContained;
+  muteSection.hidden = !channels;
 
   // 3. Hidden posts and map items.
   const hiddenSection = element('section', null, { id: 'moderation-hidden-section', 'aria-labelledby': 'moderation-hidden-heading' });
@@ -58,7 +58,7 @@ export function createModerationView({ onChange = () => {}, selfContained = fals
   const hiddenItemsRow = element('p', '', { id: 'moderation-hidden-items' });
   const clearItems = element('button', 'Show hidden map items again', { type: 'button', id: 'moderation-clear-items' });
   clearItems.onclick = () => { setHiddenItems([]); render(); onChange(); status.textContent = 'Hidden map items are shown again.'; };
-  hiddenSection.append(hiddenHeading, ...(selfContained ? [] : [hiddenPostsRow, clearPosts]), hiddenItemsRow, clearItems);
+  hiddenSection.append(hiddenHeading, ...(channels ? [hiddenPostsRow, clearPosts] : []), hiddenItemsRow, clearItems);
 
   // 4. Export & import moderation lists (manual confirmation, never applied automatically).
   const transferSection = element('section', null, { id: 'moderation-transfer', 'aria-labelledby': 'moderation-transfer-heading' });
@@ -135,7 +135,7 @@ export function createModerationView({ onChange = () => {}, selfContained = fals
     const hiddenKinds = getHiddenKinds();
     for (const [kind, input] of kindBoxes) input.checked = hiddenKinds.includes(kind);
 
-    if (!selfContained) {
+    if (channels) {
       const mutes = getMutes();
       muteNone.hidden = mutes.length > 0;
       muteList.replaceChildren(...mutes.map(handle => {
