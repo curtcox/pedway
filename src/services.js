@@ -5,6 +5,7 @@
 import { createServices, ServiceError, DBA_FRAME } from './kit.js';
 import { parseTopic } from './channels.js';
 import { PROFILE } from './identifiers.js';
+import { usd } from './text.js';
 
 /** Where services may run: the site itself, and the local servers the tests and `npm run serve` use. */
 export const DEPLOYMENTS = Object.freeze({
@@ -98,7 +99,7 @@ export async function openServices({ config, type, storage = globalThis.localSto
       const name = serviceName(topic), value = { ...(title ? { title } : {}), message, ...(tags?.length ? { tags } : {}) };
       const quote = await kit.subetha.quote('subetha.send', name, value);
       if (quote.cost > POST_PRICE_LIMIT && !(await confirm?.(quote.cost))) {
-        throw new ServiceError('price', `This post would cost $${quote.cost.toFixed(4)}, more than Pedway sends without asking.`);
+        throw new ServiceError('price', `This post would cost ${usd(quote.cost)}, more than Pedway sends without asking.`);
       }
       return kit.subetha.send(name, value, { confirmedCost: quote.cost });
     },
@@ -128,7 +129,7 @@ export async function openServices({ config, type, storage = globalThis.localSto
             throw new ServiceError('price', 'The file was not published: cancelled before paying on HashBin.');
           }
         } else if (quote.cost > POST_PRICE_LIMIT) {
-          throw new ServiceError('price', `Uploading to HashBin would cost $${quote.cost.toFixed(4)}, more than Pedway sends without asking.`);
+          throw new ServiceError('price', `Uploading to HashBin would cost ${usd(quote.cost)}, more than Pedway sends without asking.`);
         }
       }
       return kit.hashbin.publish(payload, { contentType, retentionMonths, confirmedCost: quote.cost });

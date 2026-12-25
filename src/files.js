@@ -4,6 +4,7 @@ import { encodeGeohash, decodeGeohash } from './geo/geohash.js';
 import { LOCATED_CHANNEL, PLACED_GEOHASH, MAP_ID, ITEM_ID } from './identifiers.js';
 import { ICONS, LIMITS, DEFAULT_PIN, normalizeEvent, inChicago, normalizePin, normalizeMediaItem, pinLocation, mediaLocation, type } from './doc.js';
 import { KIND_NAMES, mediaUrl } from './media.js';
+import { counted } from './text.js';
 
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
 export const ACCEPT = '.json,.geojson,application/json,application/geo+json';
@@ -201,10 +202,10 @@ export function readMapFile(text, documents) {
 /** One line describing what an import left out, or ''. */
 export function skippedNote({ notPoint = 0, outside = 0, tooMany = 0, badMedia = 0, badEvent = 0 } = {}) {
   const parts = [];
-  if (notPoint) parts.push(`${notPoint} feature${notPoint === 1 ? ' that is not a point' : 's that are not points'}`);
+  if (notPoint) parts.push(counted(notPoint, 'feature that is not a point', 'features that are not points'));
   if (outside) parts.push(`${outside} outside the Chicago area`);
   if (tooMany) parts.push(`${tooMany} over the limit of ${LIMITS.pins} pins, ${LIMITS.media} media items or ${LIMITS.events} events`);
-  if (badMedia) parts.push(`${badMedia} media item${badMedia === 1 ? '' : 's'} this version cannot read`);
-  if (badEvent) parts.push(`${badEvent} event${badEvent === 1 ? '' : 's'} this version cannot read`);
+  if (badMedia) parts.push(`${counted(badMedia, 'media item')} this version cannot read`);
+  if (badEvent) parts.push(`${counted(badEvent, 'event')} this version cannot read`);
   return parts.length ? `Left out ${parts.join(', ')}.` : '';
 }

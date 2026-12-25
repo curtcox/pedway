@@ -5,6 +5,7 @@ import { element } from './kit.js';
 import { parseLocation, formatLocation } from './geo/formats.js';
 import { geocode } from './geo/geocode.js';
 import { inChicago } from './doc.js';
+import { counted } from './text.js';
 
 const norm = text => text.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -65,7 +66,7 @@ export function createSearch(L, map, { places, onPick, snapCorner = () => null, 
   input.addEventListener('input', () => {
     const list = matchNames(places(), input.value);
     show(list);
-    say(list.length ? `${list.length} suggestion${list.length === 1 ? '' : 's'}; press Down to choose.` : '');
+    say(list.length ? `${counted(list.length, 'suggestion')}; press Down to choose.` : '');
   });
   input.addEventListener('keydown', event => {
     if (event.key === 'Escape') { close(); }

@@ -2,7 +2,7 @@
 // functions, shared by the Media panel, the map layer and the unit tests. A filter lives
 // in the map document as map.filter (normalizeFilter in src/doc.js), so it travels in links.
 import { decodeGeohash } from './geo/geohash.js';
-import { fromChicagoWall, toChicagoWall } from './media.js';
+import { fromChicagoWall, toChicagoWall } from './chicago-time.js';
 
 const HOUR = 3600e3, DAY = 24 * HOUR;
 

@@ -1,6 +1,6 @@
 // Events in maps (docs/services-plan.md, E1): how an event's time reads, and the calendar
 // file Add to calendar downloads, made in the browser with no service. Pure functions.
-import { formatTime, toChicagoWall } from './media.js';
+import { formatTime, toChicagoWall } from './chicago-time.js';
 import { pinLocation } from './doc.js';
 
 /** An event with no end lasts this long in calendars. */

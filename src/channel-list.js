@@ -5,7 +5,8 @@ import { parseChannelWord, parseShareFragment, parseRoomTopic, channelLabel, top
 import { PROFILE } from './identifiers.js';
 import { channelLink, personLink, linkRow, shareHref } from './mentions.js';
 import { getChannels, setChannels, getFollows, setFollows, getMutes, setMutes, getHandle, getProfileAuto, setProfileAuto, getProfileSent, getProfileArchive, getPosted, getRooms, setRooms } from './viewer-settings.js';
-import { formatTime } from './media.js';
+import { formatTime } from './chicago-time.js';
+import { counted } from './text.js';
 
 /**
  * onOpen(channel) opens a channel; onOpenRoom(topic) opens a hosted room (C6);
@@ -181,7 +182,7 @@ export function createChannelList({ onOpen, onOpenRoom = null, onOpenArea = null
         archiveInfo.textContent = 'SubEtha keeps posts for 30 days. Archive them to a map file or to your HashBin account (linked in your profile).';
       }
     }
-    profileAbout.replaceChildren(`It lists the ${getPosted().length} channel${getPosted().length === 1 ? '' : 's'} you posted to and the ${getChannels().length} you follow, never people. It is public: `, personLink(handle), '.');
+    profileAbout.replaceChildren(`It lists the ${counted(getPosted().length, 'channel')} you posted to and the ${getChannels().length} you follow, never people. It is public: `, personLink(handle), '.');
     const sent = getProfileSent();
     const text = { waiting: 'Waiting to send from this device.', private: null, failed: status?.error ? `Not sent: ${status.error}` : 'Not sent.' }[status?.state];
     profileState.textContent = text ?? (sent ? `Last published ${formatTime(new Date(sent.at).toISOString())}.` : 'Not published yet.');
@@ -222,7 +223,7 @@ export function createChannelList({ onOpen, onOpenRoom = null, onOpenArea = null
       setFollows([...getFollows(), ...people]);
       setMutes(getMutes().filter(handle => !people.includes(handle)));
       onSettings(); render(); sync();
-      const parts = [channels.length && `${channels.length} channel${channels.length === 1 ? '' : 's'}`, people.length && `${people.length} ${people.length === 1 ? 'person' : 'people'}`].filter(Boolean);
+      const parts = [channels.length && counted(channels.length, 'channel'), people.length && counted(people.length, 'person', 'people')].filter(Boolean);
       done.textContent = `Now following ${parts.join(' and ')}.`;
     };
     sync();

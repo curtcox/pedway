@@ -4,6 +4,7 @@
 import { element } from './kit.js';
 import { buildSchematic, LEVEL_COLORS } from './schematic.js';
 import { findPedwayRoute, formatDistance } from './routing.js';
+import { counted } from './text.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const PHONE = '(max-width: 767px)';
@@ -169,7 +170,7 @@ export function createDiagramView(map, { container, loadData, onPick, onOpen = n
         const target = {
           nodeId: n.id, kind: 'building', id: n.placeId,
           title: n.place,
-          detail: n.entrances ? `Building on the Pedway · ${n.entrances} entrance${n.entrances === 1 ? '' : 's'}` : 'Building on the Pedway',
+          detail: n.entrances ? `Building on the Pedway · ${counted(n.entrances, 'entrance')}` : 'Building on the Pedway',
           lat: ll[1], lon: ll[0],
         };
         out.push(target); mapByNode.set(n.id, target);
@@ -283,8 +284,8 @@ export function createDiagramView(map, { container, loadData, onPick, onOpen = n
       return;
     }
     const extras = [
-      route.gaps ? `${route.gaps} unmapped gap${route.gaps === 1 ? '' : 's'} (${formatDistance(route.gapM)})` : null,
-      route.stepsCount ? `${route.stepsCount} stair segment${route.stepsCount === 1 ? '' : 's'}` : null,
+      route.gaps ? `${counted(route.gaps, 'unmapped gap')} (${formatDistance(route.gapM)})` : null,
+      route.stepsCount ? counted(route.stepsCount, 'stair segment') : null,
     ].filter(Boolean);
     routeSummary.textContent = route.totalM === 0
       ? `Already at ${route.fromName}.`

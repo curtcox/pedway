@@ -3,6 +3,7 @@
 // from the people they follow. Pure functions, shared by the app and tests.
 import { decodePost, parseChannel } from './channels.js';
 import { decodeShare } from './shares.js';
+import { counted } from './text.js';
 
 /** A channel never opened counts only its posts from this long ago, so following someone does not light up a month. */
 export const FIRST_WINDOW_MS = 7 * 86400e3;
@@ -38,7 +39,7 @@ export const badgeText = count => (count > 9 ? '9+' : String(count));
 
 /** "3 unread posts at Macy's", for a badge's accessible name. */
 export function unreadLabel(count, name = null) {
-  return `${count} unread post${count === 1 ? '' : 's'}${name ? ` at ${name}` : ''}`;
+  return `${counted(count, 'unread post')}${name ? ` at ${name}` : ''}`;
 }
 
 /**

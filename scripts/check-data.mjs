@@ -6,7 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CHICAGO_BOUNDS } from '../src/map-defaults.js';
-import { DATA_LAYERS, POI_CATEGORIES } from '../src/data-layers.js';
+import { DATA_LAYERS } from '../src/data-layers.js';
 import { OSM_ID } from '../src/identifiers.js';
 import { readCurrent, acceptsSchema, sha256Hex } from '../src/data-snapshot.js';
 import { DATA_DIR, listSnapshots, readManifest } from './snapshots.mjs';
@@ -92,7 +92,7 @@ export function checkLayerText(layer, text, name = layer.file) {
     }
     for (const key of Object.keys(properties)) if (!(key in layer.properties)) errors.push(`${where}: unexpected property ${key}`);
   }
-  if (layer.key === 'poi') for (const category of POI_CATEGORIES) {
+  for (const category of layer.categories ?? []) {
     const count = data.features.filter(feature => feature?.properties?.category === category.key).length;
     if (count < category.minFeatures) errors.push(`${name}: only ${count} ${category.key} places, expected at least ${category.minFeatures}`);
   }

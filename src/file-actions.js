@@ -1,6 +1,7 @@
 // Export the map as a file, and open map or GeoJSON files (picker or drag and drop).
 import { createDialog, element, download, recordStep } from './kit.js';
 import { ACCEPT, MAX_FILE_BYTES, fileStem, toGeoJSON, readMapFile, geoJSONMap, mergePins, mergeMedia, mergeEvents, skippedNote } from './files.js';
+import { counted } from './text.js';
 
 /** A small modal choice. Resolves the chosen value, or null when dismissed. */
 export function choose({ title, message, choices, id }) {
@@ -20,10 +21,9 @@ export function choose({ title, message, choices, id }) {
   });
 }
 
-const count = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
 /** "3 pins and 2 media items", leaving out a kind there are none of. */
 function points(pins, media, events = 0) {
-  return [pins && count(pins, 'pin'), media && count(media, 'media item'), events && count(events, 'event')].filter(Boolean).join(' and ') || 'nothing';
+  return [pins && counted(pins, 'pin'), media && counted(media, 'media item'), events && counted(events, 'event')].filter(Boolean).join(' and ') || 'nothing';
 }
 
 export function createFileActions({ urlState, getSnapshot, getPins, getMedia, getEvents = () => [], blankMap, openDoc, setPins, setMedia, setEvents = () => {}, setStatus, onError = error => setStatus(error.message), onLibraryFile, dropTarget }) {

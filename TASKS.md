@@ -41,10 +41,12 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
     Values derive from MAP_LAYERS; the written order stays fixed, since it is part of every saved map's CID (tested)
   - [ ] Remove copied procedures from src/app.js ^app-dedupe
     openRoom and openChannel repeat title, close-panels and move logic; the [lat, lon] map centre is written inline three times beside mapCentre().
-  - [/] Look up data layer keys from DATA_LAYERS instead of repeating them ^layer-keys who:claude
+  - [x] Look up data layer keys from DATA_LAYERS instead of repeating them ^layer-keys who:claude done:2026-12-24
     'cta', 'metra', 'access', 'poi', 'intersections' are literals in app.js, layers.js:291 and scripts (build-data, osm-audit, pedway-schematic); mark roles (searchable, routing point) in DATA_LAYERS.
-  - [ ] Shared helpers for plurals, the Chicago time zone and limit messages ^shared-idioms
+    DATA_LAYERS marks search, schematic, entrances, corners and categories; the audit and schematic scripts write the same output as before
+  - [x] Shared helpers for plurals, the Chicago time zone and limit messages ^shared-idioms who:claude done:2026-12-24
     19 copies of the n === 1 ? '' : 's' ternary, 8 'America/Chicago' literals, and 'at most N' messages built at each call site from LIMITS.
+    src/text.js, src/chicago-time.js and limitMessage() in doc.js
   - [ ] Replace SELF_CONTAINED ternaries with one capabilities object ^capabilities
     app.js has 40 SELF_CONTAINED ? null : … branches; declare once what a self-contained copy lacks (services, channels, scheduler, address lookup) and consult it in one place.
   - [ ] Move domain operations out of src/app.js so it only wires modules ^app-domain after:app-dedupe,capabilities

@@ -1,6 +1,7 @@
 // Draws the committed GeoJSON data and the panel that turns each layer on and off.
 import { element } from './kit.js';
-import { DATA_LAYERS, POI_CATEGORIES } from './data-layers.js';
+import { DATA_LAYERS, POI_CATEGORIES, SEARCH_LAYERS, SCHEMATIC_LAYERS, ENTRANCE_LAYER, CORNER_LAYER } from './data-layers.js';
+import { POI_KINDS } from './place-names.js';
 import { MAP_LAYERS, LAYER_GROUPS, PANES, POI_MIN_ZOOM, OVERLAYS, BASE_MODES } from './map-layers.js';
 import { createBaseMap } from './base-map.js';
 import { SELF_CONTAINED } from './deployment.js';
@@ -18,10 +19,6 @@ const PEDWAY_COLOR = '#1565c0', METRA_COLOR = '#005596';
 const ACCESS = { entrance: { color: '#2e7d32', name: 'Entrance' }, elevator: { color: '#6a1b9a', name: 'Elevator' }, station: { color: '#00838f', name: 'Station entrance' } };
 const LEVEL_NAMES = { both: 'Streets and Pedway', pedway: 'Pedway focus', street: 'Streets only' };
 const POI_COLORS = Object.fromEntries(POI_CATEGORIES.map(category => [category.key, category.color]));
-export const POI_KINDS = Object.freeze({ restaurant: 'Restaurant', cafe: 'Café', fast_food: 'Fast food', food_court: 'Food court',
-  ice_cream: 'Ice cream', bakery: 'Bakery', deli: 'Deli', toilets: 'Restroom', pharmacy: 'Pharmacy', supermarket: 'Grocery store',
-  convenience: 'Convenience store', department_store: 'Department store', mall: 'Shopping centre', greengrocer: 'Produce',
-  museum: 'Museum', gallery: 'Gallery', arts_centre: 'Arts centre', park: 'Park', garden: 'Garden', plaza: 'Plaza' });
 export { POI_MIN_ZOOM };
 const WHEELCHAIR = { yes: 'Step-free access', limited: 'Limited step-free access', no: 'No step-free access' };
 
@@ -79,7 +76,7 @@ const STYLES = {
     popup: ({ properties: p }) => card(p.name || 'Pedway', [
       p.kind === 'steps' ? 'Stairs' : { below: 'Below street level', street: 'At street level', above: 'Above street level' }[p.level],
       p.hours && `Hours: ${p.hours}`, WHEELCHAIR[p.wheelchair]], p.osm) },
-  access: { point: ({ properties: p }) => ({ radius: 5, color: '#fff', weight: 1.5, fillColor: ACCESS[p.kind].color, fillOpacity: 1 }),
+  access: { tip: p => p.name || p.building ? accessDisplayName(p) : null, point: ({ properties: p }) => ({ radius: 5, color: '#fff', weight: 1.5, fillColor: ACCESS[p.kind].color, fillOpacity: 1 }),
     popup: ({ properties: p, geometry }) => card(accessDisplayName(p), [p.name && ACCESS[p.kind].name,
       p.name && p.building && p.building !== p.name && `Building: ${p.building}`, p.level && `Level ${p.level}`,
       p.hours && `Hours: ${p.hours}`, WHEELCHAIR[p.wheelchair]], p.osm, geometry.coordinates) },
@@ -136,9 +133,7 @@ export function createDataLayers(L, map, { tiles, overlays, readout, onChange, o
         onEachFeature: (feature, shape) => {
           if (feature.id && file !== 'pedway') shapes.set(feature.id, shape);
           shape.bindPopup(() => style.popup(feature), { maxWidth: 260 });
-          const tip = file === 'access'
-            ? (feature.properties.name || feature.properties.building ? accessDisplayName(feature.properties) : null)
-            : feature.properties.name;
+          const tip = style.tip ? style.tip(feature.properties) : feature.properties.name;
           if (tip) shape.bindTooltip(tip, { direction: 'top', offset: [0, -6] });
         },
       }).addTo(groups.get(layer.key));
@@ -288,7 +283,7 @@ export function createDataLayers(L, map, { tiles, overlays, readout, onChange, o
 
   // Every named place a media item can be at: places, stations, entrances and buildings.
   async function places() {
-    const points = ['poi', 'cta', 'metra', 'access'].flatMap(key => features.get(key) ?? []);
+    const points = SEARCH_LAYERS.flatMap(key => features.get(key) ?? []);
     const value = await snapshot;
     return value.has('buildings') ? [...points, ...(await value.file('buildings')).features] : points;
   }
@@ -313,21 +308,23 @@ export function createDataLayers(L, map, { tiles, overlays, readout, onChange, o
   async function schematicData() {
     await loaded;
     const value = await snapshot;
-    const [buildings, precomputedGraph] = await Promise.all([
-      value.has('buildings') ? (await value.file('buildings')).features : [],
+    // Loaded already, except the lazy ones an older snapshot may lack.
+    const lazy = new Set(DATA_LAYERS.filter(layer => layer.lazy).map(layer => layer.key));
+    const featuresOf = async key => !lazy.has(key) ? features.get(key) : value.has(key) ? (await value.file(key)).features : [];
+    const [layers, precomputedGraph] = await Promise.all([
+      Promise.all(SCHEMATIC_LAYERS.map(async key => [key, await featuresOf(key)])),
       graph(),
     ]);
     return {
-      pedway: features.get('pedway') ?? [],
-      access: features.get('access') ?? [],
-      cta: features.get('cta') ?? [],
-      metra: features.get('metra') ?? [],
-      buildings,
+      ...Object.fromEntries(layers),
       graph: precomputedGraph,
       snapshotId: manifest?.id ?? '',
       attribution: manifest?.attribution ?? '© OpenStreetMap contributors, ODbL 1.0',
     };
   }
 
-  return { show, loaded, groups, features, feature, places, baseMap, openFeature, graph, schematicData, get snapshot() { return manifest; } };
+  // Street corners, and the ways into the Pedway; empty until they load.
+  const corners = () => features.get(CORNER_LAYER), entrances = () => features.get(ENTRANCE_LAYER);
+
+  return { show, loaded, groups, features, corners, entrances, feature, places, baseMap, openFeature, graph, schematicData, get snapshot() { return manifest; } };
 }

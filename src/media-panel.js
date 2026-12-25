@@ -4,9 +4,11 @@
 import { element } from './kit.js';
 import { MEDIA_KINDS, FILTER_RADII } from './doc.js';
 import { encodeGeohash } from './geo/geohash.js';
-import { KIND_NAMES, formatTime, fromChicagoWall, toChicagoWall, publisherName } from './media.js';
+import { KIND_NAMES, publisherName } from './media.js';
+import { formatTime, fromChicagoWall, toChicagoWall } from './chicago-time.js';
 import { filterMedia, matches, publisherKey, timeRange } from './media-filter.js';
 import { MEDIA_ICONS } from './media-view.js';
+import { counted } from './text.js';
 
 const PHONE = '(max-width: 767px)';
 const RADII = [100, 250, 500, 1000, 2000].filter(r => r >= FILTER_RADII.min && r <= FILTER_RADII.max);
@@ -351,7 +353,7 @@ export function createMediaPanel(L, map, { container, placeName, onFilter, onPic
     shownPosts = shown.filter(item => isPost(item.id));
     if (onSavePosts) {
       bulkRow.hidden = shownPosts.length === 0;
-      savePostsBtn.textContent = shownPosts.length === 1 ? 'Save 1 post to map' : `Save ${shownPosts.length} posts to map`;
+      savePostsBtn.textContent = `Save ${counted(shownPosts.length, 'post')} to map`;
       if (!shownPosts.length) bulkStatus.textContent = '';
     }
     const focused = document.activeElement?.closest?.('#media-list') ? document.activeElement.dataset.media : null;

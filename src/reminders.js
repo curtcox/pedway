@@ -3,10 +3,9 @@
 // SubEtha message to https://subetha.us/ with the job's own devicebasedauth.org proof
 // ({{dba.subetha.us}}), so no SubEtha token is ever made; the job says when. cronly jobs
 // take no input, so a job cannot fill in one shared action. Pure functions, shared by tests.
-import { toChicagoWall } from './media.js';
+import { TIME_ZONE, toChicagoWall } from './chicago-time.js';
 import { PLACED_GEOHASH, TOPIC, TOPIC_PREFIX } from './identifiers.js';
 
-export const TIMEZONE = 'America/Chicago';
 /** How long before the time a reminder fires. */
 export const LEADS = Object.freeze([
   { key: '0', ms: 0, label: 'At the time' },
@@ -101,7 +100,7 @@ export function publishAction(topic, { title, message, tags, priority }) {
 
 /** A job: once (missed runs once, so a phone asleep at the time still gets it) or repeating. */
 export function jobDefinition(name, cron, { once = false } = {}) {
-  return { action: name, cron, timezone: TIMEZONE, overlap: 'skip', missed: once ? 'run_once' : 'skip', retries: 1, enabled: true };
+  return { action: name, cron, timezone: TIME_ZONE, overlap: 'skip', missed: once ? 'run_once' : 'skip', retries: 1, enabled: true };
 }
 
 /** When a reminder fires: the time less its lead. Throws when that has passed. */

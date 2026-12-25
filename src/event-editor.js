@@ -5,7 +5,7 @@ import { LIMITS, pinLocation, inChicago, normalizeEvent } from './doc.js';
 import { encodeGeohash } from './geo/geohash.js';
 import { parseLocation, formatLocation } from './geo/formats.js';
 import { getFormat } from './viewer-settings.js';
-import { fromChicagoWall, toChicagoWall } from './media.js';
+import { fromChicagoWall, toChicagoWall } from './chicago-time.js';
 
 function field(label, control, hint) {
   const wrapper = element('label', null, { className: 'pin-field' });

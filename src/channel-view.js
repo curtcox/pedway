@@ -11,7 +11,8 @@ import { encodeShare, decodeShare, shareName } from './shares.js';
 import { eventTimeText } from './events.js';
 import { pollTopic, streamTopics } from './subetha.js';
 import { errorOutcome } from './services.js';
-import { KIND_NAMES, formatTime, formatSize, fromChicagoWall, toChicagoWall, newMediaId, publisherName, mediaUrl } from './media.js';
+import { KIND_NAMES, formatSize, newMediaId, publisherName, mediaUrl } from './media.js';
+import { formatTime, fromChicagoWall, toChicagoWall } from './chicago-time.js';
 import { kindOfUrl } from './media-input.js';
 import { preparePhoto, prepareRecordingFile } from './media-capture.js';
 import { renderRich, personLink, linkRow, shareHref } from './mentions.js';
@@ -20,6 +21,7 @@ import { fileCard, showFile } from './media-view.js';
 import { getFollows, setFollows, getMutes, setMutes, getHidden, setHidden, getHiddenKinds, getHandle, setHandle, getPublisher,
   getChannels, setChannels, getPosted, addPosted, getProfileAuto, getProfileSent, setProfileSent, getProfileArchive, getSpotNames, getRooms, setRooms } from './viewer-settings.js';
 import { copyText } from './location-view.js';
+import { counted, usd } from './text.js';
 
 export const CONSOLE_URL = `${SUBETHA_ORIGIN}/console/`;
 /** The policy a public channel topic needs, set once per topic in SubEtha's console. */
@@ -395,7 +397,7 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
       notes.append(element('li', text));
       if (mine && result.status === 'private') void showSetup(result.topic);
     });
-    if (hiddenKindCount) notes.append(element('li', `${hiddenKindCount} post${hiddenKindCount === 1 ? '' : 's'} hidden by your media kind settings.`));
+    if (hiddenKindCount) notes.append(element('li', `${counted(hiddenKindCount, 'post')} hidden by your media kind settings.`));
     render();
     if (!live.length) { state.textContent = ''; return; }
     const lastId = [...posts.keys()].sort().at(-1) ?? null;
@@ -940,7 +942,7 @@ export function createChannelView({ services = null, store = Promise.resolve(nul
       if (first.place && (!ui.dialog.open || place?.channel !== first.place.channel)) this.open(first.place);
       if (!first || first.state === 'failed') return;
       try { await ensureConnected(); } catch (error) { sendState.replaceChildren(...errorText(error)); return; }
-      await flush({ confirm: async cost => globalThis.confirm(`Sending costs $${cost.toFixed(4)} a post. Send?`) });
+      await flush({ confirm: async cost => globalThis.confirm(`Sending costs ${usd(cost)} a post. Send?`) });
     },
   };
 }

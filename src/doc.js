@@ -16,6 +16,8 @@ export const ICONS = Object.freeze(['pin', 'star', 'door', 'train', 'food', 'res
 export const DEFAULT_PIN = Object.freeze({ label: '', icon: 'pin', color: '#c0392b', md: '' });
 export const LIMITS = Object.freeze({ title: 120, pins: 200, label: 80, md: 10000, id: MAP_ID_MAX,
   media: 200, mediaId: ITEM_ID_MAX, mediaText: 1000, name: 80, url: 2000, filterBy: 50, follow: 50, events: 100, eventMd: 2000 });
+/** What a map that is full says: limitMessage('pins') → "A map can have at most 200 pins." */
+export const limitMessage = key => `A map can have at most ${LIMITS[key]} ${{ pins: 'pins', media: 'media items', events: 'events' }[key]}.`;
 // Media items: photos, sounds, videos, text and links tied to a time and a place (docs/media-and-chat.md).
 export const MEDIA_KINDS = Object.freeze(['photo', 'audio', 'video', 'text', 'link']);
 export const MEDIA_LEVELS = Object.freeze(['pedway', 'street']);
@@ -277,17 +279,17 @@ export function normalizeMap(map = {}) {
   if (!BASES.includes(base)) fail(`Base map must be ${BASES.join(', ')}.`);
   const pins = map.pins ?? [];
   if (!Array.isArray(pins)) fail('Pins must be a list.');
-  if (pins.length > LIMITS.pins) fail(`A map can have at most ${LIMITS.pins} pins.`);
+  if (pins.length > LIMITS.pins) fail(limitMessage('pins'));
   const normalized = pins.map(normalizePin), ids = new Set(normalized.map(pin => pin.id));
   if (ids.size !== normalized.length) fail('Pin ids must be unique.');
   const media = map.media ?? [];
   if (!Array.isArray(media)) fail('Media must be a list.');
-  if (media.length > LIMITS.media) fail(`A map can have at most ${LIMITS.media} media items.`);
+  if (media.length > LIMITS.media) fail(limitMessage('media'));
   const items = media.map(normalizeMediaItem);
   if (new Set(items.map(item => item.id)).size !== items.length) fail('Media ids must be unique.');
   const eventList = map.events ?? [];
   if (!Array.isArray(eventList)) fail('Events must be a list.');
-  if (eventList.length > LIMITS.events) fail(`A map can have at most ${LIMITS.events} events.`);
+  if (eventList.length > LIMITS.events) fail(limitMessage('events'));
   const events = eventList.map(normalizeEvent);
   if (new Set(events.map(event => event.id)).size !== events.length) fail('Event ids must be unique.');
   if (map.gps !== undefined && typeof map.gps !== 'boolean') fail('gps must be true or false.');

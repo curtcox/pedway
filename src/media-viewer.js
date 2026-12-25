@@ -3,7 +3,8 @@
 // Arrow keys step through them, and so does a swipe across the picture on a phone.
 import { createDialog, element } from './kit.js';
 import { mediaLocation } from './doc.js';
-import { KIND_NAMES, mediaUrl, formatTime, publisherName } from './media.js';
+import { KIND_NAMES, mediaUrl, publisherName } from './media.js';
+import { formatTime } from './chicago-time.js';
 import { HANDLE } from './identifiers.js';
 import { renderRich } from './mentions.js';
 import { locationView } from './location-view.js';

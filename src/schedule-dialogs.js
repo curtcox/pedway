@@ -1,8 +1,10 @@
 // The dialogs for reminders and scheduled posts (docs/services-plan.md, E2 and E3): Remind me,
 // Post later, and Scheduled, which lists what waits on cronly.
 import { createDialog, element } from './kit.js';
-import { fromChicagoWall, toChicagoWall } from './media.js';
+import { fromChicagoWall, toChicagoWall } from './chicago-time.js';
 import { LEADS, DAYS, repeatCron, repeatText, fireTime } from './reminders.js';
+import { usd } from './text.js';
+import { chicagoText } from './chicago-time.js';
 
 function field(label, control, hint) {
   const wrapper = element('label', null, { className: 'pin-field' });
@@ -119,7 +121,7 @@ export function createPostLaterDialog({ onSave, explain = null }) {
  * Scheduled: Pedway's jobs on cronly, with Run now, Pause or Resume, and Cancel; and
  * notifications on this device. scheduler: src/scheduler.js; push: the kit's push or null.
  */
-export function createScheduledPanel({ scheduler, push = null, confirm = cost => globalThis.confirm(`This costs $${cost.toFixed(4)} on cronly. Go ahead?`) }) {
+export function createScheduledPanel({ scheduler, push = null, confirm = cost => globalThis.confirm(`This costs ${usd(cost)} on cronly. Go ahead?`) }) {
   const ui = createDialog('Scheduled', { id: 'scheduled-dialog' });
   const connect = element('button', 'Connect to see what is scheduled', { type: 'button', id: 'scheduled-connect' });
   const list = element('ul', null, { id: 'scheduled-list', className: 'scheduled-list' });
@@ -132,7 +134,7 @@ export function createScheduledPanel({ scheduler, push = null, confirm = cost =>
   let onRemind = () => {};
 
   const when = job => job.meta?.repeat ? repeatText(job.meta.repeat)
-    : job.meta?.at ? `On ${new Date(job.meta.at).toLocaleString('en-US', { timeZone: 'America/Chicago', dateStyle: 'medium', timeStyle: 'short' })}`
+    : job.meta?.at ? `On ${chicagoText(job.meta.at, { dateStyle: 'medium', timeStyle: 'short' })}`
       : job.cron ? `On the schedule ${job.cron}` : 'Once';
   // A one-time run cronly did not send, in words; nothing for one that waits or went.
   const ONCE_STATES = { refused: 'cronly refused to send it (a changed job, funds or limits): cancel it and schedule it again.',

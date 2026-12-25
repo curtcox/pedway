@@ -33,12 +33,14 @@ import { unreadCounts, watchedChannels, totalUnread } from './unread.js';
 import { filterMedia, isFiltering, matches } from './media-filter.js';
 import { openMediaStore } from './media-store.js';
 import { createMediaPublisher, fetchMediaFile, autoLoadable, formatRetention } from './hashbin-media.js';
-import { newMediaId, fromChicagoWall, toChicagoWall, KIND_NAMES } from './media.js';
+import { newMediaId, KIND_NAMES } from './media.js';
+import { TIME_ZONE, chicagoText, fromChicagoWall, toChicagoWall } from './chicago-time.js';
+import { counted, usd } from './text.js';
 import { createPinEditor } from './pin-editor.js';
 import { createShare } from './share.js';
-import { pinAt, pinLocation, mediaLocation, inChicago, LIMITS, LAYERS, OVERLAYS, LEVELS, BASES } from './doc.js';
+import { pinAt, pinLocation, mediaLocation, inChicago, LIMITS, limitMessage, LAYERS, OVERLAYS, LEVELS, BASES } from './doc.js';
 import { encodeGeohash } from './geo/geohash.js';
-import { createDataLayers, createPanes, POI_KINDS } from './layers.js';
+import { createDataLayers, createPanes } from './layers.js';
 import { parseDataParam, fetchSnapshotIndex, snapshotLink } from './data-snapshot.js';
 import { accessDisplayName } from './access-enrichment.js';
 import { createDiagramView } from './diagram-view.js';
@@ -50,6 +52,7 @@ import { createReadout } from './overlays/readout.js';
 import { createCorners, drawCornerLabels } from './overlays/corners.js';
 import { createGps } from './gps.js';
 import { createSearch } from './search.js';
+import { searchPlaces } from './search-places.js';
 import { locationView } from './location-view.js';
 import { externalLinks } from './external.js';
 import { getLayerDefaults, setLayerDefaults, getFormat, getAutoLoad, getFollows, setFollows, getChannels, getHandle, setHandle, getMutes, setMutes, getHidden, setHidden, getHiddenItems, setHiddenItems, getHiddenKinds, getOnlyFollowing, setOnlyFollowing, getPublisher, setProfileArchive, getLastRead, markRead, getSpotNames, setSpotName } from './viewer-settings.js';
@@ -106,7 +109,7 @@ map.on('popupopen', event => {
   else content.removeAttribute('tabindex');
 });
 // Search first so it sits at the top left, above zoom and "my location".
-const search = createSearch(L, map, { places: () => searchPlaces(), onPick: place => showSearchHit(place), addressLookup: !SELF_CONTAINED,
+const search = createSearch(L, map, { places: () => searchPlaces(current.map.pins, key => data.features.get(key)), onPick: place => showSearchHit(place), addressLookup: !SELF_CONTAINED,
   snapCorner: (label, lat, lon) => corners.snap(label, lat, lon) });
 L.control.zoom({ position: 'topleft' }).addTo(map);
 // CORS tiles can be kept by the offline worker without the quota cost of opaque responses.
@@ -162,8 +165,8 @@ const pins = createPinLayer(L, map, {
 createPanes(map);
 const latlonFormat = () => getFormat() === 'dms' ? 'dms' : 'decimal';
 // Street corners from the intersections data, once it has loaded (data is created below).
-const corners = createCorners(() => data.features.get('intersections') ?? []);
-const overlays = createOverlays(L, map, { latlonFormat, extras: { grid: group => drawCornerLabels(L, map, group, () => data.features.get('intersections') ?? []) } });
+const corners = createCorners(() => data.corners());
+const overlays = createOverlays(L, map, { latlonFormat, extras: { grid: group => drawCornerLabels(L, map, group, () => data.corners()) } });
 const readout = createReadout(L, map, { latlonFormat, corner: (lat, lon) => corners.describe(lat, lon) });
 // Optional ?data=<id> query parameter to view a historical data snapshot (docs/data-history.md).
 const dataParam = parseDataParam(location.search);
@@ -203,7 +206,7 @@ const store = new HashBinStore({ config, type });
 // Creating them contacts nothing; devicebasedauth.org loads only when the person connects.
 const services = SELF_CONTAINED ? null : await openServices({ config, type }).catch(() => null);
 const confirmHashbin = async (cost, info) => globalThis.confirm(
-  `Publishing to HashBin (${formatRetention(info?.retentionMonths)}) costs $${cost.toFixed(4)}. Go ahead?`
+  `Publishing to HashBin (${formatRetention(info?.retentionMonths)}) costs ${usd(cost)}. Go ahead?`
 );
 // Publishing uses HashBin's window when a client ID is set (up to 5 MiB), or DBA HashBin (up to 1 MiB).
 const publisher = createMediaPublisher({ hashbin: store, store: mediaStore, enabled: Boolean(config.hashbinClientId) && !SELF_CONTAINED, services, confirm: confirmHashbin });
@@ -319,7 +322,7 @@ function showOutbox({ waiting, failed }) {
   outboxStatus.hidden = !waiting && !failed;
   const send = element('button', waiting ? 'Send now' : 'Show', { type: 'button', id: 'outbox-send' });
   send.onclick = () => channels.sendWaiting();
-  const parts = [waiting && `${waiting} post${waiting === 1 ? '' : 's'} waiting to send`, failed && `${failed} not sent`].filter(Boolean);
+  const parts = [waiting && `${counted(waiting, 'post')} waiting to send`, failed && `${failed} not sent`].filter(Boolean);
   outboxStatus.replaceChildren(`${parts.join(', ')} `, send);
 }
 // Profiles (C2): what the people this viewer follows post to and follow.
@@ -391,13 +394,13 @@ async function archiveMyPosts({ publish }) {
   const suffix = dropped ? ` (${dropped} older posts left out under the ${LIMITS.media}-item limit.)` : '';
   if (!publish) {
     download(new Blob([serialized], { type: 'application/json' }), `pedway-archive-${handle}.json`);
-    return `Downloaded ${count} post${count === 1 ? '' : 's'} as a map file.${suffix}`;
+    return `Downloaded ${counted(count, 'post')} as a map file.${suffix}`;
   }
   const result = await publisher.publishRaw(serialized, { contentType: 'application/json', fileName: `pedway-archive-${handle}.json`, snapshot: snapshot() });
   if (result.redirected) return 'Opening HashBin to publish your archive…';
   setProfileArchive(result.cid);
   await channels.publishProfile({ click: true, force: true });
-  return `Archived ${count} post${count === 1 ? '' : 's'} to HashBin and updated your profile.${suffix}`;
+  return `Archived ${counted(count, 'post')} to HashBin and updated your profile.${suffix}`;
 }
 /** Opens any channel by name: a place's (named from the data), an area's or a topic's. move: centre the map on it. */
 async function openChannel(channel, { move = false } = {}) {
@@ -431,7 +434,7 @@ const channelList = SELF_CONTAINED ? null : createChannelList({
 if (!SELF_CONTAINED) setMentionHandlers({ person: handle => { channelList.close(); personView.open(handle); }, channel: channel => void openChannel(channel), name: channelName });
 function savePost(item) {
   if (current.map.media.some(value => value.id === item.id)) return false;
-  if (current.map.media.length >= LIMITS.media) { setStatus(`A map can have at most ${LIMITS.media} media items.`); return false; }
+  if (current.map.media.length >= LIMITS.media) { setStatus(limitMessage('media')); return false; }
   setMedia([...current.map.media, item]);
   return true;
 }
@@ -440,8 +443,8 @@ function saveFilteredPosts(list) {
   const raw = list.map(entry => posts?.post(entry.id)?.item ?? entry);
   const merged = mergeMedia(current.map.media, raw);
   if (merged.added) setMedia(merged.media);
-  if (!merged.added && !merged.dropped) return `All ${raw.length} post${raw.length === 1 ? '' : 's'} already on this map.`;
-  const parts = [merged.added && `Saved ${merged.added} post${merged.added === 1 ? '' : 's'} to this map`,
+  if (!merged.added && !merged.dropped) return `All ${counted(raw.length, 'post')} already on this map.`;
+  const parts = [merged.added && `Saved ${counted(merged.added, 'post')} to this map`,
     merged.dropped && `${merged.dropped} did not fit under the ${LIMITS.media}-item limit`].filter(Boolean);
   return `${parts.join('; ')}.`;
 }
@@ -460,7 +463,7 @@ function showSharedPins() {
 /** A shared pin becomes this map's own; false when the map has it already. */
 function addSharedPin(shared) {
   if (current.map.pins.some(pin => pin.at === shared.at && pin.label === shared.label)) return false;
-  if (current.map.pins.length >= LIMITS.pins) { setStatus(`A map can have at most ${LIMITS.pins} pins.`); return false; }
+  if (current.map.pins.length >= LIMITS.pins) { setStatus(limitMessage('pins')); return false; }
   setPins([...current.map.pins, { ...shared, id: nextId() }]);
   return true;
 }
@@ -477,7 +480,7 @@ function openSharedMap(link) {
 }
 // Reminders and scheduled posts on cronly (E2, E3).
 const scheduler = SELF_CONTAINED || !services ? null : createScheduler({ services, storagePrefix: config.storagePrefix });
-const confirmCost = async cost => globalThis.confirm(`This costs $${cost.toFixed(4)} on cronly. Go ahead?`);
+const confirmCost = async cost => globalThis.confirm(`This costs ${usd(cost)} on cronly. Go ahead?`);
 /** This viewer's SubEtha handle, asking the frame when it is not known yet (from a click). */
 async function ensureHandle() {
   await scheduler.connect();
@@ -505,7 +508,7 @@ async function remindItem(item) {
 }
 let laterPost = null;   // the post Post later is scheduling: { post, resolve }
 const postLater = scheduler ? createPostLaterDialog({
-  explain: cron => services.cronly.explainCron(cron, { timezone: 'America/Chicago' }),
+  explain: cron => services.cronly.explainCron(cron, { timezone: TIME_ZONE }),
   async onSave({ once, at, repeat, cron }) {
     const { post } = laterPost;
     await ensureHandle();
@@ -523,7 +526,7 @@ if (scheduledPanel) scheduledPanel.onRemind = () => remindDialog.open({});
 /** A reminder that arrived: said in the status bar, with Show to fly to its place or open its map. */
 function showReminder(reminder) {
   if (!reminder || reminder.stale) return;
-  const when = new Date(reminder.due).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  const when = chicagoText(reminder.due, { weekday: 'short', hour: 'numeric', minute: '2-digit' });
   const show = element('button', 'Show', { type: 'button', id: 'reminder-show' });
   show.onclick = () => {
     if (reminder.link) return openSharedMap(reminder.link);
@@ -609,23 +612,7 @@ function showMediaOnMap(id) {
   whenSettled(() => { map.setView(layer.location(id), Math.max(map.getZoom(), 17), motion); layer.open(id); });
 }
 const gps = createGps(L, map, { setStatus: (...args) => setStatus(...args), onDropPin: (lat, lon) => { gps.stop(); addPin(lat, lon); },
-  accessPoints: () => data.features.get('access') });
-// Named places the search box can find without the network.
-function searchPlaces() {
-  const named = (key, detail) => (data.features.get(key) ?? []).filter(f => f.properties.name)
-    .map(f => ({ name: f.properties.name, detail: detail(f.properties), lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] }));
-  return [
-    ...current.map.pins.filter(pin => pin.label).map(pin => { const [lat, lon] = pinLocation(pin); return { name: pin.label, detail: 'Pin on this map', lat, lon }; }),
-    ...named('cta', p => `CTA ${p.lines?.join(', ') ?? ''}`.trim()),
-    ...named('metra', p => `Metra ${p.lines?.join(', ') ?? ''}`.trim()),
-    ...(data.features.get('access') ?? []).filter(f => f.properties.name || f.properties.building).map(f => ({
-      name: accessDisplayName(f.properties),
-      detail: { elevator: 'Pedway elevator', station: 'Station entrance' }[f.properties.kind] ?? 'Pedway entrance',
-      lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0],
-    })),
-    ...named('poi', p => `${POI_KINDS[p.kind] ?? p.kind}${p.pedway ? ', on the Pedway' : ''}`),
-  ];
-}
+  accessPoints: () => data.entrances() });
 const searchMarker = L.circleMarker([0, 0], { radius: 10, color: '#d81b60', weight: 3, fillOpacity: 0.15, className: 'search-marker' });
 function showSearchHit(place) {
   stopPlacing();
@@ -647,7 +634,7 @@ const mediaEditor = createMediaEditor({
   gpsFix: () => gps.fix, places: () => data.places(), store: mediaStore, canPublish: publisher.enabled,
   existingIds: () => new Set(current.map.media.map(item => item.id)),
   onAdd: item => {
-    if (current.map.media.length >= LIMITS.media) return setStatus(`A map can have at most ${LIMITS.media} media items.`);
+    if (current.map.media.length >= LIMITS.media) return setStatus(limitMessage('media'));
     // A new item the filter would hide clears the filter, so it shows where it was put.
     const { filter = {} } = current.map;
     if (isFiltering(filter) && !matches(item, filter, { inView: null })) {
@@ -717,7 +704,7 @@ function nextEventId() {
 }
 /** A new event at the map's centre, starting at the next whole hour. */
 function addEvent() {
-  if ((current.map.events ?? []).length >= LIMITS.events) return setStatus(`A map can have at most ${LIMITS.events} events.`);
+  if ((current.map.events ?? []).length >= LIMITS.events) return setStatus(limitMessage('events'));
   const [lat, lon] = mapCentre();
   const start = fromChicagoWall(toChicagoWall(Math.ceil(Date.now() / 3600e3) * 3600e3));
   eventEditor.open({ id: nextEventId(), title: '', start, at: encodeGeohash(lat, lon, 9), md: '' }, { isNew: true });
@@ -726,7 +713,7 @@ function addEvent() {
 function addSharedEvent(shared) {
   const list = current.map.events ?? [];
   if (list.some(event => event.title === shared.title && event.start === shared.start && event.at === shared.at)) return false;
-  if (list.length >= LIMITS.events) { setStatus(`A map can have at most ${LIMITS.events} events.`); return false; }
+  if (list.length >= LIMITS.events) { setStatus(limitMessage('events')); return false; }
   setEvents([...list, { ...shared, id: nextEventId() }]);
   return true;
 }
@@ -814,7 +801,7 @@ function nextId() {
 function addPin(lat, lon) {
   stopPlacing();
   if (!inChicago(lat, lon)) return setStatus('Pins must be in the Chicago area.');
-  if (current.map.pins.length >= LIMITS.pins) return setStatus(`A map can have at most ${LIMITS.pins} pins.`);
+  if (current.map.pins.length >= LIMITS.pins) return setStatus(limitMessage('pins'));
   const pin = pinAt(lat, lon, { id: nextId() });
   setPins([...current.map.pins, pin]);
   editor.open(findPin(pin.id));
@@ -997,7 +984,7 @@ function openDoc(doc) {
 
 // Library: named maps with history, kept in this browser (IndexedDB).
 try {
-  const library = await openLibrary({ config, type, describe: doc => doc.src || `Untitled map with ${doc.map.pins.length} pin${doc.map.pins.length === 1 ? '' : 's'}` });
+  const library = await openLibrary({ config, type, describe: doc => doc.src || `Untitled map with ${counted(doc.map.pins.length, 'pin')}` });
   libraryPanel = createLibraryPanel({ library, store, urlState, getSnapshot: snapshot, shell, container: shell.toolbar,
     onLoad: async doc => { openDoc(doc); setStatus(''); } });
   // Save and Library sit in the toolbar, and in More on phones so the toolbar keeps to one row.

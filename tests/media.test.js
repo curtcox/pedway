@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { type, defaultMap, normalizeMediaItem, mediaLocation, LIMITS } from '../src/doc.js';
-import { mediaUrl, mediaHost, mediaDetails, formatDuration, formatSize, formatTime, publisherName, mediaTitle, linkCard, cardLabel } from '../src/media.js';
+import { mediaUrl, mediaHost, mediaDetails, formatDuration, formatSize, publisherName, mediaTitle, linkCard, cardLabel } from '../src/media.js';
+import { formatTime } from '../src/chicago-time.js';
 import { toGeoJSON, fromGeoJSON, geoJSONMap, mergeMedia, skippedNote } from '../src/files.js';
 import { config } from '../src/config.js';
 import { createUrlState } from '../vendor/fragment-kit-v0.12.1/src/index.js';

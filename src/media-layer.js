@@ -2,7 +2,8 @@
 // What a popup shows of the item's file comes from src/media-view.js.
 import { element } from './kit.js';
 import { mediaLocation } from './doc.js';
-import { KIND_NAMES, mediaUrl, mediaTitle, publisherName, formatTime } from './media.js';
+import { KIND_NAMES, mediaUrl, mediaTitle, publisherName } from './media.js';
+import { formatTime } from './chicago-time.js';
 import { HANDLE } from './identifiers.js';
 import { renderRich } from './mentions.js';
 import { locationView } from './location-view.js';

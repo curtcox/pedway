@@ -1,5 +1,6 @@
 // What a media item says about itself, in words: pure functions shared by the map
 // layer, the file export and the unit tests (docs/media-and-chat.md).
+import { formatTime, fromChicagoWall } from './chicago-time.js';
 
 export const CONTENT_HOST = '256t.us';
 export const KIND_NAMES = Object.freeze({ photo: 'Photo', audio: 'Sound', video: 'Video', text: 'Note', link: 'Link' });
@@ -15,14 +16,6 @@ export function mediaUrl(item) {
 export function mediaHost(item) {
   const url = mediaUrl(item);
   return url ? new URL(url).hostname : null;
-}
-
-const chicago = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', weekday: 'short', month: 'short', day: 'numeric',
-  year: 'numeric', hour: 'numeric', minute: '2-digit' });
-/** The item's time as Chicago clock time: "Sat, Nov 28, 2026, 5:05 PM", the same in every browser. */
-export function formatTime(time) {
-  const part = Object.fromEntries(chicago.formatToParts(new Date(time)).map(({ type, value }) => [type, value]));
-  return `${part.weekday}, ${part.month} ${part.day}, ${part.year}, ${part.hour}:${part.minute} ${part.dayPeriod}`;
 }
 
 /** 42 → "0:42", 3725 → "1:02:05". */
@@ -59,33 +52,6 @@ export function publisherName(by) {
 /** The marker's accessible name: "Photo, Sat, Nov 28, 2026, 5:05 PM". */
 export function mediaTitle(item) { return `${KIND_NAMES[item.kind]}, ${formatTime(item.time)}`; }
 
-// Chicago clock time and the instants it names. A datetime-local field shows wall
-// time with no zone, and an item's time must carry its offset (docs/media-and-chat.md).
-const offsets = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', timeZoneName: 'longOffset' });
-const walls = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago', year: 'numeric', month: '2-digit', day: '2-digit',
-  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
-/** Chicago's offset from UTC at an instant, in minutes (-360 in winter, -300 in summer). */
-export function chicagoOffsetMinutes(ms) {
-  const name = offsets.formatToParts(new Date(ms)).find(part => part.type === 'timeZoneName').value;
-  const match = /GMT([+-])(\d{2}):(\d{2})/.exec(name);
-  return match ? (match[1] === '-' ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3])) : 0;
-}
-const offsetText = minutes => `${minutes < 0 ? '-' : '+'}${String(Math.floor(Math.abs(minutes) / 60)).padStart(2, '0')}:${String(Math.abs(minutes) % 60).padStart(2, '0')}`;
-/** '2026-11-28T17:05' (Chicago wall time, seconds optional) → '2026-11-28T17:05:00-06:00'. */
-export function fromChicagoWall(wall) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(wall);
-  if (!match) throw new Error('Time must look like 2026-11-28T17:05.');
-  const [, y, mo, d, h, mi, s = '00'] = match;
-  const asUtc = Date.UTC(+y, +mo - 1, +d, +h, +mi, +s);
-  let offset = chicagoOffsetMinutes(asUtc);
-  offset = chicagoOffsetMinutes(asUtc - offset * 60000);
-  return `${y}-${mo}-${d}T${h}:${mi}:${s}${offsetText(offset)}`;
-}
-/** An instant as Chicago wall time for a datetime-local field: '2026-11-28T17:05'. */
-export function toChicagoWall(time) {
-  const part = Object.fromEntries(walls.formatToParts(new Date(time)).map(({ type, value }) => [type, value]));
-  return `${part.year}-${part.month}-${part.day}T${part.hour}:${part.minute}`;
-}
 /** The time a camera recorded, with its own offset when it wrote one, else read as Chicago time. */
 export function cameraTime({ time, offset } = {}) {
   if (!time) return null;

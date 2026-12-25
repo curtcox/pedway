@@ -7,6 +7,7 @@
 import { ServiceError } from './kit.js';
 import { POST_PRICE_LIMIT } from './services.js';
 import { jobName, parseJobName, publishAction, jobDefinition } from './reminders.js';
+import { usd } from './text.js';
 
 const KEY = 'scheduled';
 /** A one-time job is tidied away this long after its time, once cronly shows it ran. */
@@ -37,7 +38,7 @@ export function createScheduler({ services, storagePrefix = 'pedway', storage = 
     if (quote.sufficient === false) throw new ServiceError('payment_required', 'Your cronly balance is too low for this. Add funds at cronly.org, then try again.');
     // A one-time run's quote prices scheduling; the run itself is charged when it goes, at most executionCost.
     const total = quote.cost + (quote.executionCost ?? 0);
-    if (total > POST_PRICE_LIMIT && !(await confirm?.(total))) throw new ServiceError('price', `This costs $${total.toFixed(4)} on cronly, more than Pedway spends without asking.`);
+    if (total > POST_PRICE_LIMIT && !(await confirm?.(total))) throw new ServiceError('price', `This costs ${usd(total)} on cronly, more than Pedway spends without asking.`);
     return call(...args, { confirmedCost: quote.cost });
   }
   async function removeJob(name, confirm) {

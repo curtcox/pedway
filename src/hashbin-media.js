@@ -4,6 +4,8 @@
 import { cidLength, verify } from './kit.js';
 import { decode64, readResponse } from './kit.js';
 import { mediaUrl, formatSize } from './media.js';
+import { counted } from './text.js';
+import { chicagoText } from './chicago-time.js';
 
 /** The largest file a popup fetches to show in place; larger ones open on their host. */
 export const MAX_SHOW_BYTES = 50 * 1024 * 1024;
@@ -62,7 +64,7 @@ export function normalizeRetention(months) {
 /** Human-readable retention label: "1 month", "3 months", "12 months". */
 export function formatRetention(months) {
   const n = normalizeRetention(months);
-  return `${n} month${n === 1 ? '' : 's'}`;
+  return counted(n, 'month');
 }
 
 /**
@@ -75,7 +77,7 @@ export function describeExpiry(expiresAt, { now = Date.now(), retentionMonths = 
     if (!retentionMonths) return null;
     return { text: `Kept on HashBin for ${formatRetention(retentionMonths)}.`, expired: false, expiringSoon: false };
   }
-  const date = new Date(ms).toLocaleDateString('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: 'short', day: 'numeric' });
+  const date = chicagoText(ms, { year: 'numeric', month: 'short', day: 'numeric' });
   const remaining = ms - now;
   if (remaining <= 0) return { text: `Expired on HashBin (${date}). Renew to keep it available.`, expired: true, expiringSoon: true };
   if (remaining <= EXPIRING_SOON_MS) return { text: `Expires soon on HashBin (${date}).`, expired: false, expiringSoon: true };

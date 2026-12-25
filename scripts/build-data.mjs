@@ -21,6 +21,7 @@ import { CHICAGO_BOUNDS } from '../src/map-defaults.js';
 import { DATA_DIR, currentId, readManifest, readSnapshot, writeSnapshot, describeFiles, describeRaw, materialize, geojsonText } from './snapshots.mjs';
 import { unpackRawArchive } from './pack-release.mjs';
 import { BASE_QUERIES, buildBase } from './base-map.mjs';
+import { DATA_LAYERS, SCHEMATIC_LAYERS, schematicFeatures } from '../src/data-layers.js';
 import { buildSchematic } from '../src/schematic.js';
 import { enrichAccessFeatures } from '../src/access-enrichment.js';
 
@@ -313,11 +314,7 @@ function parseGroups(spec) {
 export function buildGraphText(texts, attribution = ATTRIBUTION) {
   const featuresOf = key => (texts[key] ? JSON.parse(texts[key]).features : []);
   const { graph } = buildSchematic({
-    pedway: featuresOf('pedway'),
-    access: featuresOf('access'),
-    cta: featuresOf('cta'),
-    metra: featuresOf('metra'),
-    buildings: featuresOf('buildings'),
+    ...schematicFeatures(featuresOf),
     snapshotId: '',
     attribution,
   });
@@ -363,7 +360,7 @@ export function buildFromRaw(rawTexts, { groups = groupsInRaw(Object.keys(rawTex
     if (accessData) built.access = { ...accessData, features: enrichAccessFeatures(accessData.features, buildingsData.features) };
   }
   const texts = { ...keptTexts, ...Object.fromEntries(Object.entries(built).map(([key, data]) => [key, geojsonText(data)])) };
-  if ((groups.includes('core') || groups.includes('base') || groups.includes('access') || groups.includes('graph')) && texts.pedway && texts.access && texts.cta && texts.metra) {
+  if ((groups.includes('core') || groups.includes('base') || groups.includes('access') || groups.includes('graph')) && SCHEMATIC_LAYERS.every(key => texts[key] || DATA_LAYERS.find(layer => layer.key === key).optional)) {
     texts.graph = buildGraphText(texts);
   }
   return { built, texts, groups, osmBase: oldestOsmBase(parsed) };

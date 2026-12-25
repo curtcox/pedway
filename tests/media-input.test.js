@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readExif, videoHasLocation, kindOfUrl, kindOfType, typeOfFile, extensionFor, baseType, nearbyPlaces, MAX_FILE_BYTES } from '../src/media-input.js';
-import { fromChicagoWall, toChicagoWall, cameraTime, chicagoOffsetMinutes, newMediaId } from '../src/media.js';
+import { cameraTime, newMediaId } from '../src/media.js';
+import { fromChicagoWall, toChicagoWall, chicagoOffsetMinutes } from '../src/chicago-time.js';
 import { maxSeconds } from '../src/media-capture.js';
 import { normalizeMediaItem, LIMITS } from '../src/doc.js';
 import { exifSegment, withExif } from './exif-fixture.js';

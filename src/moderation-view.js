@@ -6,6 +6,7 @@ import { MEDIA_KINDS } from './doc.js';
 import { personLink } from './mentions.js';
 import { getMutes, setMutes, getHidden, setHidden, getHiddenItems, setHiddenItems, getHiddenKinds, setHiddenKinds } from './viewer-settings.js';
 import { exportModeration, parseModeration, mergeModeration, moderationSummary, MAX_MODERATION_BYTES } from './moderation.js';
+import { counted } from './text.js';
 
 const KIND_PLURALS = { photo: 'Photos', audio: 'Sound', video: 'Video', text: 'Notes', link: 'Links' };
 
@@ -150,12 +151,12 @@ export function createModerationView({ onChange = () => {}, selfContained = fals
         return li;
       }));
       const postsCount = getHidden().length;
-      hiddenPostsRow.textContent = postsCount ? `${postsCount} hidden channel post${postsCount === 1 ? '' : 's'}.` : 'No hidden channel posts.';
+      hiddenPostsRow.textContent = postsCount ? `${counted(postsCount, 'hidden channel post')}.` : 'No hidden channel posts.';
       clearPosts.hidden = postsCount === 0;
     }
 
     const itemsCount = getHiddenItems().length;
-    hiddenItemsRow.textContent = itemsCount ? `${itemsCount} hidden map media item${itemsCount === 1 ? '' : 's'}.` : 'No hidden map media items.';
+    hiddenItemsRow.textContent = itemsCount ? `${counted(itemsCount, 'hidden map media item')}.` : 'No hidden map media items.';
     clearItems.hidden = itemsCount === 0;
   }
 

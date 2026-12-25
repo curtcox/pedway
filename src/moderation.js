@@ -3,6 +3,7 @@
 // Lists are shared manually as files and never applied automatically.
 import { MEDIA_KINDS } from './doc.js';
 import { HANDLE, MESSAGE_ID, ITEM_ID } from './identifiers.js';
+import { counted } from './text.js';
 
 const KIND_SET = new Set(MEDIA_KINDS);
 
@@ -65,15 +66,13 @@ export function mergeModeration(current, incoming, { mode = 'merge' } = {}) {
   };
 }
 
-const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
-
 /** Plain-English summary of what a moderation list contains, for the import confirmation. */
 export function moderationSummary({ mutes = [], hidden = [], hiddenItems = [], hiddenKinds = [] } = {}) {
   const parts = [
-    mutes.length && plural(mutes.length, 'muted person', 'muted people'),
-    hidden.length && plural(hidden.length, 'hidden post'),
-    hiddenItems.length && plural(hiddenItems.length, 'hidden map item'),
-    hiddenKinds.length && plural(hiddenKinds.length, 'hidden media kind'),
+    mutes.length && counted(mutes.length, 'muted person', 'muted people'),
+    hidden.length && counted(hidden.length, 'hidden post'),
+    hiddenItems.length && counted(hiddenItems.length, 'hidden map item'),
+    hiddenKinds.length && counted(hiddenKinds.length, 'hidden media kind'),
   ].filter(Boolean);
   return parts.length ? parts.join(', ') : 'nothing';
 }

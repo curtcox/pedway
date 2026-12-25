@@ -7,6 +7,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DATA_DIR, currentId, readSnapshot } from './snapshots.mjs';
+import { schematicFeatures } from '../src/data-layers.js';
 import { buildSchematic } from '../src/schematic.js';
 import { findAccessBuilding } from '../src/access-enrichment.js';
 
@@ -306,11 +307,7 @@ async function main() {
   const { texts } = await readSnapshot(DATA_DIR, snapshotId);
   const parse = key => (texts[key] ? JSON.parse(texts[key]).features : []);
   const report = auditSnapshot({
-    pedway: parse('pedway'),
-    access: parse('access'),
-    cta: parse('cta'),
-    metra: parse('metra'),
-    buildings: parse('buildings'),
+    ...schematicFeatures(parse),
     snapshotId,
   });
   console.log(asJson ? JSON.stringify(report, null, 2) : formatAuditMarkdown(report));

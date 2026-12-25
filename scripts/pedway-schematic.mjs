@@ -6,6 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { SCHEMATIC_LAYERS } from '../src/data-layers.js';
 import { buildSchematic, renderSchematicSvg } from '../src/schematic.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -18,9 +19,9 @@ const current = JSON.parse(await fs.readFile(path.join(root, 'data/current.json'
 const snapshotId = option('--snapshot', current.snapshot);
 const snapshot = JSON.parse(await fs.readFile(path.join(root, 'data/snapshots', `${snapshotId}.json`), 'utf8'));
 const layer = async key => snapshot.files[key] ? JSON.parse(await fs.readFile(path.join(root, 'data', snapshot.files[key].path), 'utf8')).features : [];
-const [pedway, access, cta, metra, buildings] = await Promise.all(['pedway', 'access', 'cta', 'metra', 'buildings'].map(layer));
+const layers = Object.fromEntries(await Promise.all(SCHEMATIC_LAYERS.map(async key => [key, await layer(key)])));
 
-const schematic = buildSchematic({ pedway, access, cta, metra, buildings, snapshotId, attribution: snapshot.attribution, gap, merge });
+const schematic = buildSchematic({ ...layers, snapshotId, attribution: snapshot.attribution, gap, merge });
 const svg = renderSchematicSvg(schematic);
 const graphText = JSON.stringify(schematic.graph);
 
