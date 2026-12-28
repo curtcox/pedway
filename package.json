@@ -28,7 +28,7 @@
     "globals": "17.15.1",
     "jscpd": "5.4.4",
     "protomaps-leaflet": "5.1.0",
-    "todo": "github:curtcox/todo#155fd140095286e1449c6c540c756ec7cb3953a2c71e76383761b6376a044c03"
+    "todo": "github:curtcox/todo#82743030a7407ae35a89abcde853a261e8251a09134b2a2c74a07f55ff42eede"
   },
   "overrides": {
     "axe-core": "4.14.0"
