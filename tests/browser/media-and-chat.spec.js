@@ -365,6 +365,8 @@ test('SH + HashBin via DBA: Save short #<cid> link in Share dialog and share a l
 });
 
 test('HashBin retention picker (1/3/12 months) and renewal UI for local media and short links', async ({ page, context }) => {
+  // The fake HashBin's dates are fixed, and a file that expires within 14 days opens its renewal panel by itself.
+  await page.clock.install({ time: new Date('2026-12-09T00:00:00Z') });
   const log = await fakeServices(context);
   await setViewer(page, { handle: 'me' });
   await open(page);
