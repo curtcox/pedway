@@ -7,7 +7,7 @@ const GENERAL = { lines: 400, complexity: 20 };
 const HELD = {
   'src/about.js': { complexity: 26 },
   'src/access-enrichment.js': { complexity: 28 },
-  'src/app.js': { lines: 945, complexity: 45 },
+  'src/app.js': { lines: 918, complexity: 20 },
   'src/channel-view.js': { lines: 504, complexity: 21 },
   'src/channels.js': { complexity: 22 },
   'src/data-snapshot.js': { complexity: 56 },

@@ -92,8 +92,9 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
 - [x] Posting in a topic channel fails: “too rough for an area channel” ^topic-post who:claude done:2026-12-24
   The composer gives topic posts a 5-character geohash on purpose, but encodePost in src/channels.js always calls channelOf() for the tags, which needs 7. Tag them with the topic's channel instead, and test posting in #lost-and-found in a browser; no test does. Found 2026-12-24, older than the refactoring.
   encodePost takes the channel a post goes to and tags it with that; a browser test posts and replies in #lost-and-found
-- [ ] Move opening links and files out of navigate() in src/app.js into a tested module ^app-navigate
+- [x] Move opening links and files out of navigate() in src/app.js into a tested module ^app-navigate done:2026-12-31
   navigate() has complexity 45, the highest in app.js: it handles share links, HashBin CIDs, #data and map links, history entries and errors. Lower app.js's numbers in eslint.config.mjs with it.
+  Done 2026-12-31: src/open-link.js decides what a link opens, how a shared link shows, what is logged, suggested and shown after a save, and the address left behind (tests/open-link.test.js). navigate() only applies it. app.js is held at 918 lines and complexity 20, from 945 and 45.
 
 ## Diagnostics
 

@@ -62,6 +62,7 @@ import { mergeMedia } from './files.js';
 import { nextId, isFull, withAdded, savedPostsText, channelsNamed, spotNameIn } from './map-items.js';
 import { createFileActions } from './file-actions.js';
 import { startOffline } from './offline.js';
+import { openIntent, sharedView, requireChannels, recentEntry, followOffer, publishedView, addressFor } from './open-link.js';
 import { createAbout } from './about.js';
 
 const L = globalThis.L;
@@ -749,77 +750,49 @@ function changed() {
 map.on('moveend', changed);
 title.addEventListener('input', changed);
 
+// A link that shares people and channels (C2) opens them over the map already here.
+async function openShared(shared) {
+  requireChannels(channels);
+  if (!applied) apply(blankMap());
+  history.replaceState(null, '', urlState.build(snapshot()).href);
+  lastNavigationEvent = location.href;
+  const { view, room, person, channel } = sharedView(shared);
+  if (view === 'room') await openRoom(room, { move: true });
+  else if (view === 'person') personView.open(person);
+  else if (view === 'channel') await openChannel(channel, { move: true });
+  else channelList.open(shared);
+}
+// What a map just opened suggests. Never ask for location on load: a map can only offer the button.
+function offerSuggestions(published) {
+  const offer = (text, label, id, onclick) => {
+    const button = element('button', label, { type: 'button', id });
+    button.onclick = onclick; setStatus(text, button);
+  };
+  if (current.map.gps && !gps.active) offer('This map suggests showing where you are. ', 'Show my location', 'gps-offer', () => gps.start());
+  const people = channels && !published ? followOffer(current.map.follow, getFollows()) : null;
+  if (people) offer(people.offer, 'Follow them', 'follow-offer', () => { setFollows([...getFollows(), ...people.handles]); setStatus(people.done); });
+}
+function showPublished(published) {
+  const { status: text, cid, item } = publishedView(published, current.map.media);
+  setStatus(text);
+  if (cid) share.open({ cid, message: 'Short link ready.' });
+  else if (item && current.map.layers.media) media.open(item.id);
+}
 async function navigate(href = location.href) {
   const revision = ++loadRevision; urlState.cancel(); setStatus(''); libraryPanel?.cancelLoad();
   try {
-    // A link that shares people and channels (C2) opens them over the map already here.
     const shared = parseShareFragment(new URL(href).hash);
-    if (shared) {
-      if (!channels) throw new Error('This copy of Pedway Tools contacts no other server, so it has no channels. Open the link on curtcox.github.io/pedway instead.');
-      if (!applied) apply(blankMap());
-      history.replaceState(null, '', urlState.build(snapshot()).href);
-      lastNavigationEvent = location.href;
-      if (shared.room) await openRoom(shared.room, { move: true });
-      else if (shared.people.length === 1 && !shared.channels.length && !shared.title) personView.open(shared.people[0]);
-      else if (shared.channels.length === 1 && !shared.people.length && !shared.title) await openChannel(shared.channels[0].channel, { move: true });
-      else channelList.open(shared);
-      return;
-    }
+    if (shared) return await openShared(shared);
     const intent = urlState.parse(href);
-    let doc, published = null;
-    if (intent.kind === 'source') doc = intent.doc;
-    else if (intent.kind === 'example') {
-      const example = examples.find(value => value.id === intent.id);
-      if (!example) throw new Error(`There is no example map called “${intent.id}”.`);
-      doc = example.document;
-    } else if (intent.kind === 'cid') {
-      if (!CAPABILITIES.hashbin) throw new Error('This copy of Pedway Tools contacts no other server, so it cannot open maps saved to HashBin. Open the link on curtcox.github.io/pedway instead.');
-      setStatus('Loading saved map…');
-      doc = await store.load(intent.cid);
-    } else if (intent.kind === 'publish') {
-      // HashBin answered by redirect, because the browser blocked its window.
-      if (!publisher.popupEnabled) throw new Error('Saving to HashBin is not set up for Pedway Tools yet.');
-      published = await publisher.callback(intent.hash);
-      if (!published.snapshot) throw new Error(published.error);
-      doc = published.snapshot;
-    }
-    else doc = blankMap();
+    const { doc, published } = await openIntent(intent, { examples, store, publisher, hashbin: CAPABILITIES.hashbin, blankMap, setStatus });
     if (revision !== loadRevision) return;
     apply(doc); setStatus('');
     recordStep('opened a map', { from: intent.kind, pins: current.map.pins.length, media: current.map.media.length });
-    // Links and CIDs are logged in the library's Recent list; examples and blank maps are not.
-    const record = intent.kind === 'source' || intent.kind === 'cid';
-    void libraryPanel?.opened(current, record ? { kind: intent.kind === 'cid' ? 'cid' : 'link', source: intent.cid } : { record: false });
-    // Never ask for location on load: a map can only offer the button.
-    if (current.map.gps && !gps.active) {
-      const show = element('button', 'Show my location', { type: 'button', id: 'gps-offer' });
-      show.onclick = () => gps.start();
-      setStatus('This map suggests showing where you are. ', show);
-    }
-    // A community list (C2): the map suggests people to follow on its channels.
-    const suggested = channels ? (current.map.follow ?? []).filter(handle => !getFollows().includes(handle)) : [];
-    if (suggested.length && !published) {
-      const follow = element('button', 'Follow them', { type: 'button', id: 'follow-offer' });
-      follow.onclick = () => { setFollows([...getFollows(), ...suggested]); setStatus(`Following ${suggested.length === 1 ? '@' + suggested[0] : suggested.length + ' people'}. Their posts show in place channels.`); };
-      const names = suggested.slice(0, 3).map(handle => '@' + handle).join(', ') + (suggested.length > 3 ? ` and ${suggested.length - 3} more` : '');
-      setStatus(`This map suggests following ${names} on its place channels. `, follow);
-    }
-    if (published) {
-      if (published.kind === 'map' && !published.error) {
-        setStatus('Saved map to HashBin.');
-        share.open({ cid: published.cid, message: 'Short link ready.' });
-      } else {
-        setStatus(published.error ?? 'Published to HashBin. Anyone with this map can now open the file.');
-        const item = current.map.media.find(value => value.src?.cid && value.src.cid === published.cid);
-        if (item && current.map.layers.media) media.open(item.id);
-      }
-    }
-    if (intent.kind === 'example' || intent.kind === 'publish') history.replaceState(null, '', urlState.build(current).href);
-    else if (href !== location.href) {
-      const incoming = new URL(href), here = new URL(location.href);
-      here.search = incoming.search; here.hash = incoming.hash;
-      history.replaceState(null, '', here.href);
-    }
+    void libraryPanel?.opened(current, recentEntry(intent));
+    offerSuggestions(published);
+    if (published) showPublished(published);
+    const address = addressFor(intent.kind, href, location.href, () => urlState.build(current).href);
+    if (address) history.replaceState(null, '', address);
   } catch (error) {
     // Keep the current map; never silently fall back to a default.
     if (revision === loadRevision) failed(error, 'Opening a map');
