@@ -17,17 +17,22 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
 - [ ] Publish to HashBin with Pedway's own client ID ^hashbin-client
   Until there is one, maps and media up to 1 MiB publish and renew through devicebasedauth.org (Fragment Kit 0.6.0, 1-, 3- or 12-month retention, 3-month default).
   Larger files (1–5 MiB) stay in the browser that added them; HashBin's publish window is built and tested against a stand-in.
-  - [ ] Register Pedway as a HashBin app, callback https://curtcox.github.io/pedway/ ^hashbin-register needs:ops who:curt #external
+  - [ ] Register Pedway as a HashBin app, callback https://curtcox.github.io/pedway/ ^hashbin-register who:claude
     Agents cannot register HashBin apps yet (hashbin.org task B25).
+    Owner 2026-12-31 (asked in session): agents may do this, including the production secret and the deploy it needs, with the owner approving each key or setting at devicebasedauth.org. Use hashbin.org scripts/register-app.mjs with a key that has apps:register for the origin https://curtcox.github.io, asked for through DBA.
   - [ ] Set hashbinClientId in src/config.js ^hashbin-client-id after:hashbin-register
-- [ ] Add the HASHBIN_TOKEN CI secret for the data mirror ^hashbin-token needs:secrets who:curt #external
+- [ ] Add the HASHBIN_TOKEN CI secret for the data mirror ^hashbin-token who:claude
   The data mirror (docs/data-history.md, H4) waits for it.
-- [ ] Check drawing time and GPS behaviour on a real mid-range phone ^real-phone who:curt
+  Owner 2026-12-31 (asked in session): agents may finish this, with the owner signing in or approving each step and making any new token personally. It shares the $25 total agreed for live checks, from credit already there; never add money.
+- [-] Check drawing time and GPS behaviour on a real mid-range phone ^real-phone who:curt
   Tested so far with Pixel 7 and iPhone 13 emulation, and a 4× CPU slowdown.
-- [ ] Fix the Pedway's remaining gaps in OpenStreetMap ^osm-gaps who:curt #external
+  Owner 2026-12-31 (asked in session): close the small device checks and say in the docs what has not been tried on real hardware. A bug report reopens it.
+- [ ] Fix the Pedway's remaining gaps in OpenStreetMap ^osm-gaps who:curt #external start:2027-07-01
   npm run data:audit lists bridged gaps, disconnected pieces and OSM links.
-- [ ] Add entrance hours and names in OpenStreetMap ^osm-entrances who:curt #external
+  Owner 2026-12-31 (asked in session): not now; look again 2027-07-01.
+- [ ] Add entrance hours and names in OpenStreetMap ^osm-entrances who:curt #external start:2027-07-01
   npm run data:audit lists missing name, opening_hours and wheelchair tags with direct node links.
+  Owner 2026-12-31 (asked in session): not now; look again 2027-07-01.
 - [ ] Fragment Kit publishes a release with the 0.6.0 services ^kit-release who:fragment-kit #external
 - [ ] Re-vendor Fragment Kit from its published release ^kit-revendor after:kit-release
 - [x] Make each constant and behaviour live in one module (architecture review, 2026-12-20) ^arch-dry done:2026-12-24
@@ -101,3 +106,5 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
   Claimed with --force: ^diag-ready is external and stays open here, but Fragment Kit v0.12.0 is released
   Fragment Kit v0.12.0; its problem report contracts pass in Chromium, desktop and phone. Off until the owner runs subetha reports init @you/pedway-reports and sets PROBLEM_REPORTS (feedback.problemReports) in src/config.js: docs/problem-reports.md
   Now on Fragment Kit v0.12.1: an error is reported without its message when the document can't be read, and the report panel loads its QR code only when used
+- [ ] Say in the docs what has not been tried on real hardware: drawing time and GPS on a mid-range phone ^untested-hardware who:claude needs:docs
+  Owner 2026-12-31 (asked in session): close the small device checks and say in the docs what has not been tried on real hardware. A bug report reopens it.
