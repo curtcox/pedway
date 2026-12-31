@@ -106,5 +106,6 @@ Work needing accounts, secrets, a real phone or edits to OpenStreetMap is `who:c
   Claimed with --force: ^diag-ready is external and stays open here, but Fragment Kit v0.12.0 is released
   Fragment Kit v0.12.0; its problem report contracts pass in Chromium, desktop and phone. Off until the owner runs subetha reports init @you/pedway-reports and sets PROBLEM_REPORTS (feedback.problemReports) in src/config.js: docs/problem-reports.md
   Now on Fragment Kit v0.12.1: an error is reported without its message when the document can't be read, and the report panel loads its QR code only when used
-- [ ] Say in the docs what has not been tried on real hardware: drawing time and GPS on a mid-range phone ^untested-hardware who:claude needs:docs
+- [x] Say in the docs what has not been tried on real hardware: drawing time and GPS on a mid-range phone ^untested-hardware who:claude needs:docs done:2026-12-31
   Owner 2026-12-31 (asked in session): close the small device checks and say in the docs what has not been tried on real hardware. A bug report reopens it.
+  Done 2026-12-31: README.md, "Not tried on real hardware".

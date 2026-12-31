@@ -91,6 +91,10 @@ Kit v0.12.1 (without its optional browser AI engine), Leaflet 1.9.4, marked 18.1
 and DOMPurify 3.4.17. `protomaps-leaflet` is a dev dependency used only by
 `pmtiles-survey-draw.mjs`.
 
+## Not tried on real hardware
+
+Drawing time and GPS were tested on a computer, not on a real mid-range phone. If you see a problem there, please open an issue.
+
 ## Deployment
 
 Pushes to `main` run `.github/workflows/ci.yml` (**CI and Pages**), which tests
